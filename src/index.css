@@ -1,0 +1,366 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-cinematic: 'Cinzel', Georgia, 'Times New Roman', serif;
+    --apex-blue: #2e7bff;
+    --apex-indigo: #6d4aff;
+    --apex-purple: #9333ea;
+    --apex-pink: #ec4899;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: clip;
+    min-height: 100dvh;
+    background-image: radial-gradient(circle at 12% 0%, rgba(46, 123, 255, 0.08), transparent 42%),
+      radial-gradient(circle at 86% 4%, rgba(168, 85, 247, 0.09), transparent 44%),
+      radial-gradient(circle at 50% 96%, rgba(236, 72, 153, 0.06), transparent 48%);
+  }
+
+  .dark body {
+    background-image: radial-gradient(circle at 14% 0%, rgba(46, 123, 255, 0.22), transparent 45%),
+      radial-gradient(circle at 86% 2%, rgba(168, 85, 247, 0.24), transparent 48%),
+      radial-gradient(circle at 52% 100%, rgba(236, 72, 153, 0.16), transparent 55%);
+  }
+
+  button, a, input, select, textarea {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-cinematic {
+    font-family: var(--font-cinematic);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle refined scrollbars on desktop */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.5), rgba(139, 92, 246, 0.55), rgba(236, 72, 153, 0.52));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.8), rgba(139, 92, 246, 0.85), rgba(236, 72, 153, 0.8));
+}
+
+/* Iconic smooth sweeping shimmer for the live "Thinking" text */
+@keyframes apex-shimmer-sweep {
+  0% {
+    background-position: 200% center;
+  }
+  100% {
+    background-position: -200% center;
+  }
+}
+
+.apex-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    #64748b 0%,
+    #64748b 36%,
+    #0f172a 50%,
+    #64748b 64%,
+    #64748b 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: apex-shimmer-sweep 2.1s linear infinite;
+}
+
+.dark .apex-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    #7e90b0 0%,
+    #7e90b0 36%,
+    #f8fafc 50%,
+    #7e90b0 64%,
+    #7e90b0 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: apex-shimmer-sweep 2.1s linear infinite;
+}
+
+/* Subtle splash breathing glow */
+@keyframes apex-hex-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 16px rgba(59, 130, 246, 0.6)) drop-shadow(0 0 34px rgba(168, 85, 247, 0.46)) drop-shadow(0 0 48px rgba(236, 72, 153, 0.34));
+  }
+  50% {
+    filter: drop-shadow(0 0 26px rgba(139, 92, 246, 0.82)) drop-shadow(0 0 54px rgba(236, 72, 153, 0.58));
+  }
+}
+
+.apex-hex-glow {
+  animation: apex-hex-pulse 2.4s ease-in-out infinite;
+}
+
+.apex-blue-purple-btn {
+  background-image: linear-gradient(135deg, #2e7bff 0%, #7c3aed 52%, #ec4899 100%);
+  box-shadow: 0 8px 28px rgba(139, 92, 246, 0.42), 0 4px 14px rgba(236, 72, 153, 0.24);
+}
+
+.apex-blue-purple-text {
+  background-image: linear-gradient(135deg, #38bdf8 0%, #60a5fa 28%, #a855f7 66%, #f472b6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* KaTeX dark mode readability */
+.dark .katex {
+  color: #f4f7fc;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.75rem 0;
+  margin: 0.75rem 0;
+}
+
+/* Subtle compositor-only message entrance */
+@keyframes apex-msg-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.apex-msg-enter {
+  animation: apex-msg-fade 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth reduced-motion compliance (OS + User Setting) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .apex-thinking-shimmer,
+  .dark .apex-thinking-shimmer {
+    background: none;
+    color: currentColor;
+  }
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* ApexNova Personalization: Font Scale & Reading Accessibility */
+html[data-font-scale="large"] {
+  font-size: 110%;
+}
+
+html[data-font-scale="xlarge"] {
+  font-size: 120%;
+}
+
+html[data-dyslexia-spacing="true"] body {
+  letter-spacing: 0.03em;
+  word-spacing: 0.12em;
+  line-height: 1.7;
+}
+
+html[data-high-contrast="true"] {
+  filter: contrast(1.08);
+}
+
+/* =========================================================================
+   TRUE FULL-APP APPEARANCE THEME PRESETS (Obsidian Carbon & Deep Nebula)
+   Transforms main canvas, sidebar, headers, cards, composers & borders cleanly
+   ========================================================================= */
+html.dark[data-theme-preset="obsidian"] body {
+  background-color: #000000;
+  background-image: radial-gradient(circle at 18% 0%, rgba(56, 189, 248, 0.1), transparent 36%),
+    radial-gradient(circle at 84% 0%, rgba(236, 72, 153, 0.08), transparent 38%);
+}
+
+html.dark[data-theme-preset="obsidian"] [data-apex-shell="root"],
+html.dark[data-theme-preset="obsidian"] [data-apex-shell="main"],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#060913\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#070B18\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#080D1B\] {
+  background-color: #000000;
+}
+
+html.dark[data-theme-preset="obsidian"] [data-apex-shell="sidebar"],
+html.dark[data-theme-preset="obsidian"] [data-apex-shell="header"],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0A1020\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0B1120\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0B1224\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0C1229\] {
+  background-color: #07080b;
+}
+
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0D1529\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0E162B\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#0F172A\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#111A30\],
+html.dark[data-theme-preset="obsidian"] .dark\:bg-\[\#131C33\] {
+  background-color: #101218;
+}
+
+html.dark[data-theme-preset="obsidian"] .dark\:border-\[\#162039\],
+html.dark[data-theme-preset="obsidian"] .dark\:border-\[\#18223C\],
+html.dark[data-theme-preset="obsidian"] .dark\:border-\[\#1C2742\],
+html.dark[data-theme-preset="obsidian"] .dark\:border-\[\#1E2B4A\],
+html.dark[data-theme-preset="obsidian"] .dark\:border-\[\#242F59\] {
+  border-color: #1f242e;
+}
+
+/* Deep Nebula: Lush Royal Indigo-Violet-Pink Galaxy Atmosphere */
+html.dark[data-theme-preset="indigo"] body {
+  background-color: #0b0420;
+  background-image: radial-gradient(circle at 12% 0%, rgba(139, 92, 246, 0.34), transparent 46%),
+    radial-gradient(circle at 88% 8%, rgba(236, 72, 153, 0.3), transparent 48%),
+    radial-gradient(circle at 48% 100%, rgba(59, 130, 246, 0.24), transparent 52%);
+}
+
+html.dark[data-theme-preset="indigo"] [data-apex-shell="root"],
+html.dark[data-theme-preset="indigo"] [data-apex-shell="main"],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#060913\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#070B18\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#080D1B\] {
+  background-color: #0b0420;
+  background-image: radial-gradient(circle at 80% 10%, rgba(236, 72, 153, 0.14), transparent 42%),
+    radial-gradient(circle at 15% 85%, rgba(99, 102, 241, 0.16), transparent 45%);
+}
+
+html.dark[data-theme-preset="indigo"] [data-apex-shell="sidebar"],
+html.dark[data-theme-preset="indigo"] [data-apex-shell="header"],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0A1020\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0B1120\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0B1224\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0C1229\] {
+  background-color: #130833;
+}
+
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0D1529\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0E162B\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#0F172A\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#111A30\],
+html.dark[data-theme-preset="indigo"] .dark\:bg-\[\#131C33\] {
+  background-color: #1b0e44;
+}
+
+html.dark[data-theme-preset="indigo"] .dark\:border-\[\#162039\],
+html.dark[data-theme-preset="indigo"] .dark\:border-\[\#18223C\],
+html.dark[data-theme-preset="indigo"] .dark\:border-\[\#1C2742\],
+html.dark[data-theme-preset="indigo"] .dark\:border-\[\#1E2B4A\],
+html.dark[data-theme-preset="indigo"] .dark\:border-\[\#242F59\] {
+  border-color: #361c6e;
+}
+
+/* Consecutive-day streak flame pop + warm ember pulse (GPU-composited transform/filter) */
+@keyframes apex-flame-pop {
+  0% {
+    transform: scale(0.85) rotate(-4deg);
+  }
+  42% {
+    transform: scale(1.42) rotate(5deg);
+    filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.72));
+  }
+  70% {
+    transform: scale(0.94) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 3px rgba(245, 158, 11, 0.35));
+  }
+}
+
+@keyframes apex-flame-ember {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.32));
+  }
+  50% {
+    transform: scale(1.1);
+    filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.6));
+  }
+}
+
+.apex-streak-flame-pop {
+  display: inline-flex;
+  transform-origin: center bottom;
+  animation:
+    apex-flame-pop 700ms cubic-bezier(0.34, 1.56, 0.64, 1) 1,
+    apex-flame-ember 2.8s ease-in-out 750ms infinite;
+}
+
+.apex-streak-flame-idle {
+  display: inline-flex;
+  transform-origin: center bottom;
+  animation: apex-flame-ember 3.2s ease-in-out infinite;
+}
+
+/* Smooth tactile micro-interaction feedback for interactive buttons */
+button:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+/* Off-screen message paint optimization for ultra-smooth 60fps scrolling in long threads */
+.apex-msg-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 180px;
+}
+
+
+

@@ -1,0 +1,7 @@
+# APEXNOVA AI — Cloudflare Pages Frontend Configuration
+# Deploy static frontend with: npx wrangler pages deploy dist
+# NOTE: Persistent Node backend (server.ts) with WebSockets & SSE runs on a separate
+# persistent Node service (Render Free / Railway / Cloud Run) or behind cloudflare-worker/.
+name = "apexnova-ai"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"

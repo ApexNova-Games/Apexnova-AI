@@ -1,0 +1,59 @@
+name: APEXNOVA AI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Typecheck, Security Rules, Test & Multi-Platform Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Lint Firestore security rules
+        run: npx eslint firestore.rules
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Run 19-stage automated test suite
+        env:
+          NODE_ENV: test
+          PORT: '3099'
+        run: |
+          node server.ts &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3099/api/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          APEXNOVA_TEST_URL=http://127.0.0.1:3099 npm test
+
+      - name: Package itch.io HTML5 web bundle
+        run: npm run build:itch
+
+      - name: Upload itch.io HTML5 ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apexnova-itch-web-bundle
+          path: release/apexnova-itch-web.zip
+          retention-days: 14

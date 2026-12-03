@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">APEXNOVA AI</string>
+    <string name="back_press_exit_prompt">Press back again to exit APEXNOVA AI</string>
+    <string name="share_chooser_title">Share via APEXNOVA AI</string>
+</resources>

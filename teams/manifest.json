@@ -1,0 +1,72 @@
+{
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.19/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.19",
+  "version": "1.0.0",
+  "id": "4ead8a4e-8ed0-4089-8387-8c27411e354e",
+  "developer": {
+    "name": "APEXNOVA",
+    "websiteUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app",
+    "privacyUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/privacy",
+    "termsOfUseUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/terms"
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "name": {
+    "short": "APEXNOVA AI",
+    "full": "APEXNOVA AI — Intelligence Beyond Limits"
+  },
+  "description": {
+    "short": "Multimodal AI workspace for chat, coding, voice, research & offline AI.",
+    "full": "APEXNOVA AI is a fast, private multimodal AI workspace featuring Guest Mode, BYOK Gemini & OpenAI support, Apex Council multi-mind reasoning, Live Coding Studio, Creator Studio, Research, and built-in Offline Edge AI."
+  },
+  "accentColor": "#2E7BFF",
+  "staticTabs": [
+    {
+      "entityId": "apexnova-ai-workspace",
+      "name": "APEXNOVA AI",
+      "contentUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app",
+      "websiteUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app",
+      "scopes": [
+        "personal"
+      ]
+    },
+    {
+      "entityId": "apexnova-ai-studio",
+      "name": "Creator Studio",
+      "contentUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app?launch=studio",
+      "websiteUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app",
+      "scopes": [
+        "personal"
+      ]
+    }
+  ],
+  "configurableTabs": [
+    {
+      "configurationUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app",
+      "canUpdateConfiguration": true,
+      "scopes": [
+        "team",
+        "groupChat"
+      ]
+    }
+  ],
+  "permissions": [
+    "identity",
+    "messageTeamMembers"
+  ],
+  "devicePermissions": [
+    "media",
+    "geolocation",
+    "openExternal"
+  ],
+  "validDomains": [
+    "ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app",
+    "*.run.app",
+    "*.vercel.app",
+    "*.netlify.app",
+    "*.pages.dev",
+    "*.github.io"
+  ]
+}

@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Personalisation preferences, custom AI instructions, memory controls, and voice configuration for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "defaultModel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "defaultMode": { "type": "string", "enum": ["instant", "thinking", "research", "coding", "study", "creative", "data"] },
+        "personality": { "type": "string", "enum": ["balanced", "executive", "academic", "engineer", "creative", "socratic"] },
+        "responseLength": { "type": "string", "enum": ["concise", "balanced", "detailed"] },
+        "customInstructions": { "type": "string", "maxLength": 4000 },
+        "memoryEnabled": { "type": "boolean" },
+        "voiceName": { "type": "string", "enum": ["Kore", "Puck", "Charon", "Fenrir", "Zephyr"] },
+        "autoSpeak": { "type": "boolean" },
+        "termsAcceptedVersion": { "type": "string", "maxLength": 32 },
+        "termsAcceptedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "theme", "defaultModel", "defaultMode", "personality", "responseLength", "customInstructions", "memoryEnabled", "voiceName", "autoSpeak", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Dedicated workspace grouping conversations with project-specific context instructions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "instructions": { "type": "string", "maxLength": 4000 },
+        "color": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "description", "instructions", "color", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Persistent conversation metadata belonging to a user and optionally a project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mode": { "type": "string", "enum": ["instant", "thinking", "research", "coding", "study", "creative", "data"] },
+        "model": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pinned": { "type": "boolean" },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "projectId", "title", "mode", "model", "pinned", "messageCount", "lastMessagePreview", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Single message inside a conversation with optional sources, attachment metadata, and structured chart payload.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "maxLength": 120000 },
+        "mode": { "type": "string", "enum": ["instant", "thinking", "research", "coding", "study", "creative", "data"] },
+        "model": { "type": "string", "maxLength": 64 },
+        "sources": { "type": "array", "description": "Bounded list of up to 20 citation objects." },
+        "attachments": { "type": "array", "description": "Bounded list of up to 5 attachment metadata items." },
+        "chartSpec": { "type": "string", "maxLength": 50000 },
+        "thinkingNotes": { "type": "string", "maxLength": 12000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "conversationId", "role", "content", "mode", "model", "sources", "attachments", "chartSpec", "thinkingNotes", "createdAt", "updatedAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "User-inspectable and deletable long-term memory record remembered across chats.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["preference", "fact", "project", "style"] },
+        "sourceConversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "content", "category", "sourceConversationId", "createdAt", "updatedAt"]
+    },
+    "SavedPrompt": {
+      "title": "SavedPrompt",
+      "description": "Reusable prompt template saved by the user for rapid workflows.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "mode": { "type": "string", "enum": ["instant", "thinking", "research", "coding", "study", "creative", "data"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "content", "mode", "createdAt", "updatedAt"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "User-submitted feedback, bug reports, and feature requests delivered directly to the app owner inbox.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["feature", "bug", "improvement", "praise", "other"] },
+        "rating": { "type": "integer" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "pageContext": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "resolved"] },
+        "adminNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "senderUid", "senderName", "senderEmail", "category", "rating",
+        "subject", "message", "pageContext", "status", "adminNote", "createdAt", "updatedAt"
+      ]
+    },
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Direct-to-owner payout channels and storefront currency configuration managed solely by the verified owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "currency": { "type": "string", "enum": ["USD", "INR", "EUR", "GBP"] },
+        "payoutOwnerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "payoutEmail": { "type": "string", "maxLength": 200 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "paypalMeUrl": { "type": "string", "maxLength": 300 },
+        "stripePaymentLink": { "type": "string", "maxLength": 300 },
+        "bankTransferNote": { "type": "string", "maxLength": 1000 },
+        "checkoutNotice": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "brandTitle", "currency", "payoutOwnerName", "payoutEmail",
+        "upiId", "paypalMeUrl", "stripePaymentLink", "bankTransferNote",
+        "checkoutNotice", "createdAt", "updatedAt"
+      ]
+    },
+    "ShopItem": {
+      "title": "ShopItem",
+      "description": "Catalog product representing a subscription plan, time pass, credit pack, or service sold directly by the owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string", "enum": ["subscription", "pass", "pack", "service"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly", "one_time", "lifetime"] },
+        "priceCents": { "type": "integer" },
+        "annualPriceCents": { "type": "integer" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "features": { "type": "array", "description": "Bounded list of up to 10 feature strings." },
+        "paymentUrl": { "type": "string", "maxLength": 500 },
+        "grantTier": { "type": "string", "enum": ["none", "starter", "plus", "pro", "ultra", "sovereign", "founder"] },
+        "grantPassDays": { "type": "integer" },
+        "grantVisualCredits": { "type": "integer" },
+        "grantResearchCredits": { "type": "integer" },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "tagline", "category", "billingCycle", "priceCents",
+        "annualPriceCents", "description", "features", "paymentUrl", "grantTier",
+        "grantPassDays", "grantVisualCredits", "grantResearchCredits",
+        "featured", "active", "sortOrder", "createdAt", "updatedAt"
+      ]
+    },
+    "ShopOrder": {
+      "title": "ShopOrder",
+      "description": "Direct customer order and payment proof submitted to the owner for verification and activation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "buyerEmail": { "type": "string", "maxLength": 200 },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "itemCategory": { "type": "string", "enum": ["subscription", "pass", "pack", "service"] },
+        "billingOption": { "type": "string", "enum": ["monthly", "yearly", "one_time", "lifetime"] },
+        "quantity": { "type": "integer" },
+        "amountCents": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["USD", "INR", "EUR", "GBP"] },
+        "paymentMethod": { "type": "string", "enum": ["upi", "paypal", "payment_link", "bank_transfer", "other"] },
+        "paymentReference": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "buyerNote": { "type": "string", "maxLength": 600 },
+        "grantTier": { "type": "string", "enum": ["none", "starter", "plus", "pro", "ultra", "sovereign", "founder"] },
+        "grantPassDays": { "type": "integer" },
+        "grantVisualCredits": { "type": "integer" },
+        "grantResearchCredits": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "active", "rejected", "refunded", "cancelled"] },
+        "ownerNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "buyerUid", "buyerName", "buyerEmail", "itemId", "itemName",
+        "itemCategory", "billingOption", "quantity", "amountCents", "currency",
+        "paymentMethod", "paymentReference", "buyerNote", "grantTier",
+        "grantPassDays", "grantVisualCredits", "grantResearchCredits",
+        "status", "ownerNote", "createdAt", "updatedAt"
+      ]
+    },
+    "UserEntitlement": {
+      "title": "UserEntitlement",
+      "description": "Verified subscription tier, active pass expiry, and credit balances granted strictly by the owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "tier": { "type": "string", "enum": ["free", "starter", "plus", "pro", "ultra", "sovereign", "founder"] },
+        "activePassName": { "type": "string", "maxLength": 120 },
+        "passExpiresAt": { "type": "integer" },
+        "visualCredits": { "type": "integer" },
+        "researchCredits": { "type": "integer" },
+        "lastOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "userEmail", "userName", "tier", "activePassName",
+        "passExpiresAt", "visualCredits", "researchCredits", "lastOrderId",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PlannerTask": {
+      "title": "PlannerTask",
+      "description": "Energy-aware Calm Planner schedule item with breathing buffer, cognitive load, and completion state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "startTime": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "durationMinutes": { "type": "integer" },
+        "bufferMinutes": { "type": "integer" },
+        "energy": { "type": "string", "enum": ["high", "medium", "low"] },
+        "kind": { "type": "string", "enum": ["focus", "meeting", "admin", "breathing"] },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "title", "notes", "date", "startTime",
+        "durationMinutes", "bufferMinutes", "energy", "kind", "completed",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SharedConversation": {
+      "title": "SharedConversation",
+      "description": "Public read-only snapshot of a user conversation accessible strictly via its unique unguessable share URL (no email or PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mode": { "type": "string", "enum": ["instant", "thinking", "research", "coding", "study", "creative", "data"] },
+        "model": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "role": { "type": "string", "enum": ["user", "assistant"] },
+              "content": { "type": "string", "maxLength": 24000 },
+              "createdAt": { "type": "integer" },
+              "model": { "type": "string", "maxLength": 64 }
+            },
+            "required": ["id", "role", "content", "createdAt"]
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "title", "mode", "model", "messages", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User personalisation settings and AI preferences isolated per user."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Dedicated project workspaces owned by the user."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User conversation headers and metadata."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages inside a user's conversation."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "User-managed long-term AI memories."
+    },
+    "/users/{userId}/prompts/{promptId}": {
+      "schema": { "$ref": "#/entities/SavedPrompt" },
+      "description": "User-saved reusable prompt templates."
+    },
+    "/users/{userId}/planner_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/PlannerTask" },
+      "description": "Energy-aware Calm Planner tasks and breathing space buffers owned by the user."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "Direct user feedback submissions readable only by the sender and the verified app owner."
+    },
+    "/shop_config/{configId}": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Direct-to-owner storefront payout channels and currency configuration."
+    },
+    "/shop_items/{itemId}": {
+      "schema": { "$ref": "#/entities/ShopItem" },
+      "description": "Public storefront catalog of subscriptions, passes, credit packs, and services."
+    },
+    "/shop_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/ShopOrder" },
+      "description": "Direct payment orders and transaction proofs isolated to the buyer and verified app owner."
+    },
+    "/user_entitlements/{userId}": {
+      "schema": { "$ref": "#/entities/UserEntitlement" },
+      "description": "Verified active plans, passes, and credits readable by the user and writable solely by the owner."
+    },
+    "/shared_conversations/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedConversation" },
+      "description": "Public read-only shared conversation snapshots accessible strictly by exact unguessable ID."
+    }
+  }
+}

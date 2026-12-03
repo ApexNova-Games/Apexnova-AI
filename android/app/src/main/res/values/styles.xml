@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Main runtime theme supporting edge-to-edge layout across light & dark Android configurations -->
+    <style name="Theme.ApexNova" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/apex_blue</item>
+        <item name="colorSecondary">@color/apex_cyan</item>
+        <item name="android:windowBackground">@color/apex_obsidian</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Official Android 12+ SplashScreen API theme -->
+    <style name="Theme.ApexNova.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/apex_obsidian</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimationDuration">350</item>
+        <item name="postSplashScreenTheme">@style/Theme.ApexNova</item>
+    </style>
+</resources>

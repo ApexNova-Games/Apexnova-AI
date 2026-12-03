@@ -1,0 +1,716 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped verified owner admin check (zero DB reads so safe for list queries)
+    function isOwnerAdmin() {
+      return isVerified() && request.auth.token.email in [
+        'khamesravansh@gmail.com',
+        'vanshkkhamesra@gmail.com',
+        'surbhibardia@gmail.com',
+        'sakriyakarma@gmail.com',
+        'kavish.resume@gmail.com',
+        'apexnovagames.offic@gmail.com'
+      ];
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMode(mode) {
+      return mode in ['instant', 'thinking', 'research', 'coding', 'study', 'creative', 'data'];
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'theme', 'defaultModel', 'defaultMode', 'personality',
+          'responseLength', 'customInstructions', 'memoryEnabled', 'voiceName',
+          'autoSpeak', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'theme', 'defaultModel', 'defaultMode', 'personality',
+          'responseLength', 'customInstructions', 'memoryEnabled', 'voiceName',
+          'autoSpeak', 'termsAcceptedVersion', 'termsAcceptedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.theme in ['dark', 'light']
+        && data.defaultModel is string && data.defaultModel.size() >= 1 && data.defaultModel.size() <= 64
+        && isValidMode(data.defaultMode)
+        && data.personality in ['balanced', 'executive', 'academic', 'engineer', 'creative', 'socratic']
+        && data.responseLength in ['concise', 'balanced', 'detailed']
+        && data.customInstructions is string && data.customInstructions.size() <= 4000
+        && data.memoryEnabled is bool
+        && data.voiceName in ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']
+        && data.autoSpeak is bool
+        && (!('termsAcceptedVersion' in data) || (data.termsAcceptedVersion is string && data.termsAcceptedVersion.size() <= 32))
+        && (!('termsAcceptedAt' in data) || (data.termsAcceptedAt is int && data.termsAcceptedAt >= 0 && data.termsAcceptedAt <= 9999999999999))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerTask(data, userId, taskId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'notes', 'date', 'startTime',
+          'durationMinutes', 'bufferMinutes', 'energy', 'kind', 'completed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'notes', 'date', 'startTime',
+          'durationMinutes', 'bufferMinutes', 'energy', 'kind', 'completed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == taskId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.notes is string && data.notes.size() <= 800
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 16
+        && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 8
+        && data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 480
+        && data.bufferMinutes is int && data.bufferMinutes >= 0 && data.bufferMinutes <= 120
+        && data.energy in ['high', 'medium', 'low']
+        && data.kind in ['focus', 'meeting', 'admin', 'breathing']
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedConversation(data, shareId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'mode', 'model', 'messages', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'mode', 'model', 'messages', 'createdAt', 'updatedAt'
+        ])
+        && data.id == shareId
+        && isValidId(data.id)
+        && data.id.size() >= 6 && data.id.size() <= 64
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isValidMode(data.mode)
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 64
+        && data.messages is list && data.messages.size() >= 1 && data.messages.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, userId, projectId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'description', 'instructions', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'description', 'instructions', 'color', 'createdAt', 'updatedAt'])
+        && data.id == projectId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && data.instructions is string && data.instructions.size() <= 4000
+        && data.color is string && data.color.size() >= 4 && data.color.size() <= 24
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, userId, conversationId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'projectId', 'title', 'mode', 'model',
+          'pinned', 'messageCount', 'lastMessagePreview', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'title', 'mode', 'model',
+          'pinned', 'messageCount', 'lastMessagePreview', 'createdAt', 'updatedAt'
+        ])
+        && data.id == conversationId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.projectId is string && data.projectId.size() <= 128
+        && (data.projectId == '' || isValidId(data.projectId))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidMode(data.mode)
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 64
+        && data.pinned is bool
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, userId, conversationId, messageId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'conversationId', 'role', 'content', 'mode',
+          'model', 'sources', 'attachments', 'chartSpec', 'thinkingNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'conversationId', 'role', 'content', 'mode',
+          'model', 'sources', 'attachments', 'chartSpec', 'thinkingNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == messageId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.conversationId == conversationId
+        && isValidId(data.conversationId)
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() <= 120000
+        && isValidMode(data.mode)
+        && data.model is string && data.model.size() <= 64
+        && data.sources is list && data.sources.size() <= 20
+        && (data.sources.size() == 0 || data.sources[0] is map)
+        && data.attachments is list && data.attachments.size() <= 5
+        && (data.attachments.size() == 0 || data.attachments[0] is map)
+        && data.chartSpec is string && data.chartSpec.size() <= 50000
+        && data.thinkingNotes is string && data.thinkingNotes.size() <= 12000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, userId, memoryId) {
+      return data.keys().hasAll(['id', 'ownerId', 'content', 'category', 'sourceConversationId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'content', 'category', 'sourceConversationId', 'createdAt', 'updatedAt'])
+        && data.id == memoryId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1000
+        && data.category in ['preference', 'fact', 'project', 'style']
+        && data.sourceConversationId is string && data.sourceConversationId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedPrompt(data, userId, promptId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'content', 'mode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'content', 'mode', 'createdAt', 'updatedAt'])
+        && data.id == promptId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && isValidMode(data.mode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedback(data, feedbackId) {
+      return data.keys().hasAll([
+          'id', 'senderUid', 'senderName', 'senderEmail', 'category', 'rating',
+          'subject', 'message', 'pageContext', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderUid', 'senderName', 'senderEmail', 'category', 'rating',
+          'subject', 'message', 'pageContext', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.id == feedbackId
+        && isValidId(data.id)
+        && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderEmail is string && data.senderEmail.size() <= 200
+        && data.category in ['feature', 'bug', 'improvement', 'praise', 'other']
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 140
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 3000
+        && data.pageContext is string && data.pageContext.size() <= 120
+        && data.status in ['new', 'reviewed', 'resolved']
+        && data.adminNote is string && data.adminNote.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopConfig(data, configId) {
+      return data.keys().hasAll([
+          'id', 'brandTitle', 'currency', 'payoutOwnerName', 'payoutEmail',
+          'upiId', 'paypalMeUrl', 'stripePaymentLink', 'bankTransferNote',
+          'checkoutNotice', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'brandTitle', 'currency', 'payoutOwnerName', 'payoutEmail',
+          'upiId', 'paypalMeUrl', 'stripePaymentLink', 'bankTransferNote',
+          'checkoutNotice', 'createdAt', 'updatedAt'
+        ])
+        && data.id == configId
+        && configId == 'default'
+        && data.brandTitle is string && data.brandTitle.size() >= 1 && data.brandTitle.size() <= 100
+        && data.currency in ['USD', 'INR', 'EUR', 'GBP']
+        && data.payoutOwnerName is string && data.payoutOwnerName.size() >= 1 && data.payoutOwnerName.size() <= 100
+        && data.payoutEmail is string && data.payoutEmail.size() <= 200
+        && data.upiId is string && data.upiId.size() <= 120
+        && data.paypalMeUrl is string && data.paypalMeUrl.size() <= 300
+        && data.stripePaymentLink is string && data.stripePaymentLink.size() <= 300
+        && data.bankTransferNote is string && data.bankTransferNote.size() <= 1000
+        && data.checkoutNotice is string && data.checkoutNotice.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopItem(data, itemId) {
+      return data.keys().hasAll([
+          'id', 'name', 'tagline', 'category', 'billingCycle', 'priceCents',
+          'annualPriceCents', 'description', 'features', 'paymentUrl', 'grantTier',
+          'grantPassDays', 'grantVisualCredits', 'grantResearchCredits',
+          'featured', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'tagline', 'category', 'billingCycle', 'priceCents',
+          'annualPriceCents', 'description', 'features', 'paymentUrl', 'grantTier',
+          'grantPassDays', 'grantVisualCredits', 'grantResearchCredits',
+          'featured', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.id == itemId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.tagline is string && data.tagline.size() <= 180
+        && data.category in ['subscription', 'pass', 'pack', 'service']
+        && data.billingCycle in ['monthly', 'yearly', 'one_time', 'lifetime']
+        && data.priceCents is int && data.priceCents >= 0 && data.priceCents <= 100000000
+        && data.annualPriceCents is int && data.annualPriceCents >= 0 && data.annualPriceCents <= 100000000
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && data.features is list && data.features.size() <= 10
+        && (data.features.size() == 0 || data.features[0] is string)
+        && data.paymentUrl is string && data.paymentUrl.size() <= 500
+        && data.grantTier in ['none', 'starter', 'plus', 'pro', 'ultra', 'sovereign', 'founder']
+        && data.grantPassDays is int && data.grantPassDays >= 0 && data.grantPassDays <= 3650
+        && data.grantVisualCredits is int && data.grantVisualCredits >= 0 && data.grantVisualCredits <= 100000
+        && data.grantResearchCredits is int && data.grantResearchCredits >= 0 && data.grantResearchCredits <= 100000
+        && data.featured is bool
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopOrder(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'buyerUid', 'buyerName', 'buyerEmail', 'itemId', 'itemName',
+          'itemCategory', 'billingOption', 'quantity', 'amountCents', 'currency',
+          'paymentMethod', 'paymentReference', 'buyerNote', 'grantTier',
+          'grantPassDays', 'grantVisualCredits', 'grantResearchCredits',
+          'status', 'ownerNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'buyerUid', 'buyerName', 'buyerEmail', 'itemId', 'itemName',
+          'itemCategory', 'billingOption', 'quantity', 'amountCents', 'currency',
+          'paymentMethod', 'paymentReference', 'buyerNote', 'grantTier',
+          'grantPassDays', 'grantVisualCredits', 'grantResearchCredits',
+          'status', 'ownerNote', 'createdAt', 'updatedAt'
+        ])
+        && data.id == orderId
+        && isValidId(data.id)
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 100
+        && data.buyerEmail is string && data.buyerEmail.size() <= 200
+        && isValidId(data.itemId)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 140
+        && data.itemCategory in ['subscription', 'pass', 'pack', 'service']
+        && data.billingOption in ['monthly', 'yearly', 'one_time', 'lifetime']
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 20
+        && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 100000000
+        && data.currency in ['USD', 'INR', 'EUR', 'GBP']
+        && data.paymentMethod in ['upi', 'paypal', 'payment_link', 'bank_transfer', 'other']
+        && data.paymentReference is string && data.paymentReference.size() >= 1 && data.paymentReference.size() <= 200
+        && data.buyerNote is string && data.buyerNote.size() <= 600
+        && data.grantTier in ['none', 'starter', 'plus', 'pro', 'ultra', 'sovereign', 'founder']
+        && data.grantPassDays is int && data.grantPassDays >= 0 && data.grantPassDays <= 3650
+        && data.grantVisualCredits is int && data.grantVisualCredits >= 0 && data.grantVisualCredits <= 100000
+        && data.grantResearchCredits is int && data.grantResearchCredits >= 0 && data.grantResearchCredits <= 100000
+        && data.status in ['pending', 'active', 'rejected', 'refunded', 'cancelled']
+        && data.ownerNote is string && data.ownerNote.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserEntitlement(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'tier', 'activePassName',
+          'passExpiresAt', 'visualCredits', 'researchCredits', 'lastOrderId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'tier', 'activePassName',
+          'passExpiresAt', 'visualCredits', 'researchCredits', 'lastOrderId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.userName is string && data.userName.size() <= 100
+        && data.tier in ['free', 'starter', 'plus', 'pro', 'ultra', 'sovereign', 'founder']
+        && data.activePassName is string && data.activePassName.size() <= 120
+        && data.passExpiresAt is int && data.passExpiresAt >= 0 && data.passExpiresAt <= 9999999999999
+        && data.visualCredits is int && data.visualCredits >= 0 && data.visualCredits <= 1000000
+        && data.researchCredits is int && data.researchCredits >= 0 && data.researchCredits <= 1000000
+        && data.lastOrderId is string && data.lastOrderId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Direct-to-owner storefront payout configuration
+    match /shop_config/{configId} {
+      allow get: if configId == 'default';
+      allow list: if false;
+      allow create: if isOwnerAdmin() && configId == 'default'
+        && isValidShopConfig(incoming(), configId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAdmin() && configId == 'default'
+        && isValidShopConfig(incoming(), configId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brandTitle', 'currency', 'payoutOwnerName', 'payoutEmail',
+          'upiId', 'paypalMeUrl', 'stripePaymentLink', 'bankTransferNote',
+          'checkoutNotice', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Storefront catalog (passes, subscriptions, packs, services)
+    match /shop_items/{itemId} {
+      allow get: if isValidId(itemId) && (existing().active == true || isOwnerAdmin());
+      allow list: if resource.data.active == true || isOwnerAdmin();
+      allow create: if isOwnerAdmin() && isValidId(itemId)
+        && isValidShopItem(incoming(), itemId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAdmin() && isValidId(itemId)
+        && isValidShopItem(incoming(), itemId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tagline', 'category', 'billingCycle', 'priceCents',
+          'annualPriceCents', 'description', 'features', 'paymentUrl', 'grantTier',
+          'grantPassDays', 'grantVisualCredits', 'grantResearchCredits',
+          'featured', 'active', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isOwnerAdmin() && isValidId(itemId);
+    }
+
+    // Direct payment orders & proofs (strictly isolated to buyer + verified owner admin)
+    match /shop_orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isOwnerAdmin() ||
+        (isSignedIn() && existing().buyerUid == request.auth.uid)
+      );
+      allow list: if isOwnerAdmin() ||
+        (isSignedIn() && resource.data.buyerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(orderId)
+        && isValidShopOrder(incoming(), orderId)
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().ownerNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId)
+        && isValidShopOrder(incoming(), orderId)
+        && incoming().id == existing().id
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().buyerName == existing().buyerName
+        && incoming().buyerEmail == existing().buyerEmail
+        && incoming().itemId == existing().itemId
+        && incoming().itemName == existing().itemName
+        && incoming().itemCategory == existing().itemCategory
+        && incoming().billingOption == existing().billingOption
+        && incoming().quantity == existing().quantity
+        && incoming().amountCents == existing().amountCents
+        && incoming().currency == existing().currency
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().paymentReference == existing().paymentReference
+        && incoming().buyerNote == existing().buyerNote
+        && incoming().grantTier == existing().grantTier
+        && incoming().grantPassDays == existing().grantPassDays
+        && incoming().grantVisualCredits == existing().grantVisualCredits
+        && incoming().grantResearchCredits == existing().grantResearchCredits
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner verifies, activates, rejects, or refunds an order
+          (isOwnerAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerNote', 'updatedAt'])) ||
+          // Action: Buyer cancels their own still-pending order (terminal states locked)
+          (isVerified()
+            && existing().buyerUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'cancelled'
+            && incoming().ownerNote == existing().ownerNote
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isOwnerAdmin() && isValidId(orderId);
+    }
+
+    // Verified user entitlements (strictly owner-admin writable so users cannot self-upgrade)
+    match /user_entitlements/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+      allow create: if isOwnerAdmin() && isValidId(userId)
+        && isValidUserEntitlement(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAdmin() && isValidId(userId)
+        && isValidUserEntitlement(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'userEmail', 'userName', 'tier', 'activePassName', 'passExpiresAt',
+          'visualCredits', 'researchCredits', 'lastOrderId', 'updatedAt'
+        ]);
+      allow delete: if isOwnerAdmin() && isValidId(userId);
+    }
+
+    // Direct user feedback collection (strictly isolated to sender + verified owner admin)
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && (
+        isOwnerAdmin() ||
+        (isSignedIn() && existing().senderUid == request.auth.uid)
+      );
+      allow list: if isOwnerAdmin() ||
+        (isSignedIn() && resource.data.senderUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(feedbackId)
+        && isValidFeedback(incoming(), feedbackId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAdmin() && isValidId(feedbackId)
+        && isValidFeedback(incoming(), feedbackId)
+        && incoming().id == existing().id
+        && incoming().senderUid == existing().senderUid
+        && incoming().senderName == existing().senderName
+        && incoming().senderEmail == existing().senderEmail
+        && incoming().category == existing().category
+        && incoming().rating == existing().rating
+        && incoming().subject == existing().subject
+        && incoming().message == existing().message
+        && incoming().pageContext == existing().pageContext
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(feedbackId) && (
+        isOwnerAdmin() ||
+        (isVerified() && existing().senderUid == request.auth.uid)
+      );
+    }
+
+    // User settings document
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isVerified() && isValidId(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isVerified() && isValidId(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme', 'defaultModel', 'defaultMode', 'personality', 'responseLength',
+          'customInstructions', 'memoryEnabled', 'voiceName', 'autoSpeak',
+          'termsAcceptedVersion', 'termsAcceptedAt', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isVerified() && isValidId(userId);
+
+      // Projects subcollection
+      match /projects/{projectId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(projectId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(projectId)
+          && isValidProject(incoming(), userId, projectId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(projectId)
+          && isValidProject(incoming(), userId, projectId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'instructions', 'color', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(projectId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Conversations subcollection
+      match /conversations/{conversationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(conversationId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(conversationId)
+          && isValidConversation(incoming(), userId, conversationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (incoming().projectId == '' || exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId)));
+        allow update: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(conversationId)
+          && isValidConversation(incoming(), userId, conversationId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (incoming().projectId == '' || exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId)))
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pinned', 'projectId', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'model', 'messageCount', 'lastMessagePreview', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(conversationId)
+          && existing().ownerId == request.auth.uid;
+
+        // Messages subcollection (Master Gate on parent conversation)
+        match /messages/{messageId} {
+          function parentConvOwned() {
+            return get(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+          }
+
+          allow get: if isOwner(userId) && isValidId(userId) && isValidId(conversationId) && isValidId(messageId)
+            && existing().ownerId == request.auth.uid
+            && parentConvOwned();
+          allow list: if isOwner(userId) && isValidId(userId) && isValidId(conversationId)
+            && resource.data.ownerId == request.auth.uid
+            && resource.data.conversationId == conversationId;
+          allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(conversationId) && isValidId(messageId)
+            && isValidMessage(incoming(), userId, conversationId, messageId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentConvOwned();
+          allow update: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(conversationId) && isValidId(messageId)
+            && isValidMessage(incoming(), userId, conversationId, messageId)
+            && incoming().id == existing().id
+            && incoming().ownerId == existing().ownerId
+            && incoming().conversationId == existing().conversationId
+            && incoming().role == existing().role
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'content', 'sources', 'chartSpec', 'thinkingNotes', 'updatedAt'
+            ])
+            && parentConvOwned();
+          allow delete: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(conversationId) && isValidId(messageId)
+            && existing().ownerId == request.auth.uid
+            && parentConvOwned();
+        }
+      }
+
+      // Memories subcollection
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(memoryId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(memoryId)
+          && isValidMemory(incoming(), userId, memoryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(memoryId)
+          && isValidMemory(incoming(), userId, memoryId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(memoryId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Saved prompts subcollection
+      match /prompts/{promptId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(promptId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(promptId)
+          && isValidSavedPrompt(incoming(), userId, promptId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(promptId)
+          && isValidSavedPrompt(incoming(), userId, promptId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'mode', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(promptId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Calm Planner (energy-aware schedule) subcollection
+      match /planner_tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(taskId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(taskId)
+          && isValidPlannerTask(incoming(), userId, taskId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(taskId)
+          && isValidPlannerTask(incoming(), userId, taskId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'notes', 'date', 'startTime', 'durationMinutes',
+            'bufferMinutes', 'energy', 'kind', 'completed', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(taskId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // Public read-only shared conversation snapshots (capability URL: exact ID get only, no list)
+    match /shared_conversations/{shareId} {
+      allow get: if isValidId(shareId) && shareId.size() >= 6 && shareId.size() <= 64;
+      allow list: if false;
+      allow create: if isVerified() && isValidId(shareId)
+        && isValidSharedConversation(incoming(), shareId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(shareId)
+        && (isOwnerAdmin() || (isVerified() && existing().ownerId == request.auth.uid));
+    }
+  }
+}

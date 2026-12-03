@@ -1,0 +1,31 @@
+{
+  "_comment": "PWABuilder Windows / Microsoft Store MSIX packaging configuration. Replace all REPLACE_WITH_* placeholders with your verified Microsoft Partner Center values before generating a production Store package.",
+  "packageId": "REPLACE_WITH_PARTNER_CENTER_IDENTITY_NAME",
+  "name": "APEXNOVA AI",
+  "version": "1.0.0.0",
+  "classicPackage": {
+    "generate": true,
+    "version": "1.0.0.0",
+    "url": "https://REPLACE_WITH_YOUR_PRODUCTION_HTTPS_DOMAIN/app"
+  },
+  "publisher": {
+    "displayName": "REPLACE_WITH_PUBLISHER_DISPLAY_NAME",
+    "commonName": "CN=REPLACE_WITH_PARTNER_CENTER_PUBLISHER_ID"
+  },
+  "url": "https://REPLACE_WITH_YOUR_PRODUCTION_HTTPS_DOMAIN/app",
+  "manifestUrl": "https://REPLACE_WITH_YOUR_PRODUCTION_HTTPS_DOMAIN/manifest.webmanifest",
+  "allowSigning": false,
+  "edgeChannel": "stable",
+  "appUserModelId": "ApexNovaAI",
+  "images": {
+    "baseImage": "/pwa-512x512.png",
+    "backgroundColor": "#060913",
+    "padding": 0.1
+  },
+  "storeListing": {
+    "privacyPolicyUrl": "https://REPLACE_WITH_YOUR_PRODUCTION_HTTPS_DOMAIN/privacy",
+    "supportUrl": "https://REPLACE_WITH_YOUR_PRODUCTION_HTTPS_DOMAIN/",
+    "category": "Productivity",
+    "price": "Free"
+  }
+}

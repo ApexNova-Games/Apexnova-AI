@@ -1,0 +1,8 @@
+// Top-level build file for APEXNOVA AI Android App (Target SDK 36 / Android 16)
+plugins {
+    id 'com.android.application' version '8.9.1' apply false
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}

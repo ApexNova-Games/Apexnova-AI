@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#060913" />
+    <title>APEXNOVA AI — Offline</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 25%, #0d1c3d 0%, #060913 62%, #03060f 100%);
+        color: #f4f7fc;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 480px;
+        background: rgba(11, 17, 32, 0.92);
+        border: 1px solid rgba(46, 123, 255, 0.25);
+        border-radius: 20px;
+        padding: 32px 28px;
+        text-align: center;
+        box-shadow: 0 24px 72px rgba(0, 0, 0, 0.55);
+      }
+      .logo {
+        width: 68px;
+        height: 68px;
+        border-radius: 16px;
+        margin: 0 auto 16px;
+        display: block;
+        box-shadow: 0 0 24px rgba(46, 123, 255, 0.35);
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        margin-bottom: 8px;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.65;
+        color: #9bb0d4;
+        margin-bottom: 22px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: center;
+      }
+      button, a {
+        appearance: none;
+        border: none;
+        border-radius: 12px;
+        padding: 12px 20px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+      }
+      .primary {
+        background: #2e7bff;
+        color: #ffffff;
+      }
+      .primary:hover { background: #1e6bff; }
+      .secondary {
+        background: transparent;
+        color: #dce5f5;
+        border: 1px solid #243459;
+      }
+      .secondary:hover { border-color: #2e7bff; }
+      .note {
+        margin-top: 18px;
+        font-size: 12px;
+        color: #6e80a3;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <img src="/pwa-192x192.png" alt="APEXNOVA AI" class="logo" width="68" height="68" />
+      <h1>You’re Currently Offline</h1>
+      <p>
+        APEXNOVA AI cannot reach the network right now. Reconnect to Wi-Fi or mobile data to
+        resume live AI chat, web research, voice calls, and cloud sync.
+      </p>
+      <div class="actions">
+        <button type="button" class="primary" onclick="window.location.reload()">
+          Retry Connection
+        </button>
+        <a href="/app" class="secondary">Open Workspace</a>
+      </div>
+      <div class="note">
+        Private account data, API keys, and credentials are never stored in shared offline caches.
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,56 @@
+{
+  "id": "/",
+  "name": "APEXNOVA AI — Intelligence Beyond Limits",
+  "short_name": "APEXNOVA AI",
+  "description": "Next-generation multimodal AI workspace for ultra-fast chat, Apex Council multi-mind reasoning, conversational voice, live coding studio, and web research.",
+  "theme_color": "#060913",
+  "background_color": "#040814",
+  "display": "standalone",
+  "orientation": "any",
+  "start_url": "/app",
+  "scope": "/",
+  "categories": ["productivity", "education", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Chat",
+      "short_name": "New Chat",
+      "description": "Start an instant conversation with APEXNOVA AI",
+      "url": "/app",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Talk Live",
+      "short_name": "Talk Live",
+      "description": "Open full-screen Conversational Voice mode",
+      "url": "/app?launch=voice",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Apex Council",
+      "short_name": "Council",
+      "description": "Summon 3 AI minds for live debate & consensus",
+      "url": "/app?launch=council",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

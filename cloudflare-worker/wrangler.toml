@@ -1,0 +1,10 @@
+# APEXNOVA AI — Cloudflare Worker Proxy Configuration
+# Deploy with: cd cloudflare-worker && npx wrangler deploy
+# Set BACKEND_ORIGIN to your free persistent Node.js backend (e.g., Render Free / Cloud Run)
+name = "apexnova-ai-edge-proxy"
+main = "worker.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+BACKEND_ORIGIN = "https://REPLACE_WITH_YOUR_BACKEND_ORIGIN"
+FRONTEND_ORIGIN = "https://REPLACE_WITH_YOUR_PAGES_ORIGIN"

@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: apexnova-ai
+    runtime: node
+    plan: free
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    startCommand: NODE_ENV=production node server.ts
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GUEST_GEMINI_API_KEY
+        sync: false
+      - key: GUEST_OPENAI_API_KEY
+        sync: false
+      - key: FOUNDER_CODE
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: OWNER_2FA_PIN
+        sync: false
+      - key: GOOGLE_PLAY_PACKAGE_NAME
+        value: ai.apexnova.app
+      - key: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: ADMOB_PUBLISHER_ID
+        sync: false

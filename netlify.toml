@@ -1,0 +1,49 @@
+# APEXNOVA AI — Netlify Frontend Deployment Configuration
+# NOTE: Netlify hosts the static Vite SPA + PWA frontend (dist/).
+# Because APEXNOVA AI uses Express SSE streaming, native WebSockets (/ws/multiplayer),
+# and encrypted server-side vaults, deploy server.ts on a persistent Node backend
+# (e.g., Render Free via render.yaml, Railway, or Google Cloud Run) and set
+# VITE_API_BASE_URL (or configure a reverse proxy /api/* rule to your backend URL).
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Content-Security-Policy = "frame-ancestors 'self' https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft https://*.teams.cloud.microsoft https://outlook.office.com https://*.office.com https://*.office365.com https://itch.io https://*.itch.io https://*.itch.zone https://*.hwcdn.net https://aistudio.google.com https://*.run.app"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(self), microphone=(self), geolocation=(self)"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+
+[[headers]]
+  for = "/sw-chat-cache.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Content-Type = "application/manifest+json; charset=utf-8"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# SPA client-side routing fallback
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

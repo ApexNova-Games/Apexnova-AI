@@ -1,0 +1,6 @@
+{
+  "name": "APEXNOVA AI",
+  "description": "APEXNOVA AI — Intelligence Beyond Limits. Next-generation multimodal AI assistant for deep reasoning, web research, coding, study, data analysis, document intelligence, and voice interaction.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

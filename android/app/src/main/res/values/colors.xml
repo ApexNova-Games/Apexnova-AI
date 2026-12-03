@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="apex_obsidian">#060913</color>
+    <color name="apex_surface">#0C1326</color>
+    <color name="apex_blue">#2E7BFF</color>
+    <color name="apex_cyan">#22D3EE</color>
+    <color name="apex_text_primary">#F4F7FC</color>
+</resources>

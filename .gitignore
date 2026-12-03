@@ -1,0 +1,58 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Android native build & signing secrets (NEVER commit private keys)
+android/keystore.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/app/src/main/assets/www/
+android/local.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.cer
+*.pvk
+*.pem
+*.key
+*.ipa
+*.mobileprovision
+*.msix
+*.appx
+desktop/windows/node_modules/
+desktop/windows/dist/
+
+# Server runtime secrets, hashed 2FA store, encrypted plugin & payout vaults
+data/owner-2fa.json
+data/community-vault.json
+data/.community-vault.key
+data/community-audit.json
+data/payout-vault.json
+data/.payout-vault.key
+data/payment-intents.json
+data/crypto-payout-config.json
+data/vapid-keys.json
+data/user-api-keys-vault.json
+data/.user-api-keys-vault.key
+data/comms-state.json
+data/uploads/
+
+# Packaged store & itch.io release bundles
+release/
+
+# iOS native build artifacts
+ios/App/App/public/
+ios/App/Pods/
+ios/App/build/
+
+# Temporary Google Maps verification cache
+.gmp_cache/
+

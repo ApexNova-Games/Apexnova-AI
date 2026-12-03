@@ -1,0 +1,133 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+def hasReleaseKeystore = keystorePropsFile.exists()
+if (hasReleaseKeystore) {
+    keystorePropsFile.withInputStream { stream ->
+        keystoreProps.load(stream)
+    }
+}
+
+android {
+    namespace 'ai.apexnova.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "ai.apexnova.app"
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables.useSupportLibrary = true
+
+        // Override via -PAPEXNOVA_PROD_URL="https://your-custom-domain.com" when building for your own domain
+        def prodUrl = project.hasProperty('APEXNOVA_PROD_URL')
+                ? project.property('APEXNOVA_PROD_URL')
+                : 'https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app'
+        buildConfigField "String", "APEXNOVA_PROD_URL", "\"${prodUrl}\""
+
+        // Google AdMob IDs: default to Google's official safe test IDs in debug; pass live IDs via -PADMOB_* in release
+        def admobAppId = project.hasProperty('ADMOB_APP_ID')
+                ? project.property('ADMOB_APP_ID')
+                : 'ca-app-pub-3940256099942544~3347511713'
+        def admobBannerId = project.hasProperty('ADMOB_BANNER_ID')
+                ? project.property('ADMOB_BANNER_ID')
+                : 'ca-app-pub-3940256099942544/9214589741'
+        def admobRewardedId = project.hasProperty('ADMOB_REWARDED_ID')
+                ? project.property('ADMOB_REWARDED_ID')
+                : 'ca-app-pub-3940256099942544/5224354917'
+        def admobInterstitialId = project.hasProperty('ADMOB_INTERSTITIAL_ID')
+                ? project.property('ADMOB_INTERSTITIAL_ID')
+                : 'ca-app-pub-3940256099942544/1033173712'
+
+        manifestPlaceholders = [admobAppId: admobAppId]
+        buildConfigField "String", "ADMOB_BANNER_ID", "\"${admobBannerId}\""
+        buildConfigField "String", "ADMOB_REWARDED_ID", "\"${admobRewardedId}\""
+        buildConfigField "String", "ADMOB_INTERSTITIAL_ID", "\"${admobInterstitialId}\""
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            release {
+                storeFile file(keystoreProps.getProperty('storeFile'))
+                storePassword keystoreProps.getProperty('storePassword')
+                keyAlias keystoreProps.getProperty('keyAlias')
+                keyPassword keystoreProps.getProperty('keyPassword')
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            debuggable true
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    // Required for Google Play 16 KB page-size alignment compliance (Android 15/16)
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+
+    bundle {
+        language {
+            enableSplit = true
+        }
+        density {
+            enableSplit = true
+        }
+        abi {
+            enableSplit = true
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.core:core-splashscreen:1.0.1'
+    implementation 'androidx.webkit:webkit:1.13.0'
+    implementation 'androidx.browser:browser:1.8.0'
+
+    // Google Play Billing Library v7+ (Mandatory for Play Store digital subscriptions & IAP)
+    implementation 'com.android.billingclient:billing:7.1.1'
+
+    // Google Mobile Ads SDK (AdMob) + UMP Consent SDK (GDPR / CCPA Play Ads Policy)
+    implementation 'com.google.android.gms:play-services-ads:23.6.0'
+    implementation 'com.google.android.ump:user-messaging-platform:3.1.0'
+}
