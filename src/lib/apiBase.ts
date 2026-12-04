@@ -1,10 +1,20 @@
 /**
- * Multi-platform API & WebSocket Base URL resolver for APEXNOVA AI.
+ * Multi-platform API, SSE Streaming & WebSocket Base URL resolver for APEXNOVA AI.
  *
- * - Same-origin web / Cloud Run / Render / Railway: VITE_API_BASE_URL is empty -> uses relative `/api/...`
- * - Static itch.io HTML5 ZIP or offline Capacitor Android/iOS bundles:
- *   Set VITE_API_BASE_URL="https://your-live-server.example.com" at build time
- *   (or inject window.__APEXNOVA_API_BASE__ for runtime host routing).
+ * Deployment Architecture:
+ *  - Same-origin full-stack deployments (Docker, Cloud Run, Render, Railway, localhost):
+ *    Leave VITE_API_BASE_URL and window.__APEXNOVA_API_BASE__ unset -> automatically
+ *    uses same-origin `/api/*` and `ws(s)://<current-host>/ws/*`.
+ *  - Static frontends (Vercel, Netlify, Cloudflare Pages, GitHub Pages, itch.io, or
+ *    ANY custom domain):
+ *    Static hosts serve the Vite SPA + Offline Edge AI, and connect to your persistent
+ *    Node/Express backend (Render / Railway / Cloud Run / Docker) via ANY of:
+ *      1. Runtime `public/runtime-config.js` (`window.__APEXNOVA_API_BASE__ = 'https://api.yourdomain.com'`)
+ *      2. HTML `<meta name="apexnova-api-base" content="https://api.yourdomain.com">`
+ *      3. Saved user/admin runtime override in `localStorage['apexnova_api_base_url']`
+ *      4. Build-time `VITE_API_BASE_URL=https://api.yourdomain.com`
+ *
+ * Note: Never falls back to an unverified hardcoded preview URL.
  */
 
 declare global {
@@ -13,7 +23,7 @@ declare global {
   }
 }
 
-function normalizeSafeOrigin(raw: unknown): string {
+export function normalizeSafeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -27,6 +37,7 @@ function normalizeSafeOrigin(raw: unknown): string {
         host === '127.0.0.1' ||
         host === '0.0.0.0' ||
         host === '::1' ||
+        host === '[::1]' ||
         host.endsWith('.localhost'));
     if (!isHttps && !isLocalHttp) return '';
     return parsed.origin;
@@ -42,25 +53,16 @@ const BUILD_API_BASE = normalizeSafeOrigin(
 );
 
 export const RUNTIME_API_BASE_STORAGE_KEY = 'apexnova_api_base_url';
-export const DEFAULT_HOSTED_API_BASE =
-  'https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app';
 
-const STATIC_ONLY_HOST_SUFFIXES = [
-  '.itch.zone',
-  '.hwcdn.net',
-  '.netlify.app',
-  '.vercel.app',
-  '.pages.dev',
-  '.github.io',
-];
-
-export function isStaticOnlyHost(hostname: string): boolean {
-  const host = (hostname || '').toLowerCase();
-  if (!host) return false;
-  return (
-    host === 'itch.io' ||
-    STATIC_ONLY_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
-  );
+function getMetaTagApiBase(): string {
+  if (typeof document === 'undefined') return '';
+  try {
+    const meta = document.querySelector('meta[name="apexnova-api-base"]');
+    const content = meta?.getAttribute('content') || '';
+    return normalizeSafeOrigin(content);
+  } catch {
+    return '';
+  }
 }
 
 export function getApiBaseUrl(): string {
@@ -69,6 +71,8 @@ export function getApiBaseUrl(): string {
       const runtimeBase = normalizeSafeOrigin(window.__APEXNOVA_API_BASE__);
       if (runtimeBase) return runtimeBase;
     }
+    const metaBase = getMetaTagApiBase();
+    if (metaBase) return metaBase;
     try {
       const savedBase = window.localStorage?.getItem(RUNTIME_API_BASE_STORAGE_KEY);
       if (savedBase) {
@@ -78,12 +82,38 @@ export function getApiBaseUrl(): string {
     } catch {
       // ignore storage restrictions
     }
-    if (BUILD_API_BASE) return BUILD_API_BASE;
-    if (isStaticOnlyHost(window.location?.hostname || '')) {
-      return DEFAULT_HOSTED_API_BASE;
-    }
   }
   return BUILD_API_BASE;
+}
+
+export function hasConfiguredExternalApiBase(): boolean {
+  return getApiBaseUrl().length > 0;
+}
+
+export function setRuntimeApiBaseUrl(url: string): string {
+  const normalized = normalizeSafeOrigin(url);
+  if (typeof window !== 'undefined') {
+    try {
+      if (normalized) {
+        window.localStorage?.setItem(RUNTIME_API_BASE_STORAGE_KEY, normalized);
+      } else {
+        window.localStorage?.removeItem(RUNTIME_API_BASE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+  return normalized;
+}
+
+export function clearRuntimeApiBaseUrl(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.removeItem(RUNTIME_API_BASE_STORAGE_KEY);
+    } catch {
+      // ignore storage restrictions
+    }
+  }
 }
 
 export function apiUrl(path: string): string {

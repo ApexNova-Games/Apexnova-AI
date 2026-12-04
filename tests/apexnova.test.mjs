@@ -2610,22 +2610,169 @@ test('Stage 26 [Universal 10-Platform Distribution]: Teams manifest/ZIP, CSP fra
     );
   }
 
-  // 4. Static-only host auto-routing in src/lib/apiBase.ts
+  // 4. Universal custom-domain API routing in src/lib/apiBase.ts (zero hardcoded preview URL)
+  const apiBaseSrc = fs.readFileSync(path.join(ROOT, 'src/lib/apiBase.ts'), 'utf8');
+  assert.equal(apiBaseSrc.includes('ais-pre-'), false, 'apiBase.ts must not hardcode preview URLs');
+  assert.equal(apiBaseSrc.includes('ais-dev-'), false, 'apiBase.ts must not hardcode dev preview URLs');
   const apiBaseMod = await import(path.join(ROOT, 'src/lib/apiBase.ts'));
-  assert.equal(apiBaseMod.isStaticOnlyHost('my-site.netlify.app'), true);
-  assert.equal(apiBaseMod.isStaticOnlyHost('my-app.vercel.app'), true);
-  assert.equal(apiBaseMod.isStaticOnlyHost('my-app.pages.dev'), true);
-  assert.equal(apiBaseMod.isStaticOnlyHost('user.github.io'), true);
-  assert.equal(apiBaseMod.isStaticOnlyHost('v6p9d9t4.ssl.hwcdn.net'), true);
-  assert.equal(apiBaseMod.isStaticOnlyHost('localhost'), false);
+  assert.equal(apiBaseMod.normalizeSafeOrigin('https://api.custom-domain.example/'), 'https://api.custom-domain.example');
+  assert.equal(apiBaseMod.normalizeSafeOrigin('http://localhost:4000/'), 'http://localhost:4000');
+  assert.equal(apiBaseMod.normalizeSafeOrigin('http://evil.example'), '', 'Non-local insecure HTTP must be rejected');
+  assert.ok(fs.existsSync(path.join(ROOT, 'public/runtime-config.js')));
 
-  // 5. Microsoft Teams package & GitHub Pages workflow exist
+  // 5. Microsoft Teams package, GitHub Pages workflow, Dockerfile & npm override hygiene
   assert.ok(fs.existsSync(path.join(ROOT, 'teams/manifest.json')));
   assert.ok(fs.existsSync(path.join(ROOT, 'teams/color.png')));
   assert.ok(fs.existsSync(path.join(ROOT, 'teams/outline.png')));
   assert.ok(fs.existsSync(path.join(ROOT, 'release/apexnova-microsoft-teams.zip')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'release/apexnova-itch-web.zip')));
   assert.ok(fs.existsSync(path.join(ROOT, '.github/workflows/deploy-pages.yml')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'Dockerfile')));
+
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(rootPkg.overrides?.katex, '$katex', 'katex override must use $katex to avoid npm EOVERRIDE');
+
+  const winWf = fs.readFileSync(path.join(ROOT, '.github/workflows/windows-release.yml'), 'utf8');
+  assert.ok(
+    winWf.indexOf('npm run build') < winWf.indexOf('npm run build:teams') &&
+      winWf.indexOf('npm run build:teams') < winWf.indexOf('npm run build:itch') &&
+      winWf.indexOf('npm run build:itch') < winWf.indexOf('npm run validate:release'),
+    'Windows workflow must build web, Teams ZIP, and itch.io ZIP BEFORE validate:release'
+  );
 });
+
+// ============================================================================
+// STAGE 27: PRIORITY 1 — ITCH.IO HTML5 ZIP + NETLIFY PRODUCTION RELEASE
+// ============================================================================
+test('Stage 27 [Priority 1 — itch.io + Netlify]: Relative paths, ZIP root index.html, Netlify SPA/headers, React dedupe & zero localhost/secret leaks pass', async () => {
+  // 1. Vite config deduplicates React & pre-bundles core deps to prevent dual-React hook crashes
+  const viteCfg = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
+  assert.ok(viteCfg.includes("dedupe: ['react', 'react-dom']"), 'vite.config.ts must deduplicate react and react-dom');
+  assert.ok(viteCfg.includes('optimizeDeps:'), 'vite.config.ts must pre-include core deps to prevent mid-session hash splits');
+  assert.ok(viteCfg.includes('configResolved(config)'), 'closeBundle plugin must respect custom --outDir (dist-itch)');
+
+  // 2. index.html uses relative ./ icon paths & runtime-config.js for itch.io compatibility
+  const indexSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(indexSrc.includes('href="./favicon.ico"'));
+  assert.ok(indexSrc.includes('href="./pwa-192x192.png"'));
+  assert.ok(indexSrc.includes('src="./runtime-config.js"'));
+
+  // 3. itch.io relative build never overwrites subfolder URL via pushState
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes("import.meta.env.BASE_URL === './'"), 'App navigation must preserve itch.io subfolder path');
+
+  // 4. Netlify configuration & environment-variable documentation
+  const netlifyToml = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
+  assert.ok(netlifyToml.includes('command = "npm run build"'));
+  assert.ok(netlifyToml.includes('publish = "dist"'));
+  assert.ok(netlifyToml.includes('fullscreen=(self)'), 'Netlify Permissions-Policy must allow fullscreen');
+  assert.ok(netlifyToml.includes('for = "/runtime-config.js"'), 'Netlify must disable caching for /runtime-config.js');
+  assert.ok(netlifyToml.includes('to = "/index.html"'));
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs/NETLIFY_AND_ITCH_DEPLOYMENT.md')));
+
+  // 5. Production dist/ exists with index.html, 404.html, runtime-config.js, _headers, _redirects & zero hardcoded localhost API default
+  assert.ok(fs.existsSync(path.join(ROOT, 'dist/index.html')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'dist/404.html')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'dist/runtime-config.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'dist/_headers')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'dist/_redirects')));
+  const runtimeCfg = fs.readFileSync(path.join(ROOT, 'dist/runtime-config.js'), 'utf8');
+  assert.equal(runtimeCfg.includes('http://localhost'), false, 'runtime-config.js must not default to localhost');
+
+  // 6. itch.io ZIP exists with root index.html and relative assets
+  const itchZipPath = path.join(ROOT, 'release/apexnova-itch-web.zip');
+  assert.ok(fs.existsSync(itchZipPath), 'release/apexnova-itch-web.zip must exist');
+  assert.ok(fs.statSync(itchZipPath).size > 100_000, 'itch.io ZIP must contain full production bundle');
+});
+
+// ============================================================================
+// STAGE 28: ACCOUNT-FIRST FOUNDER CODE, OFFICIAL EMAIL EVERYWHERE,
+//           UPGRADED OFFICIAL WEBSITE & VERCEL + ITCH.IO RELEASE
+// ============================================================================
+test('Stage 28 [Account-First Founder Code, Official Email, Upgraded Website & Vercel/itch.io]: All requirements pass live', async () => {
+  // 1. Founder Code is strictly hidden until the user logs into their account first
+  const keyScreenSrc = fs.readFileSync(path.join(ROOT, 'src/components/ConnectGeminiKeyScreen.tsx'), 'utf8');
+  assert.ok(keyScreenSrc.includes('isSignedIn?: boolean'), 'ConnectGeminiKeyScreen must accept isSignedIn prop');
+  assert.ok(
+    keyScreenSrc.includes('isSignedIn && onFounderCodeUnlocked'),
+    'Founder Code button on choice screen must be gated behind isSignedIn'
+  );
+  assert.ok(
+    keyScreenSrc.includes('!isSignedIn'),
+    'Founder Code step must block unauthenticated access and prompt account sign-in first'
+  );
+
+  const settingsSrc = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(
+    settingsSrc.includes('isSignedIn && !isOwnerAdmin && onOpenFounderCodeModal'),
+    'Settings Founder Code buttons must be gated behind isSignedIn'
+  );
+
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('isSignedIn={Boolean(user)}'), 'App.tsx must pass isSignedIn={Boolean(user)} to key screens');
+
+  // 2. Official contact email apexnovagames.offic@gmail.com everywhere (brand, HTML, metadata, live legal pages)
+  const officialEmail = 'apexnovagames.offic@gmail.com';
+  const brandSrc = fs.readFileSync(path.join(ROOT, 'src/config/brand.ts'), 'utf8');
+  assert.ok(brandSrc.includes(officialEmail), 'brand.ts must use apexnovagames.offic@gmail.com');
+
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes(officialEmail), 'index.html Schema.org must use apexnovagames.offic@gmail.com');
+
+  const storeMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'release/STORE_METADATA.json'), 'utf8'));
+  assert.equal(storeMeta.contactEmail, officialEmail, 'STORE_METADATA.json contactEmail must be apexnovagames.offic@gmail.com');
+
+  for (const routePath of ['/privacy', '/terms', '/delete-account']) {
+    const res = await fetch(`${BASE_URL}${routePath}`);
+    assert.equal(res.status, 200, `${routePath} must return HTTP 200`);
+    const html = await res.text();
+    assert.ok(html.includes(officialEmail), `${routePath} must display ${officialEmail}`);
+    assert.equal(
+      html.includes('khamesravansh@gmail.com'),
+      false,
+      `${routePath} must not display old personal email`
+    );
+  }
+
+  // 3. OfficialWebsite has interactive quick-prompt launcher, iframe-safe clipboard fallback, quick topics, mailto fallback & 3D Universe
+  const siteSrc = fs.readFileSync(path.join(ROOT, 'src/components/OfficialWebsite.tsx'), 'utf8');
+  assert.ok(siteSrc.includes('handleHeroPromptSubmit'), 'Website Hero must include interactive prompt launcher');
+  assert.ok(siteSrc.includes('copyTextSafely'), 'Website must include iframe-safe clipboard copy fallback');
+  assert.ok(siteSrc.includes('contactMailtoFallback'), 'Website Contact form must gracefully fallback to mailto on static hosts');
+  assert.ok(siteSrc.includes('buildDirectMailtoUrl'), 'Website Contact page must offer 1-click direct mailto button');
+  assert.ok(siteSrc.includes('Official APEXNOVA Contact'), 'Website Contact page must feature Official APEXNOVA Contact card');
+  assert.ok(siteSrc.includes('Website3DShowcase'), 'Website must integrate interactive 3D Three.js Showcase');
+  assert.ok(siteSrc.includes('fullScreen3DOpen'), 'Website must offer Full-Screen 3D World mode');
+
+  // 4. Interactive Three.js 3D Website Universe follows performance & software-WebGL safety rules
+  const threeSiteSrc = fs.readFileSync(path.join(ROOT, 'src/components/Website3DShowcase.tsx'), 'utf8');
+  assert.ok(threeSiteSrc.includes('RoomEnvironment'), '3D Website must configure studio RoomEnvironment reflections');
+  assert.ok(threeSiteSrc.includes('OrbitControls'), '3D Website must support interactive 360 OrbitControls');
+  assert.ok(threeSiteSrc.includes('InstancedMesh'), '3D Website must batch repeated nodes/stars with InstancedMesh');
+  assert.ok(threeSiteSrc.includes('detectSoftwareWebGL'), '3D Website must guard software WebGL rendering cost');
+  assert.ok(threeSiteSrc.includes('afterDraw'), '3D Website must pace software-WebGL frames with fenceSync afterDraw');
+  assert.ok(threeSiteSrc.includes('THREE.MathUtils.damp'), '3D Website must smoothly damp exploded-view transitions');
+
+  // 5. FeedbackModal sends feedback directly to apexnovagames.offic@gmail.com
+  const feedbackSrc = fs.readFileSync(path.join(ROOT, 'src/components/FeedbackModal.tsx'), 'utf8');
+  assert.ok(feedbackSrc.includes('BRAND_CONFIG.contact.email'), 'FeedbackModal must route emails to BRAND_CONFIG.contact.email');
+  assert.ok(feedbackSrc.includes('alsoEmailOwner'), 'FeedbackModal must allow emailing apexnovagames.offic@gmail.com on submit');
+  assert.ok(feedbackSrc.includes('triggerMailtoLaunch'), 'FeedbackModal must trigger pre-filled email launch to apexnovagames.offic@gmail.com');
+  assert.equal(feedbackSrc.includes('OWNER_ADMIN_EMAIL'), false, 'FeedbackModal must not send public feedback to old personal email');
+
+  // 6. Vercel configuration matches security, fullscreen, runtime-config no-cache, and SPA rewrite standards
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  assert.equal(vercelCfg.outputDirectory, 'dist');
+  const allHeaders = JSON.stringify(vercelCfg.headers || []);
+  assert.ok(allHeaders.includes('fullscreen=(self)'), 'vercel.json must allow fullscreen=(self)');
+  assert.ok(allHeaders.includes('itch.io'), 'vercel.json CSP must allow itch.io framing');
+  assert.ok(allHeaders.includes('runtime-config'), 'vercel.json must disable caching for runtime-config.js');
+  assert.ok(
+    Array.isArray(vercelCfg.rewrites) && vercelCfg.rewrites.some((r) => r.destination === '/index.html'),
+    'vercel.json must include SPA fallback rewrite to /index.html'
+  );
+});
+
 
 
 

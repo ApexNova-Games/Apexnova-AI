@@ -516,7 +516,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Remove OpenAI Key
                       </button>
                     )}
-                    {!isOwnerAdmin && onOpenFounderCodeModal && (
+                    {isSignedIn && !isOwnerAdmin && onOpenFounderCodeModal && (
                       <button
                         type="button"
                         onClick={onOpenFounderCodeModal}
@@ -1514,7 +1514,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Remove OpenAI Key
                       </button>
                     )}
-                    {!isOwnerAdmin && onOpenFounderCodeModal && (
+                    {isSignedIn && !isOwnerAdmin && onOpenFounderCodeModal && (
                       <button
                         type="button"
                         onClick={onOpenFounderCodeModal}

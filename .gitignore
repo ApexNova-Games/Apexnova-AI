@@ -30,20 +30,8 @@ android/local.properties
 desktop/windows/node_modules/
 desktop/windows/dist/
 
-# Server runtime secrets, hashed 2FA store, encrypted plugin & payout vaults
-data/owner-2fa.json
-data/community-vault.json
-data/.community-vault.key
-data/community-audit.json
-data/payout-vault.json
-data/.payout-vault.key
-data/payment-intents.json
-data/crypto-payout-config.json
-data/vapid-keys.json
-data/user-api-keys-vault.json
-data/.user-api-keys-vault.key
-data/comms-state.json
-data/uploads/
+# Server runtime operational state, guest quotas, 2FA, encrypted vaults & user uploads
+data/
 
 # Packaged store & itch.io release bundles
 release/

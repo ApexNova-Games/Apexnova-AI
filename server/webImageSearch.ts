@@ -61,7 +61,7 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 3500): Promise<unkn
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'ApexNovaAI/1.0 (https://apexnova.ai; mailto:khamesravansh@gmail.com)',
+        'User-Agent': 'ApexNovaAI/1.0 (https://apexnova.ai; mailto:apexnovagames.offic@gmail.com)',
         Accept: 'application/json',
       },
     });

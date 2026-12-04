@@ -150,17 +150,25 @@ export default defineConfig(({command}) => {
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
+        configResolved(config) {
+          (this as unknown as { _outDir?: string })._outDir = path.resolve(
+            import.meta.dirname,
+            config.build.outDir || 'dist'
+          );
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const distDir =
+            (this as unknown as { _outDir?: string })._outDir ||
+            path.resolve(import.meta.dirname, 'dist');
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          // Emit universal static-host SPA fallback (GitHub Pages / Cloudflare / S3)
+          // Emit universal static-host SPA fallback (GitHub Pages / Cloudflare / Netlify / S3)
           const indexHtml = path.join(distDir, 'index.html');
           if (fs.existsSync(indexHtml)) {
             fs.copyFileSync(indexHtml, path.join(distDir, '404.html'));
@@ -170,9 +178,24 @@ export default defineConfig(({command}) => {
       },
     ],
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'framer-motion',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+      ],
     },
     build: {
       target: 'es2020',

@@ -49,6 +49,7 @@ interface ConnectGeminiKeyScreenProps {
   loadingGuestQuota?: boolean;
   isChangingExistingKey?: boolean;
   isOffline?: boolean;
+  isSignedIn?: boolean;
   onKeyConnected: (info: { storedInBrowser: boolean; maskedPreview: string; verifiedModel?: string }) => void;
   onContinueAsGuest?: () => void;
   onOpenOfflineWorkspace?: () => void;
@@ -67,6 +68,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
   loadingGuestQuota = false,
   isChangingExistingKey = false,
   isOffline = false,
+  isSignedIn = false,
   onKeyConnected,
   onContinueAsGuest,
   onOpenOfflineWorkspace,
@@ -391,7 +393,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   <span>How do I get a key? (Free Step-by-Step Guide)</span>
                 </button>
 
-                {onFounderCodeUnlocked && (
+                {isSignedIn && onFounderCodeUnlocked && (
                   <button
                     type="button"
                     onClick={() => {
@@ -804,6 +806,24 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   </button>
                 </div>
 
+                {!isSignedIn ? (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs sm:text-sm text-amber-900 dark:text-amber-200 leading-relaxed">
+                      Please log in with your account first. Once signed in, you can enter your Founder Code (or unlock Founder Mode automatically if your account is registered as Owner).
+                    </div>
+                    {onOpenFounderSignIn && (
+                      <button
+                        type="button"
+                        onClick={onOpenFounderSignIn}
+                        className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <LogIn className="w-4 h-4 shrink-0" />
+                        <span>Log In with Account First</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                <>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-[#B4C3DF] leading-relaxed">
                   {founderCanClaim
                     ? 'No Founder Code has been saved yet. Choose your private 6–8 digit code below — it is stored as a secure one-way hash on the server and unlocks Founder Mode right away.'
@@ -906,6 +926,8 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                     )}
                   </button>
                 </div>
+                </>
+                )}
               </form>
             </motion.div>
           )}

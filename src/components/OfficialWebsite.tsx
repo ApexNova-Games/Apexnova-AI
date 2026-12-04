@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import { apiFetch } from '../lib/apiBase';
@@ -32,6 +32,7 @@ import {
   Menu,
   Mic,
   Moon,
+  Orbit,
   Palette,
   Phone,
   Puzzle,
@@ -94,6 +95,10 @@ import offlineEngineImg from '../assets/images/apex_offline_engine_1796048438435
 import socialCallsImg from '../assets/images/apex_social_calls_1796048439025.jpg';
 import innovationsAtelierImg from '../assets/images/apex_innovations_atelier_1796048438424.jpg';
 import socialMessengerImg from '../assets/images/apex_social_messenger_1796050523932.jpg';
+
+const Website3DShowcase = lazy(() =>
+  import('./Website3DShowcase').then((m) => ({ default: m.Website3DShowcase }))
+);
 
 interface ContactInquiryItem {
   id: string;
@@ -284,6 +289,9 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('yearly');
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [copiedLaunchPitch, setCopiedLaunchPitch] = useState(false);
+  const [heroPrompt, setHeroPrompt] = useState('');
+  const [heroVisualMode, setHeroVisualMode] = useState<'3d' | '2d'>('3d');
+  const [fullScreen3DOpen, setFullScreen3DOpen] = useState(false);
 
   const activeRegion = REGION_PROFILES[regionCode] ?? REGION_PROFILES.US;
 
@@ -306,11 +314,12 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   const [contactAgreed, setContactAgreed] = useState(true);
   const [contactSubmitting, setContactSubmitting] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
+  const [contactMailtoFallback, setContactMailtoFallback] = useState<string | null>(null);
   const [contactConfirmation, setContactConfirmation] = useState<{
     id: string;
     createdAt: string;
   } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<'phone' | 'email' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'phone' | 'email' | 'draft' | null>(null);
 
   // Owner Contact Inbox state
   const [ownerInquiries, setOwnerInquiries] = useState<ContactInquiryItem[]>([]);
@@ -393,14 +402,82 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
     }
   };
 
+  const copyTextSafely = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below for sandboxed iframes (itch.io, embedded previews)
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      textarea.style.pointerEvents = 'none';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return copied;
+    } catch {
+      return false;
+    }
+  };
+
+  const buildDirectMailtoUrl = (subjectVal: string, bodyVal: string) => {
+    const subject = encodeURIComponent(subjectVal || 'APEXNOVA AI Inquiry');
+    const body = encodeURIComponent(bodyVal || '');
+    return `mailto:${BRAND_CONFIG.contact.email}?subject=${subject}&body=${body}`;
+  };
+
+  const handleHeroPromptSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = heroPrompt.trim();
+    playUiSound('open');
+    if (cleaned) {
+      onLaunchApp({ mode: 'instant', prompt: cleaned, autoRun: true });
+    } else {
+      onLaunchApp();
+    }
+  };
+
   const handleSubmitContact = async (e: React.FormEvent) => {
     e.preventDefault();
     setContactError(null);
+    setContactMailtoFallback(null);
 
+    const trimmedName = contactName.trim();
+    const trimmedEmail = contactEmail.trim();
+    const trimmedSubject = contactSubject.trim();
+    const trimmedMessage = contactMessage.trim();
+
+    if (trimmedName.length < 2) {
+      setContactError('Please enter your name (at least 2 characters).');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setContactError('Please enter a valid email address so we can reply to you.');
+      return;
+    }
+    if (trimmedSubject.length < 2) {
+      setContactError('Please enter a subject or pick a quick topic above.');
+      return;
+    }
+    if (trimmedMessage.length < 5) {
+      setContactError('Please write a short message so we know how to help.');
+      return;
+    }
     if (!contactAgreed) {
       setContactError('Please confirm the privacy notice before sending your message.');
       return;
     }
+
+    const fallbackBody = `From: ${trimmedName} (${trimmedEmail})\n\n${trimmedMessage}`;
+    const fallbackMailto = buildDirectMailtoUrl(trimmedSubject, fallbackBody);
 
     setContactSubmitting(true);
     try {
@@ -408,18 +485,30 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: contactName.trim(),
-          email: contactEmail.trim(),
-          subject: contactSubject.trim(),
-          message: contactMessage.trim(),
+          name: trimmedName,
+          email: trimmedEmail,
+          subject: trimmedSubject,
+          message: trimmedMessage,
           website: contactHoneypot,
           elapsedMs: Date.now() - formStartRef.current,
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setContactMailtoFallback(fallbackMailto);
+        setContactError(
+          `Direct server inbox is unavailable on this static preview. Click below to send directly to ${BRAND_CONFIG.contact.email}.`
+        );
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status >= 500 || res.status === 404 || res.status === 405) {
+          setContactMailtoFallback(fallbackMailto);
+        }
         throw new Error(data.error || 'Could not send your message. Please verify your details.');
       }
+      playUiSound('success');
       setContactConfirmation({ id: data.id, createdAt: data.createdAt });
       setContactName('');
       setContactEmail('');
@@ -430,19 +519,23 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
         void loadOwnerInquiries();
       }
     } catch (err) {
-      setContactError(err instanceof Error ? err.message : 'Unable to send message right now.');
+      setContactMailtoFallback(fallbackMailto);
+      setContactError(
+        err instanceof Error
+          ? err.message
+          : `Unable to reach server right now. You can email ${BRAND_CONFIG.contact.email} directly below.`
+      );
     } finally {
       setContactSubmitting(false);
     }
   };
 
-  const handleCopyText = async (key: 'phone' | 'email', text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+  const handleCopyText = async (key: 'phone' | 'email' | 'draft', text: string) => {
+    const ok = await copyTextSafely(text);
+    if (ok) {
+      playUiSound('copy');
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
@@ -471,6 +564,39 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
     e.preventDefault();
     onNavigate(target);
   };
+
+  const handleLaunchFrom3D = (opts: {
+    action: 'ai' | 'creator' | 'multiplayer' | 'contact';
+    mode?: AIModeId;
+    prompt?: string;
+  }) => {
+    playUiSound('open');
+    setFullScreen3DOpen(false);
+    if (opts.action === 'creator') {
+      if (onOpenCreatorHub) onOpenCreatorHub();
+      else onLaunchApp();
+      return;
+    }
+    if (opts.action === 'multiplayer') {
+      if (onOpenMultiplayerHub) onOpenMultiplayerHub('servers');
+      else onLaunchApp();
+      return;
+    }
+    if (opts.action === 'contact') {
+      onNavigate('/contact');
+      return;
+    }
+    onLaunchApp({ mode: opts.mode, prompt: opts.prompt, autoRun: Boolean(opts.prompt) });
+  };
+
+  useEffect(() => {
+    if (!fullScreen3DOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullScreen3DOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullScreen3DOpen]);
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#F8FAFD] dark:bg-[#050914] text-slate-900 dark:text-[#F4F7FC] selection:bg-[#2E7BFF]/25">
@@ -517,6 +643,17 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
               className="text-sm font-medium whitespace-nowrap text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white transition-colors"
             >
               Plans
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playUiSound('open');
+                setFullScreen3DOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-[#1D64E8] dark:text-[#7EB0FF] hover:text-[#2E7BFF] dark:hover:text-white transition-colors"
+            >
+              <Orbit className="w-4 h-4" />
+              <span>3D World</span>
             </button>
           </nav>
 
@@ -603,6 +740,18 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   className="min-h-[44px] px-3 rounded-xl flex items-center text-left text-sm font-medium text-slate-700 dark:text-[#CBD6EC] hover:bg-slate-100 dark:hover:bg-[#131C33]"
                 >
                   Plans & Subscriptions
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    playUiSound('open');
+                    setFullScreen3DOpen(true);
+                  }}
+                  className="min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-left text-sm font-semibold text-[#1D64E8] dark:text-[#7EB0FF] hover:bg-slate-100 dark:hover:bg-[#131C33]"
+                >
+                  <Orbit className="w-4 h-4" />
+                  <span>Explore Full-Screen 3D World</span>
                 </button>
                 {!user && (
                   <button
@@ -713,20 +862,158 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     )}
                   </div>
 
+                  {/* Interactive Quick-Try Live Prompt Launcher */}
+                  <form
+                    onSubmit={handleHeroPromptSubmit}
+                    className="mt-7 max-w-2xl mx-auto rounded-2xl border border-slate-200/90 dark:border-[#24355E] bg-white/95 dark:bg-[#0A1328]/95 p-2 shadow-lg shadow-blue-950/10 dark:shadow-blue-950/40"
+                  >
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="relative flex-1">
+                        <Sparkles className="w-4 h-4 text-[#2E7BFF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={heroPrompt}
+                          onChange={(e) => setHeroPrompt(e.target.value)}
+                          placeholder="Ask APEXNOVA AI anything, build a game, or research live..."
+                          aria-label="Try a prompt in APEXNOVA AI"
+                          className="w-full h-11 pl-10 pr-3 rounded-xl bg-transparent text-sm text-slate-950 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#7D90B5] focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="h-11 px-5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span>Ask APEXNOVA</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-[#182545] flex flex-wrap items-center justify-center gap-1.5 px-1">
+                      {[
+                        {
+                          label: 'Build a Neon Game',
+                          mode: 'coding' as AIModeId,
+                          prompt:
+                            'Build a smooth single-file HTML5 neon space arcade game with keyboard and touch controls, high scores, and sound effects.',
+                        },
+                        {
+                          label: 'Live Web Research',
+                          mode: 'research' as AIModeId,
+                          prompt:
+                            'Compare the biggest breakthroughs in AI and renewable energy this year with verified citations.',
+                        },
+                        {
+                          label: 'Study Tutor',
+                          mode: 'study' as AIModeId,
+                          prompt:
+                            'Explain how neural networks learn step-by-step in simple language, then quiz me with 3 quick questions.',
+                        },
+                        {
+                          label: 'Contact Us',
+                          mode: null,
+                          prompt: '',
+                        },
+                      ].map((starter) => (
+                        <button
+                          key={starter.label}
+                          type="button"
+                          onClick={() => {
+                            playUiSound('click');
+                            if (starter.mode === null) {
+                              onNavigate('/contact');
+                            } else {
+                              onLaunchApp({
+                                mode: starter.mode,
+                                prompt: starter.prompt,
+                                autoRun: true,
+                              });
+                            }
+                          }}
+                          className="min-h-[34px] px-3 rounded-lg bg-slate-100/90 dark:bg-[#121D39] hover:bg-[#2E7BFF]/15 dark:hover:bg-[#2E7BFF]/25 text-slate-700 dark:text-[#C8D6F0] hover:text-[#1D64E8] dark:hover:text-white text-xs font-medium transition-colors"
+                        >
+                          {starter.label}
+                        </button>
+                      ))}
+                    </div>
+                  </form>
+
                   {/* Clean typographic metadata strip — zero pills */}
                   <p className="mt-6 text-xs sm:text-sm text-slate-500 dark:text-indigo-200/80">
-                    Unique @Usernames · Friends &amp; Trusted Stories · Camera Snap &amp; Custom Stickers · 1-Click Translation · {availableEngineCount} AI Engines · Infinite Creator Channels
+                    Unique @Usernames · Friends &amp; Trusted Stories · Camera Snap &amp; Custom Stickers · 1-Click Translation · {availableEngineCount} AI Engines · Infinite Creator Channels · Support: {BRAND_CONFIG.contact.email}
                   </p>
                 </div>
 
-                {/* Sculptural 16:9 Architectural Hero Visual */}
-                <div className="mt-12 sm:mt-16">
-                  <SafeFigureImage
-                    src={heroPlatformImg}
-                    alt="APEXNOVA AI dark smoked-glass architectural monolith in a midnight-navy studio gallery"
-                    aspectClass="aspect-[16/9]"
-                    priority
-                  />
+                {/* Interactive 3D APEXNOVA Universe Hero Stage (with Instant 3D / 2D & Full-Screen 3D Mode Switcher) */}
+                <div className="mt-10 sm:mt-14 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0A1122]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiSound('click');
+                          setHeroVisualMode('3d');
+                        }}
+                        className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                          heroVisualMode === '3d'
+                            ? 'bg-[#2E7BFF] text-white'
+                            : 'text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white'
+                        }`}
+                      >
+                        <Orbit className="w-3.5 h-3.5" />
+                        <span>Live 3D Universe</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiSound('click');
+                          setHeroVisualMode('2d');
+                        }}
+                        className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                          heroVisualMode === '2d'
+                            ? 'bg-slate-900 dark:bg-[#1B2B4E] text-white'
+                            : 'text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white'
+                        }`}
+                      >
+                        <span>2D Artwork</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiSound('open');
+                        setFullScreen3DOpen(true);
+                      }}
+                      className="h-9 px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Orbit className="w-3.5 h-3.5" />
+                      <span>Launch Full-Screen 3D World</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {heroVisualMode === '3d' && !fullScreen3DOpen ? (
+                    <Suspense
+                      fallback={
+                        <div className="w-full h-[460px] sm:h-[560px] rounded-2xl border border-indigo-500/30 bg-[#050916] flex flex-col items-center justify-center gap-3 text-slate-300">
+                          <Loader2 className="w-7 h-7 animate-spin text-[#2E7BFF]" />
+                          <span className="text-xs font-medium">Loading Interactive 3D APEXNOVA Universe...</span>
+                        </div>
+                      }
+                    >
+                      <Website3DShowcase
+                        isDark={isDark}
+                        onToggleFullScreen={() => setFullScreen3DOpen(true)}
+                        onLaunchFeature={handleLaunchFrom3D}
+                      />
+                    </Suspense>
+                  ) : (
+                    <SafeFigureImage
+                      src={heroPlatformImg}
+                      alt="APEXNOVA AI dark smoked-glass architectural monolith in a midnight-navy studio gallery"
+                      aspectClass="aspect-[16/9]"
+                      priority
+                    />
+                  )}
                 </div>
               </div>
             </section>
@@ -1382,6 +1669,24 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         </div>
                       ))}
                     </div>
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiSound('open');
+                          onLaunchApp({
+                            mode: 'instant',
+                            prompt: 'Calculate (25 * 4) + sqrt(144) and convert 100 km to miles',
+                            autoRun: true,
+                          });
+                        }}
+                        className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors"
+                      >
+                        <WifiOff className="w-4 h-4" />
+                        <span>Try Offline-Ready Workspace</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </MotionFadeIn>
                   <div className="lg:col-span-6">
                     <SafeFigureImage
@@ -1474,13 +1779,11 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     <button
                       type="button"
                       onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(WEBSITE_LAUNCH_ANNOUNCEMENT);
+                        const ok = await copyTextSafely(WEBSITE_LAUNCH_ANNOUNCEMENT);
+                        if (ok) {
                           setCopiedLaunchPitch(true);
                           playUiSound('copy');
                           window.setTimeout(() => setCopiedLaunchPitch(false), 2400);
-                        } catch {
-                          // ignore clipboard failures
                         }
                       }}
                       className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-[#2E7BFF] to-fuchsia-600 hover:brightness-110 text-white text-xs font-semibold inline-flex items-center gap-2 transition-all"
@@ -1967,7 +2270,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   </a>
                 </div>
 
-                <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs sm:text-sm text-slate-500 dark:text-[#8E9FBE]">
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs sm:text-sm text-slate-500 dark:text-[#8E9FBE]">
                   <a
                     href={BRAND_CONFIG.contact.phoneHref}
                     className="inline-flex items-center gap-1.5 hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
@@ -1975,13 +2278,33 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     <Phone className="w-3.5 h-3.5 text-[#2E7BFF]" />
                     <span>{BRAND_CONFIG.contact.phoneDisplay}</span>
                   </a>
-                  <a
-                    href={BRAND_CONFIG.contact.emailHref}
-                    className="inline-flex items-center gap-1.5 hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                    <span>{BRAND_CONFIG.contact.email}</span>
-                  </a>
+                  <span className="inline-flex items-center gap-1.5">
+                    <a
+                      href={BRAND_CONFIG.contact.emailHref}
+                      className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-white hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                      <span>{BRAND_CONFIG.contact.email}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('email', BRAND_CONFIG.contact.email)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-[#243459] hover:border-[#2E7BFF] text-[11px] font-medium text-slate-600 dark:text-[#C5D2E8] transition-colors"
+                      aria-label="Copy official APEXNOVA email"
+                    >
+                      {copiedKey === 'email' ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </span>
                 </div>
               </div>
             </section>
@@ -2363,12 +2686,68 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                 {/* Direct Business Contact Information */}
                 <div className="lg:col-span-5 space-y-4">
-                  <div className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-white dark:bg-[#0A1122] p-6 space-y-5">
-                    <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
-                      Direct Contact Details
-                    </h2>
+                  <div className="rounded-2xl border border-[#2E7BFF]/35 bg-white dark:bg-[#0A1122] p-6 space-y-5 shadow-sm">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+                        Official APEXNOVA Contact
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-[#8E9FBE]">
+                        Reach our founder &amp; support team directly for help, creator partnerships, or privacy requests.
+                      </p>
+                    </div>
 
                     <div className="space-y-4">
+                      {/* Official Email — Featured First */}
+                      <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/[0.06] dark:bg-[#2E7BFF]/10 p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <Mail className="w-4.5 h-4.5 text-[#2E7BFF] mt-0.5 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#1D64E8] dark:text-[#68A2FF]">
+                                Official Support &amp; Business Email
+                              </div>
+                              <a
+                                href={BRAND_CONFIG.contact.emailHref}
+                                className="mt-0.5 block text-sm sm:text-base font-bold text-slate-950 dark:text-white hover:text-[#2E7BFF] transition-colors break-all"
+                              >
+                                {BRAND_CONFIG.contact.email}
+                              </a>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyText('email', BRAND_CONFIG.contact.email)}
+                            className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center gap-1 rounded-lg bg-white dark:bg-[#0D162C] border border-slate-200 dark:border-[#243459] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-white shrink-0"
+                            aria-label="Copy email address"
+                            title="Copy email address"
+                          >
+                            {copiedKey === 'email' ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <a
+                          href={buildDirectMailtoUrl(
+                            contactSubject.trim() || 'Hello APEXNOVA AI Team',
+                            contactMessage.trim()
+                          )}
+                          className="w-full min-h-[42px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <Mail className="w-4 h-4" />
+                          <span>Email {BRAND_CONFIG.contact.email} Directly</span>
+                          <ArrowUpRight className="w-4 h-4" />
+                        </a>
+                      </div>
+
                       {/* Phone */}
                       <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-[#17223E]">
                         <div className="flex items-start gap-3 min-w-0">
@@ -2387,52 +2766,25 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleCopyText('phone', BRAND_CONFIG.contact.phoneDisplay)}
-                          className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141E36]"
+                          onClick={() => void handleCopyText('phone', BRAND_CONFIG.contact.phoneDisplay)}
+                          className="min-w-[38px] min-h-[38px] px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-[#1E2B4A] text-xs font-medium text-slate-600 dark:text-[#C5D2E8] hover:text-slate-900 dark:hover:text-white hover:border-[#2E7BFF]"
                           aria-label="Copy phone number"
                           title="Copy phone number"
                         >
                           {copiedKey === 'phone' ? (
-                            <Check className="w-4 h-4 text-emerald-500" />
+                            <Check className="w-3.5 h-3.5 text-emerald-500" />
                           ) : (
-                            <Copy className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-
-                      {/* Email */}
-                      <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-[#17223E]">
-                        <div className="flex items-start gap-3 min-w-0">
-                          <Mail className="w-4.5 h-4.5 text-[#2E7BFF] mt-0.5 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium text-slate-500 dark:text-[#7E90B0]">
-                              Email
-                            </div>
-                            <a
-                              href={BRAND_CONFIG.contact.emailHref}
-                              className="mt-0.5 block text-sm sm:text-base font-semibold text-slate-950 dark:text-white hover:text-[#2E7BFF] transition-colors break-all"
-                            >
-                              {BRAND_CONFIG.contact.email}
-                            </a>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText('email', BRAND_CONFIG.contact.email)}
-                          className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141E36]"
-                          aria-label="Copy email address"
-                          title="Copy email address"
-                        >
-                          {copiedKey === 'email' ? (
-                            <Check className="w-4 h-4 text-emerald-500" />
-                          ) : (
-                            <Copy className="w-4 h-4" />
+                            <Copy className="w-3.5 h-3.5" />
                           )}
                         </button>
                       </div>
 
                       <div className="text-xs text-slate-500 dark:text-[#8E9FBE] leading-relaxed">
-                        {BRAND_CONFIG.contact.responseSla}. Inquiries submitted via this page are stored securely and reviewed directly by the APEXNOVA team.
+                        {BRAND_CONFIG.contact.responseSla}. Inquiries submitted via this page or sent to{' '}
+                        <span className="font-semibold text-slate-800 dark:text-white">
+                          {BRAND_CONFIG.contact.email}
+                        </span>{' '}
+                        are reviewed directly by the APEXNOVA team.
                       </div>
                     </div>
                   </div>
@@ -2451,7 +2803,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         <span className="font-mono font-semibold text-slate-950 dark:text-white">
                           {contactConfirmation.id}
                         </span>
-                        .
+                        . Our team ({BRAND_CONFIG.contact.email}) will reply shortly.
                       </p>
                       <button
                         type="button"
@@ -2463,9 +2815,40 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitContact} className="space-y-4" noValidate>
-                      <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
-                        Send a Message
-                      </h2>
+                      <div className="space-y-2">
+                        <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+                          Send a Message
+                        </h2>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            'General Support',
+                            'Bug Report',
+                            'Creator Partnership',
+                            'Plans & Billing',
+                            'Privacy / Data Deletion',
+                          ].map((topic) => {
+                            const selected = contactSubject === topic;
+                            return (
+                              <button
+                                key={topic}
+                                type="button"
+                                onClick={() => {
+                                  playUiSound('click');
+                                  setContactSubject(topic);
+                                  setContactError(null);
+                                }}
+                                className={`min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors ${
+                                  selected
+                                    ? 'border-[#2E7BFF] bg-[#2E7BFF] text-white'
+                                    : 'border-slate-200 dark:border-[#223257] bg-slate-50 dark:bg-[#0D1529] text-slate-700 dark:text-[#C5D2E8] hover:border-[#2E7BFF]'
+                                }`}
+                              >
+                                {topic}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
                       {/* Hidden spam honeypot field */}
                       <div className="hidden" aria-hidden="true">
@@ -2579,28 +2962,73 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       </label>
 
                       {contactError && (
-                        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-300">
-                          {contactError}
+                        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-300 space-y-2.5">
+                          <div>{contactError}</div>
+                          {contactMailtoFallback && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <a
+                                href={contactMailtoFallback}
+                                className="min-h-[36px] px-3.5 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white font-semibold inline-flex items-center gap-1.5"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                <span>Open Email to {BRAND_CONFIG.contact.email}</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyText(
+                                    'draft',
+                                    `To: ${BRAND_CONFIG.contact.email}\nSubject: ${contactSubject.trim()}\nFrom: ${contactName.trim()} (${contactEmail.trim()})\n\n${contactMessage.trim()}`
+                                  )
+                                }
+                                className="min-h-[36px] px-3.5 rounded-lg border border-slate-300 dark:border-[#2C3F69] bg-white dark:bg-[#0B1326] text-slate-800 dark:text-white font-semibold inline-flex items-center gap-1.5"
+                              >
+                                {copiedKey === 'draft' ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                    <span>Copied Draft</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copy Message Draft</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
 
-                      <button
-                        type="submit"
-                        disabled={contactSubmitting}
-                        className="w-full sm:w-auto min-h-[46px] px-7 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        {contactSubmitting ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Sending message...</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Send Message</span>
-                            <ArrowRight className="w-4 h-4" />
-                          </>
-                        )}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="submit"
+                          disabled={contactSubmitting}
+                          className="w-full sm:w-auto min-h-[46px] px-7 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        >
+                          {contactSubmitting ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              <span>Sending message...</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Send Message</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={buildDirectMailtoUrl(
+                            contactSubject.trim() || 'APEXNOVA AI Support Inquiry',
+                            contactMessage.trim()
+                          )}
+                          className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl border border-slate-300 dark:border-[#243459] hover:border-[#2E7BFF] text-slate-800 dark:text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <Mail className="w-4 h-4 text-[#2E7BFF]" />
+                          <span>Send via Email App</span>
+                        </a>
+                      </div>
                     </form>
                   )}
                 </div>
@@ -2924,6 +3352,24 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Full-Screen 3D Interactive Website Universe Portal */}
+      {fullScreen3DOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#050916] flex flex-col items-center justify-center gap-3 text-white">
+              <Loader2 className="w-8 h-8 animate-spin text-[#2E7BFF]" />
+              <span className="text-sm font-medium">Entering Full-Screen 3D APEXNOVA World...</span>
+            </div>
+          }
+        >
+          <Website3DShowcase
+            isDark={isDark}
+            fullScreen
+            onCloseFullScreen={() => setFullScreen3DOpen(false)}
+            onLaunchFeature={handleLaunchFrom3D}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -7,10 +7,12 @@
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
-    "build:itch": "bash scripts/build-itch-bundle.sh",
+    "build:teams": "node scripts/build-teams-package.mjs",
+    "build:itch": "node scripts/build-itch-bundle.mjs",
     "build:windows": "bash scripts/build-windows-release.sh",
     "export:clean": "bash scripts/export-clean-zip.sh",
-    "validate:release": "node scripts/validate-release.mjs",
+    "validate:source": "node scripts/validate-release.mjs --mode=source",
+    "validate:release": "node scripts/validate-release.mjs --mode=artifacts",
     "release:prepare": "bash scripts/prepare-github-release.sh",
     "test": "node --test tests/apexnova.test.mjs",
     "preview": "vite preview",
@@ -73,6 +75,6 @@
     "cross-spawn": ">=7.1.0",
     "websocket-driver": ">=0.8.2",
     "@grpc/grpc-js": ">=1.14.7",
-    "katex": ">=0.19.1"
+    "katex": "$katex"
   }
 }

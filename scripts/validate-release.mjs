@@ -1,14 +1,22 @@
 #!/usr/bin/env node
 /**
  * APEXNOVA AI — Automated Multi-Platform Release & Manifest Validator
- * Validates PWA manifest, Windows MSIX AppxManifest.xml, tile PNG dimensions,
- * hosting configs (Vercel, Netlify, Cloudflare Pages/Workers, Render), version
- * consistency, and secret hygiene across dist/ and release/.
+ *
+ * Modes:
+ *   --mode=source     Validates source manifests, icons, Dockerfile, hosting configs,
+ *                     workflow ordering, and dependency hygiene (does NOT require dist/ or ZIPs).
+ *   --mode=artifacts  (default) Runs all source checks PLUS validates generated dist/ outputs,
+ *                     dist/404.html, dist/.nojekyll, Teams ZIP entries, itch.io ZIP entries,
+ *                     and scans dist/ for leaked secrets.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = process.cwd();
+const modeArg = process.argv.find((a) => a.startsWith('--mode='));
+const MODE = modeArg ? modeArg.split('=')[1] : 'artifacts';
+const VALIDATE_ARTIFACTS = MODE !== 'source';
+
 let failures = 0;
 let passes = 0;
 
@@ -34,9 +42,42 @@ function readPngDimensions(absPath) {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-console.log('=== APEXNOVA AI Release & Manifest Validation ===\n');
+/**
+ * Pure Node.js ZIP Central Directory reader (verifies valid ZIP signature, entry names & non-zero sizes).
+ */
+function listZipEntries(zipPath) {
+  if (!fs.existsSync(zipPath)) return null;
+  const buf = fs.readFileSync(zipPath);
+  if (buf.length < 22) return null;
+  // Locate EOCD signature 0x06054b50 from end
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return null;
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  const entries = [];
+  let cursor = cdOffset;
+  for (let n = 0; n < totalEntries; n++) {
+    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== 0x02014b50) return null;
+    const uncompressedSize = buf.readUInt32LE(cursor + 24);
+    const nameLen = buf.readUInt16LE(cursor + 28);
+    const extraLen = buf.readUInt16LE(cursor + 30);
+    const commentLen = buf.readUInt16LE(cursor + 32);
+    const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    entries.push({ name, size: uncompressedSize });
+    cursor += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
 
-// 1. Version consistency
+console.log(`=== APEXNOVA AI Release & Manifest Validation (mode=${MODE}) ===\n`);
+
+// 1. Version consistency & npm EOVERRIDE guard
 const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const winPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop/windows/package.json'), 'utf8'));
 const storeMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'release/STORE_METADATA.json'), 'utf8'));
@@ -46,11 +87,25 @@ check(
   `Version mismatch: root=${rootPkg.version}, win=${winPkg.version}, store=${storeMeta.version}`
 );
 
-// 2. PWA Manifest validation (public/manifest.webmanifest + dist/manifest.webmanifest if built)
-for (const rel of ['public/manifest.webmanifest', 'dist/manifest.webmanifest']) {
+const directDeps = { ...(rootPkg.dependencies || {}), ...(rootPkg.devDependencies || {}) };
+const conflictingOverrides = Object.entries(rootPkg.overrides || {}).filter(([pkg, val]) => {
+  if (!directDeps[pkg]) return false;
+  return typeof val === 'string' && val !== `$${pkg}` && val !== directDeps[pkg];
+});
+check(
+  conflictingOverrides.length === 0,
+  'package.json overrides have zero direct-dependency EOVERRIDE conflicts',
+  `package.json has conflicting npm overrides: ${JSON.stringify(conflictingOverrides)}`
+);
+
+// 2. PWA Manifest validation (source + dist if artifacts mode)
+const manifestsToCheck = VALIDATE_ARTIFACTS
+  ? ['public/manifest.webmanifest', 'dist/manifest.webmanifest']
+  : ['public/manifest.webmanifest'];
+for (const rel of manifestsToCheck) {
   const abs = path.join(ROOT, rel);
-  if (rel.startsWith('dist/') && !fs.existsSync(abs)) {
-    console.log(`  [INFO] Skipping ${rel} (not built yet)`);
+  if (!fs.existsSync(abs)) {
+    fail(`Missing ${rel}`);
     continue;
   }
   const m = JSON.parse(fs.readFileSync(abs, 'utf8'));
@@ -65,8 +120,19 @@ for (const rel of ['public/manifest.webmanifest', 'dist/manifest.webmanifest']) 
   check(has192 && has512 && hasMaskable, `${rel}: separate 192, 512 (any), and 512 (maskable) icons present`, `${rel}: missing required icon entries`);
 }
 
-// 3. Offline page & hardened Service Worker
+// 3. Offline page, hardened Service Worker & Universal API Routing
 check(fs.existsSync(path.join(ROOT, 'public/offline.html')), 'public/offline.html exists', 'Missing public/offline.html');
+check(fs.existsSync(path.join(ROOT, 'public/runtime-config.js')), 'public/runtime-config.js exists for runtime custom-domain backend routing', 'Missing public/runtime-config.js');
+const apiBaseSrc = fs.readFileSync(path.join(ROOT, 'src/lib/apiBase.ts'), 'utf8');
+check(
+  !apiBaseSrc.includes('ais-pre-') &&
+    !apiBaseSrc.includes('ais-dev-') &&
+    apiBaseSrc.includes('__APEXNOVA_API_BASE__') &&
+    apiBaseSrc.includes('VITE_API_BASE_URL'),
+  'src/lib/apiBase.ts uses clean build-time/runtime configuration with zero hardcoded preview URLs',
+  'src/lib/apiBase.ts must not hardcode Google AI Studio preview URLs'
+);
+
 const swSrc = fs.readFileSync(path.join(ROOT, 'public/sw-chat-cache.js'), 'utf8');
 check(
   swSrc.includes('CLEAR_ALL_PRIVATE_CACHES') &&
@@ -111,7 +177,7 @@ for (const [rel, ew, eh] of msixTiles) {
   );
 }
 
-// 5. PWABuilder config & GitHub Actions Windows workflow
+// 5. PWABuilder config & GitHub Actions Windows workflow ordering
 const pwaBuilderCfg = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'desktop/windows/pwabuilder-msix-config.json'), 'utf8')
 );
@@ -121,13 +187,24 @@ check(
   'desktop/windows/pwabuilder-msix-config.json uses explicit non-fabricated placeholders',
   'pwabuilder-msix-config.json placeholder check failed'
 );
-check(
-  fs.existsSync(path.join(ROOT, '.github/workflows/windows-release.yml')),
-  '.github/workflows/windows-release.yml exists',
-  'Missing .github/workflows/windows-release.yml'
-);
 
-// 6. Web hosting configurations (Vercel, Netlify, Cloudflare Pages, Cloudflare Workers, Render)
+const winWorkflowPath = path.join(ROOT, '.github/workflows/windows-release.yml');
+check(fs.existsSync(winWorkflowPath), '.github/workflows/windows-release.yml exists', 'Missing .github/workflows/windows-release.yml');
+if (fs.existsSync(winWorkflowPath)) {
+  const wf = fs.readFileSync(winWorkflowPath, 'utf8');
+  const idxBuild = wf.indexOf('npm run build');
+  const idxTeams = wf.indexOf('npm run build:teams');
+  const idxItch = wf.indexOf('npm run build:itch');
+  const idxValidateArtifacts = wf.indexOf('npm run validate:release');
+  const idxDistWin = wf.indexOf('npm run dist:win');
+  check(
+    idxBuild > 0 && idxTeams > idxBuild && idxItch > idxTeams && idxValidateArtifacts > idxItch && idxDistWin > idxValidateArtifacts,
+    'windows-release.yml order verified: build -> build:teams -> build:itch -> validate:release -> dist:win',
+    'windows-release.yml validation/build step ordering is invalid'
+  );
+}
+
+// 6. Web hosting & Docker configurations
 const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
 check(
   vercel.outputDirectory === 'dist' && Array.isArray(vercel.rewrites) && vercel.rewrites.length > 0,
@@ -163,13 +240,16 @@ check(
 );
 
 const renderYaml = fs.readFileSync(path.join(ROOT, 'render.yaml'), 'utf8');
+check(renderYaml.includes('plan: free') && renderYaml.includes('/api/health'), 'render.yaml configured for zero-cost free tier with /api/health', 'render.yaml invalid');
+
+const railwayJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'railway.json'), 'utf8'));
 check(
-  renderYaml.includes('plan: free'),
-  'render.yaml configured for zero-cost free tier',
-  'render.yaml must use plan: free'
+  railwayJson.build?.dockerfilePath === 'Dockerfile' && railwayJson.deploy?.healthcheckPath === '/api/health',
+  'railway.json aligned with Dockerfile and /api/health',
+  'railway.json invalid'
 );
 
-// 6b. Universal CSP frame-ancestors (Microsoft Teams, itch.io & Google AI Studio embedding)
+// 6b. Universal CSP frame-ancestors
 const publicHeaders = fs.readFileSync(path.join(ROOT, 'public/_headers'), 'utf8');
 check(
   JSON.stringify(vercel).includes('frame-ancestors') &&
@@ -181,7 +261,7 @@ check(
   'Missing CSP frame-ancestors for Teams/itch.io across hosting configs'
 );
 
-// 6c. Microsoft Teams App Package (manifest v1.19 + 192x192 color + 32x32 outline + ZIP)
+// 6c. Microsoft Teams source assets
 const teamsManifestPath = path.join(ROOT, 'teams/manifest.json');
 check(fs.existsSync(teamsManifestPath), 'teams/manifest.json exists', 'Missing teams/manifest.json');
 if (fs.existsSync(teamsManifestPath)) {
@@ -196,45 +276,17 @@ if (fs.existsSync(teamsManifestPath)) {
     'teams/manifest.json invalid'
   );
 }
-const teamsColorDim = fs.existsSync(path.join(ROOT, 'teams/color.png'))
-  ? readPngDimensions(path.join(ROOT, 'teams/color.png'))
-  : null;
-const teamsOutlineDim = fs.existsSync(path.join(ROOT, 'teams/outline.png'))
-  ? readPngDimensions(path.join(ROOT, 'teams/outline.png'))
-  : null;
-check(
-  Boolean(teamsColorDim && teamsColorDim.width === 192 && teamsColorDim.height === 192),
-  'teams/color.png: exact 192x192 PNG verified',
-  'teams/color.png must be exact 192x192 PNG'
-);
-check(
-  Boolean(teamsOutlineDim && teamsOutlineDim.width === 32 && teamsOutlineDim.height === 32),
-  'teams/outline.png: exact 32x32 PNG verified',
-  'teams/outline.png must be exact 32x32 PNG'
-);
-check(
-  fs.existsSync(path.join(ROOT, 'release/apexnova-microsoft-teams.zip')),
-  'release/apexnova-microsoft-teams.zip ready for Microsoft Teams upload',
-  'Missing release/apexnova-microsoft-teams.zip'
-);
+const teamsColorDim = fs.existsSync(path.join(ROOT, 'teams/color.png')) ? readPngDimensions(path.join(ROOT, 'teams/color.png')) : null;
+const teamsOutlineDim = fs.existsSync(path.join(ROOT, 'teams/outline.png')) ? readPngDimensions(path.join(ROOT, 'teams/outline.png')) : null;
+check(Boolean(teamsColorDim && teamsColorDim.width === 192 && teamsColorDim.height === 192), 'teams/color.png: exact 192x192 PNG verified', 'teams/color.png must be exact 192x192 PNG');
+check(Boolean(teamsOutlineDim && teamsOutlineDim.width === 32 && teamsOutlineDim.height === 32), 'teams/outline.png: exact 32x32 PNG verified', 'teams/outline.png must be exact 32x32 PNG');
 
-// 6d. GitHub Pages, itch.io, Google Play Store, Apple App Store & Google AI Studio checks
+// 6d. GitHub Actions, Android, iOS, Docker & AI Studio source checks
 check(
   fs.existsSync(path.join(ROOT, '.github/workflows/deploy-pages.yml')) &&
     fs.existsSync(path.join(ROOT, '.github/workflows/ci.yml')),
   'GitHub Actions CI & GitHub Pages deployment workflows present',
   'Missing GitHub Actions workflows'
-);
-check(
-  fs.existsSync(path.join(ROOT, 'dist/404.html')) && fs.existsSync(path.join(ROOT, 'dist/.nojekyll')),
-  'dist/404.html & dist/.nojekyll emitted for universal static hosting (GitHub Pages / Cloudflare / Netlify)',
-  'Missing dist/404.html or dist/.nojekyll (run npm run build)'
-);
-check(
-  fs.existsSync(path.join(ROOT, 'scripts/build-itch-bundle.sh')) &&
-    fs.existsSync(path.join(ROOT, 'release/apexnova-itch-web.zip')),
-  'itch.io HTML5 bundle script & release/apexnova-itch-web.zip ready',
-  'Missing itch.io script or release/apexnova-itch-web.zip'
 );
 check(
   fs.existsSync(path.join(ROOT, 'android/app/build.gradle')) &&
@@ -243,9 +295,7 @@ check(
   'Google Play Store Android 16 (API 36) & Capacitor project verified',
   'Missing Google Play Android files'
 );
-const iosIconDim = fs.existsSync(
-  path.join(ROOT, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png')
-)
+const iosIconDim = fs.existsSync(path.join(ROOT, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'))
   ? readPngDimensions(path.join(ROOT, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'))
   : null;
 check(
@@ -254,82 +304,118 @@ check(
   'Apple App Store iOS 1024x1024 AppIcon & submission kit verified',
   'Missing or invalid Apple App Store 1024x1024 AppIcon or submission guide'
 );
+const dockerfilePath = path.join(ROOT, 'Dockerfile');
+const dockerignorePath = path.join(ROOT, '.dockerignore');
+const dockerfileSrc = fs.existsSync(dockerfilePath) ? fs.readFileSync(dockerfilePath, 'utf8') : '';
+const dockerignoreSrc = fs.existsSync(dockerignorePath) ? fs.readFileSync(dockerignorePath, 'utf8') : '';
 check(
-  fs.existsSync(path.join(ROOT, 'metadata.json')) && fs.existsSync(path.join(ROOT, 'Dockerfile')),
-  'Google AI Studio metadata.json & Cloud Run Dockerfile verified',
-  'Missing metadata.json or Dockerfile'
+  fs.existsSync(path.join(ROOT, 'metadata.json')) &&
+    dockerfileSrc.includes('EXPOSE 3000') &&
+    dockerfileSrc.includes('HEALTHCHECK') &&
+    dockerfileSrc.includes('/api/health') &&
+    dockerfileSrc.includes('USER apexnova') &&
+    dockerignoreSrc.includes('.env') &&
+    dockerignoreSrc.includes('data/'),
+  'Dockerfile, .dockerignore (excluding .env & data/) & Google AI Studio metadata.json verified',
+  'Dockerfile, .dockerignore, or metadata.json validation failed'
 );
 
-// 7. Secret hygiene scan on dist/ if present
-const distDir = path.join(ROOT, 'dist');
-if (fs.existsSync(distDir)) {
-  const allowedPublicBrowserKeys = new Set();
-  try {
-    const fbCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-applet-config.json'), 'utf8'));
-    if (typeof fbCfg.apiKey === 'string' && fbCfg.apiKey) allowedPublicBrowserKeys.add(fbCfg.apiKey);
-  } catch {
-    // ignore
-  }
-  if (process.env.VITE_GOOGLE_MAPS_API_KEY) {
-    allowedPublicBrowserKeys.add(process.env.VITE_GOOGLE_MAPS_API_KEY.trim());
-  }
-  for (const envFile of ['.env', '.env.local', '.env.production']) {
-    const absEnv = path.join(ROOT, envFile);
-    if (!fs.existsSync(absEnv)) continue;
-    const rawEnv = fs.readFileSync(absEnv, 'utf8');
-    const m = rawEnv.match(/^VITE_GOOGLE_MAPS_API_KEY\s*=\s*["']?([^"'\r\n]+)["']?/m);
-    if (m && m[1]) allowedPublicBrowserKeys.add(m[1].trim());
-  }
-  // If the host build system injected scoped public VITE_GOOGLE_MAPS_API_KEY directly into Vite's env block,
-  // allowlist that exact public Maps browser key ONLY if it does not match server GEMINI_API_KEY.
-  const assetsDir = path.join(distDir, 'assets');
-  if (fs.existsSync(assetsDir)) {
-    for (const f of fs.readdirSync(assetsDir)) {
-      if (!/^index-.*\.js$/.test(f)) continue;
-      const body = fs.readFileSync(path.join(assetsDir, f), 'utf8');
-      const m = body.match(/"VITE_GOOGLE_MAPS_API_KEY"\s*:\s*"(AIza[0-9A-Za-z\-_]{30,})"/);
-      if (m && m[1] && m[1] !== process.env.GEMINI_API_KEY) {
-        allowedPublicBrowserKeys.add(m[1]);
-      }
+// 7. Generated release artifacts validation (only in --mode=artifacts)
+if (VALIDATE_ARTIFACTS) {
+  check(
+    fs.existsSync(path.join(ROOT, 'dist/404.html')) &&
+      fs.existsSync(path.join(ROOT, 'dist/.nojekyll')) &&
+      fs.existsSync(path.join(ROOT, 'dist/runtime-config.js')),
+    'dist/404.html, dist/.nojekyll & dist/runtime-config.js emitted for universal static hosting',
+    'Missing dist/404.html, dist/.nojekyll, or dist/runtime-config.js (run npm run build)'
+  );
+
+  const teamsEntries = listZipEntries(path.join(ROOT, 'release/apexnova-microsoft-teams.zip'));
+  const teamsNames = new Set((teamsEntries || []).filter((e) => e.size > 0).map((e) => e.name));
+  check(
+    teamsNames.has('manifest.json') && teamsNames.has('color.png') && teamsNames.has('outline.png'),
+    `release/apexnova-microsoft-teams.zip verified (${teamsEntries?.length || 0} non-empty entries: manifest.json, color.png, outline.png)`,
+    'release/apexnova-microsoft-teams.zip missing or incomplete (run npm run build:teams)'
+  );
+
+  const itchEntries = listZipEntries(path.join(ROOT, 'release/apexnova-itch-web.zip'));
+  const itchNames = new Set((itchEntries || []).filter((e) => e.size > 0).map((e) => e.name));
+  const hasItchAssets = (itchEntries || []).some((e) => e.name.startsWith('assets/') && e.size > 0);
+  check(
+    itchNames.has('index.html') && itchNames.has('runtime-config.js') && hasItchAssets,
+    `release/apexnova-itch-web.zip verified (${itchEntries?.length || 0} non-empty entries incl. index.html, runtime-config.js, assets/)`,
+    'release/apexnova-itch-web.zip missing or incomplete (run npm run build:itch)'
+  );
+
+  // Secret hygiene scan on dist/
+  const distDir = path.join(ROOT, 'dist');
+  if (fs.existsSync(distDir)) {
+    const allowedPublicBrowserKeys = new Set();
+    try {
+      const fbCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-applet-config.json'), 'utf8'));
+      if (typeof fbCfg.apiKey === 'string' && fbCfg.apiKey) allowedPublicBrowserKeys.add(fbCfg.apiKey);
+    } catch {
+      // ignore
     }
-  }
-
-  const serverEnvSecrets = [
-    process.env.GEMINI_API_KEY,
-    process.env.OPENAI_API_KEY,
-    process.env.PLUGIN_VAULT_SECRET,
-    process.env.FOUNDER_ACCESS_CODE,
-  ].filter((v) => typeof v === 'string' && v.length >= 12);
-
-  const SECRET_PATTERNS = [
-    /AIza[0-9A-Za-z\-_]{30,}/g,
-    /sk-(?:proj-|live-)[0-9A-Za-z\-_]{20,}/g,
-    /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/g,
-  ];
-  let leaked = [];
-  const walk = (d) => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, ent.name);
-      if (ent.isDirectory()) walk(full);
-      else if (/\.(js|css|html|json|webmanifest|txt)$/i.test(ent.name)) {
-        const txt = fs.readFileSync(full, 'utf8');
-        for (const secret of serverEnvSecrets) {
-          if (txt.includes(secret)) {
-            leaked.push(`${path.relative(ROOT, full)} contains server env secret`);
-          }
-        }
-        for (const pat of SECRET_PATTERNS) {
-          const matches = txt.match(pat) || [];
-          for (const m of matches) {
-            if (allowedPublicBrowserKeys.has(m)) continue;
-            leaked.push(`${path.relative(ROOT, full)} matched secret pattern`);
-          }
+    if (process.env.VITE_GOOGLE_MAPS_API_KEY) {
+      allowedPublicBrowserKeys.add(process.env.VITE_GOOGLE_MAPS_API_KEY.trim());
+    }
+    for (const envFile of ['.env', '.env.local', '.env.production']) {
+      const absEnv = path.join(ROOT, envFile);
+      if (!fs.existsSync(absEnv)) continue;
+      const rawEnv = fs.readFileSync(absEnv, 'utf8');
+      const m = rawEnv.match(/^VITE_GOOGLE_MAPS_API_KEY\s*=\s*["']?([^"'\r\n]+)["']?/m);
+      if (m && m[1]) allowedPublicBrowserKeys.add(m[1].trim());
+    }
+    const assetsDir = path.join(distDir, 'assets');
+    if (fs.existsSync(assetsDir)) {
+      for (const f of fs.readdirSync(assetsDir)) {
+        if (!/^index-.*\.js$/.test(f)) continue;
+        const body = fs.readFileSync(path.join(assetsDir, f), 'utf8');
+        const m = body.match(/"VITE_GOOGLE_MAPS_API_KEY"\s*:\s*"(AIza[0-9A-Za-z\-_]{30,})"/);
+        if (m && m[1] && m[1] !== process.env.GEMINI_API_KEY) {
+          allowedPublicBrowserKeys.add(m[1]);
         }
       }
     }
-  };
-  walk(distDir);
-  check(leaked.length === 0, 'dist/ bundle secret scan clean (0 leaked private/server secrets)', `Secrets detected in dist/: ${leaked.join(', ')}`);
+
+    const serverEnvSecrets = [
+      process.env.GEMINI_API_KEY,
+      process.env.OPENAI_API_KEY,
+      process.env.PLUGIN_VAULT_SECRET,
+      process.env.FOUNDER_ACCESS_CODE,
+    ].filter((v) => typeof v === 'string' && v.length >= 12);
+
+    const SECRET_PATTERNS = [
+      /AIza[0-9A-Za-z\-_]{30,}/g,
+      /sk-(?:proj-|live-)[0-9A-Za-z\-_]{20,}/g,
+      /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/g,
+    ];
+    const leaked = [];
+    const walk = (d) => {
+      for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, ent.name);
+        if (ent.isDirectory()) walk(full);
+        else if (/\.(js|css|html|json|webmanifest|txt)$/i.test(ent.name)) {
+          const txt = fs.readFileSync(full, 'utf8');
+          for (const secret of serverEnvSecrets) {
+            if (txt.includes(secret)) {
+              leaked.push(`${path.relative(ROOT, full)} contains server env secret`);
+            }
+          }
+          for (const pat of SECRET_PATTERNS) {
+            const matches = txt.match(pat) || [];
+            for (const m of matches) {
+              if (allowedPublicBrowserKeys.has(m)) continue;
+              leaked.push(`${path.relative(ROOT, full)} matched secret pattern`);
+            }
+          }
+        }
+      }
+    };
+    walk(distDir);
+    check(leaked.length === 0, 'dist/ bundle secret scan clean (0 leaked private/server secrets)', `Secrets detected in dist/: ${leaked.join(', ')}`);
+  }
 }
 
 console.log(`\nSummary: ${passes} passed, ${failures} failed.`);

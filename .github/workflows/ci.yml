@@ -9,7 +9,7 @@ on:
 
 jobs:
   verify:
-    name: Typecheck, Security Rules, Test & Multi-Platform Build
+    name: Typecheck, Security Rules, Test & Multi-Platform Release Validation
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -20,8 +20,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies
+      - name: Install dependencies (clean npm install)
         run: npm install --no-audit --no-fund
+
+      - name: Validate source manifests & configs
+        run: npm run validate:source
 
       - name: TypeScript typecheck
         run: npm run lint
@@ -29,10 +32,19 @@ jobs:
       - name: Lint Firestore security rules
         run: npx eslint firestore.rules
 
-      - name: Build production web bundle
+      - name: Build production web & static-hosting bundle (dist/)
         run: npm run build
 
-      - name: Run 19-stage automated test suite
+      - name: Package Microsoft Teams ZIP
+        run: npm run build:teams
+
+      - name: Package itch.io HTML5 ZIP
+        run: npm run build:itch
+
+      - name: Validate all generated release artifacts & secret scan
+        run: npm run validate:release
+
+      - name: Run full 26-stage automated test suite
         env:
           NODE_ENV: test
           PORT: '3099'
@@ -48,12 +60,11 @@ jobs:
           done
           APEXNOVA_TEST_URL=http://127.0.0.1:3099 npm test
 
-      - name: Package itch.io HTML5 web bundle
-        run: npm run build:itch
-
-      - name: Upload itch.io HTML5 ZIP artifact
+      - name: Upload itch.io & Microsoft Teams ZIP artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: apexnova-itch-web-bundle
-          path: release/apexnova-itch-web.zip
+          name: apexnova-web-and-teams-bundles
+          path: |
+            release/apexnova-itch-web.zip
+            release/apexnova-microsoft-teams.zip
           retention-days: 14

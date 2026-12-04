@@ -17,8 +17,8 @@ export const BRAND_CONFIG = {
   contact: {
     phoneDisplay: '+91 8209158749',
     phoneHref: 'tel:+918209158749',
-    email: 'khamesravansh@gmail.com',
-    emailHref: 'mailto:khamesravansh@gmail.com',
+    email: 'apexnovagames.offic@gmail.com',
+    emailHref: 'mailto:apexnovagames.offic@gmail.com',
     responseSla: 'Direct response within 24–48 business hours',
   },
   copyright: '© 2026 APEXNOVA. All rights reserved.',

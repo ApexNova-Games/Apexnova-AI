@@ -2993,7 +2993,7 @@ async function startServer() {
   <main>
     <span class="badge">Google Play Compliant Privacy Policy</span>
     <h1>APEXNOVA AI Privacy Policy</h1>
-    <p>Effective Date: November 2026 &middot; Contact: <a href="mailto:khamesravansh@gmail.com">khamesravansh@gmail.com</a></p>
+    <p>Effective Date: November 2026 &middot; Contact: <a href="mailto:apexnovagames.offic@gmail.com">apexnovagames.offic@gmail.com</a></p>
     <div class="card">
       <h2>1. Data We Collect</h2>
       <p><strong>Data We Collect:</strong> We collect only your chat questions to generate AI answers via Google Gemini API. Your API Key is stored ONLY on your device, we never see or store it.</p>
@@ -3003,7 +3003,7 @@ async function startServer() {
         <li><strong>Guest Mode:</strong> You can use ApexNova AI without logging in or adding an API key (up to 5 free chats per day).</li>
       </ul>
       <h2>2. How to Delete Your Data</h2>
-      <p><strong>How to Delete Your Data:</strong> Go to <strong>Settings &gt; Delete My Data</strong>. You can also email us at <a href="mailto:khamesravansh@gmail.com">khamesravansh@gmail.com</a> to request deletion, or visit our <a href="/delete-account">Account Deletion page</a>.</p>
+      <p><strong>How to Delete Your Data:</strong> Go to <strong>Settings &gt; Delete My Data</strong>. You can also email us at <a href="mailto:apexnovagames.offic@gmail.com">apexnovagames.offic@gmail.com</a> to request deletion, or visit our <a href="/delete-account">Account Deletion page</a>.</p>
       <h2>3. Terms of Service &amp; Acceptable Use (13+)</h2>
       <p>This app is for users 13+. By continuing to use ApexNova AI, you agree to use AI responsibly and refrain from requesting sexual, violent, illegal, or self-harm content. Built-in safety filters automatically block unsafe prompts.</p>
       <h2>4. Permissions &amp; Transport Security</h2>
@@ -3041,7 +3041,7 @@ async function startServer() {
 <body>
   <main>
     <h1>APEXNOVA AI Terms of Service</h1>
-    <p>Effective Date: December 2026 &middot; Contact: <a href="mailto:khamesravansh@gmail.com">khamesravansh@gmail.com</a></p>
+    <p>Effective Date: December 2026 &middot; Contact: <a href="mailto:apexnovagames.offic@gmail.com">apexnovagames.offic@gmail.com</a></p>
     <div class="card">
       <h2>1. Eligibility &amp; Acceptable Use (13+)</h2>
       <p>APEXNOVA AI is designed for users aged 13 and older. By using APEXNOVA AI on Web, Windows, Android, iOS, itch.io, or Microsoft Teams, you agree not to generate illegal, violent, sexually explicit, or self-harm content.</p>
@@ -3092,7 +3092,7 @@ async function startServer() {
       </ol>
       <a class="btn" href="/app">Open APEXNOVA AI App</a>
       <h2>Option 2: Email Deletion Request</h2>
-      <p>Send an email from your registered address to <a href="mailto:khamesravansh@gmail.com?subject=APEXNOVA%20AI%20Account%20Deletion%20Request">khamesravansh@gmail.com</a> with the subject <strong>APEXNOVA AI Account Deletion Request</strong>. Your account record, chat history, projects, and saved prompts will be permanently purged within 7 days.</p>
+      <p>Send an email from your registered address to <a href="mailto:apexnovagames.offic@gmail.com?subject=APEXNOVA%20AI%20Account%20Deletion%20Request">apexnovagames.offic@gmail.com</a> with the subject <strong>APEXNOVA AI Account Deletion Request</strong>. Your account record, chat history, projects, and saved prompts will be permanently purged within 7 days.</p>
       <h2>What Is Deleted</h2>
       <ul>
         <li>User profile metadata (email, display name, settings)</li>

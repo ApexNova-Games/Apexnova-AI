@@ -1111,7 +1111,8 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
             if (mediaSrc && el.src !== mediaSrc && isImageMedia(item)) {
               el.src = mediaSrc;
             } else {
-              el.src = '/assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png';
+              const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+              el.src = `${base}assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png`;
             }
           }}
         />
@@ -1420,7 +1421,8 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                             alt={watchItem.title}
                             className="max-h-[62dvh] max-w-full rounded-xl object-contain shadow-lg"
                             onError={(e) => {
-                              e.currentTarget.src = '/assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png';
+                              const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+                              e.currentTarget.src = `${base}assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png`;
                             }}
                           />
                         </div>

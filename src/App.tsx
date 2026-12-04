@@ -2194,8 +2194,9 @@ export default function App() {
 
   const navigateTo = useCallback((nextRoute: WebsiteRoute) => {
     setRoute(nextRoute);
+    const isRelativeBundle = import.meta.env.BASE_URL === './';
     const browserPath = nextRoute === '/' ? '/home' : nextRoute;
-    if (typeof window !== 'undefined' && window.location.pathname !== browserPath) {
+    if (!isRelativeBundle && typeof window !== 'undefined' && window.location.pathname !== browserPath) {
       window.history.pushState({}, '', browserPath);
     }
   }, []);
@@ -4982,7 +4983,9 @@ export default function App() {
           isDark={isDark}
           onContinueInApp={() => {
             setSharedRouteId(null);
-            window.history.pushState({}, '', '/app');
+            if (import.meta.env.BASE_URL !== './') {
+              window.history.pushState({}, '', '/app');
+            }
             setRoute('/app');
           }}
         />
@@ -5159,6 +5162,7 @@ export default function App() {
           guestQuota={guestQuota}
           loadingGuestQuota={loadingGuestQuota}
           isOffline={isOffline}
+          isSignedIn={Boolean(user)}
           onKeyConnected={handlePersonalKeyConnected}
           onContinueAsGuest={handleContinueAsGuest}
           onOpenOfflineWorkspace={() => {
@@ -5169,7 +5173,7 @@ export default function App() {
             showToast('Offline Edge AI Workspace opened — works 100% locally with zero internet!');
           }}
           onOpenFounderSignIn={handleOpenSignInModal}
-          onFounderCodeUnlocked={() => void handleFounderCodeUnlocked()}
+          onFounderCodeUnlocked={user ? () => void handleFounderCodeUnlocked() : undefined}
           onOpenDeleteMyData={() => setDeleteMyDataOpen(true)}
           onOpenInAppPrivacyPolicy={() => setPrivacyPolicyOpen(true)}
           dataDeletedNotice={dataDeletedBanner}
@@ -6843,7 +6847,7 @@ export default function App() {
                       )}
                       {(!isFounderSession || aiAccessMode === 'personal_key') && (
                         <div className="flex items-center gap-3 shrink-0">
-                          {!isFounderSession && (
+                          {Boolean(user) && !isFounderSession && (
                             <button
                               type="button"
                               onClick={() => handleOpenAddOrChangeKeyModal('founder', false)}
@@ -8006,7 +8010,7 @@ export default function App() {
                   )}
                   {(!isFounderSession || aiAccessMode === 'personal_key') && (
                     <div className="flex items-center gap-3 shrink-0">
-                      {!isFounderSession && (
+                      {Boolean(user) && !isFounderSession && (
                         <button
                           type="button"
                           onClick={() => handleOpenAddOrChangeKeyModal('founder', false)}
@@ -8498,6 +8502,10 @@ export default function App() {
           onRemoveOpenAIKey={handleRemoveOpenAIKey}
           onOpenFounderCodeModal={() => {
             setSettingsOpen(false);
+            if (!user) {
+              handleOpenSignInModal();
+              return;
+            }
             handleOpenAddOrChangeKeyModal('founder', false);
           }}
           onOpenDeleteMyData={() => setDeleteMyDataOpen(true)}
@@ -8512,7 +8520,12 @@ export default function App() {
             guestQuota={guestQuota}
             loadingGuestQuota={loadingGuestQuota}
             isChangingExistingKey={keyModalChanging}
+            isSignedIn={Boolean(user)}
             onKeyConnected={handlePersonalKeyConnected}
+            onOpenFounderSignIn={() => {
+              setKeyModalOpen(false);
+              handleOpenSignInModal();
+            }}
             onFounderCodeUnlocked={() => void handleFounderCodeUnlocked()}
             onCancelModal={() => setKeyModalOpen(false)}
           />

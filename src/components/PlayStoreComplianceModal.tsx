@@ -84,7 +84,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
       onNotify?.('All local & synced APEXNOVA AI data has been permanently erased.');
       onClose();
     } catch {
-      onNotify?.('Could not finish deleting all data. Try again or email khamesravansh@gmail.com.');
+      onNotify?.('Could not finish deleting all data. Try again or email apexnovagames.offic@gmail.com.');
     } finally {
       setDeleting(false);
     }

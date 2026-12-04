@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Check,
+  Copy,
   Inbox,
   Loader2,
   LogIn,
@@ -13,11 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import {
-  OWNER_ADMIN_EMAIL,
   type FeedbackCategory,
   type FeedbackItem,
   type FeedbackStatus,
 } from '../types/apex';
+import { BRAND_CONFIG } from '../config/brand';
+
+const OFFICIAL_FEEDBACK_EMAIL = BRAND_CONFIG.contact.email;
 
 interface FeedbackModalProps {
   open: boolean;
@@ -70,8 +73,12 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [includeContext, setIncludeContext] = useState(true);
+  const [alsoEmailOwner, setAlsoEmailOwner] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submittedOk, setSubmittedOk] = useState(false);
+  const [lastMailtoHref, setLastMailtoHref] = useState<string>('');
+  const [lastPlainSummary, setLastPlainSummary] = useState<string>('');
+  const [copiedFeedback, setCopiedFeedback] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Owner Inbox filters & inline reply drafts
@@ -101,25 +108,111 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
 
   if (!open) return null;
 
+  const buildFeedbackMailto = (vals: {
+    cat: FeedbackCategory;
+    stars: number;
+    subj: string;
+    msg: string;
+    ctx: string;
+  }) => {
+    const emailSubject = `[APEXNOVA AI Feedback - ${vals.cat}] ${vals.subj || 'User Feedback'}`;
+    const senderLine = user
+      ? `From: ${user.displayName || 'APEXNOVA User'} (${user.email || user.uid})`
+      : 'From: APEXNOVA AI Guest User';
+    const emailBody = `${vals.msg}\n\n---\n${senderLine}\nCategory: ${vals.cat}\nRating: ${vals.stars}/5${
+      vals.ctx ? `\nContext: ${vals.ctx}` : ''
+    }`;
+    return {
+      href: `mailto:${OFFICIAL_FEEDBACK_EMAIL}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(
+        emailBody
+      )}`,
+      plain: `To: ${OFFICIAL_FEEDBACK_EMAIL}\nSubject: ${emailSubject}\n\n${emailBody}`,
+    };
+  };
+
+  const triggerMailtoLaunch = (href: string) => {
+    try {
+      const link = document.createElement('a');
+      link.href = href;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch {
+      // Fallback button remains visible in confirmation card
+    }
+  };
+
+  const copyFeedbackSummary = async (text: string) => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        setCopiedFeedback(true);
+        window.setTimeout(() => setCopiedFeedback(false), 2000);
+        return;
+      }
+    } catch {
+      // Fall through to execCommand fallback
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopiedFeedback(true);
+      window.setTimeout(() => setCopiedFeedback(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !message.trim() || submitting) return;
     setSubmitError(null);
     setSubmitting(true);
+    const trimmedSubject = subject.trim();
+    const trimmedMessage = message.trim();
+    const ctx = includeContext ? activeContext : '';
+    const built = buildFeedbackMailto({
+      cat: category,
+      stars: rating,
+      subj: trimmedSubject,
+      msg: trimmedMessage,
+      ctx,
+    });
+    setLastMailtoHref(built.href);
+    setLastPlainSummary(built.plain);
+
     try {
-      await onSubmitFeedback({
-        category,
-        rating,
-        subject: subject.trim(),
-        message: message.trim(),
-        pageContext: includeContext ? activeContext : '',
-      });
+      if (user) {
+        await onSubmitFeedback({
+          category,
+          rating,
+          subject: trimmedSubject,
+          message: trimmedMessage,
+          pageContext: ctx,
+        });
+      }
+      if (alsoEmailOwner || !user) {
+        triggerMailtoLaunch(built.href);
+      }
       setSubject('');
       setMessage('');
       setRating(5);
       setSubmittedOk(true);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Could not send feedback. Please try again.');
+      setSubmitError(
+        err instanceof Error
+          ? `${err.message} You can still email ${OFFICIAL_FEEDBACK_EMAIL} directly below.`
+          : `Could not sync to cloud inbox right now. You can still email ${OFFICIAL_FEEDBACK_EMAIL} directly below.`
+      );
+      triggerMailtoLaunch(built.href);
     } finally {
       setSubmitting(false);
     }
@@ -135,11 +228,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
     }
   };
 
-  const mailtoHref = `mailto:${OWNER_ADMIN_EMAIL}?subject=${encodeURIComponent(
-    `[APEXNOVA AI Feedback - ${category}] ${subject || 'User Feedback'}`
-  )}&body=${encodeURIComponent(
-    `${message}\n\nRating: ${rating}/5${includeContext && activeContext ? `\nContext: ${activeContext}` : ''}`
-  )}`;
+  const mailtoHref = buildFeedbackMailto({
+    cat: category,
+    stars: rating,
+    subj: subject.trim(),
+    msg: message.trim(),
+    ctx: includeContext ? activeContext : '',
+  }).href;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs p-0 sm:p-4">
@@ -199,7 +294,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                  Direct submissions delivered to <span className="font-mono text-slate-700 dark:text-[#D9E3F5]">{OWNER_ADMIN_EMAIL}</span>
+                  Direct submissions delivered to <span className="font-mono text-slate-700 dark:text-[#D9E3F5]">{OFFICIAL_FEEDBACK_EMAIL}</span>
                 </p>
                 <div className="flex items-center gap-1">
                   {(['all', 'new', 'reviewed', 'resolved'] as const).map((st) => (
@@ -348,20 +443,60 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             <>
               <div className="space-y-1">
                 <p className="text-sm text-slate-600 dark:text-[#A5B4CF] leading-relaxed">
-                  Share bugs, feature ideas, or suggestions. Feedback goes directly to the APEXNOVA AI creator&apos;s inbox.
+                  Share bugs, feature ideas, or suggestions. Feedback is delivered to the APEXNOVA AI Owner Inbox and{' '}
+                  <a
+                    href={`mailto:${OFFICIAL_FEEDBACK_EMAIL}`}
+                    className="font-semibold text-[#1D64E8] dark:text-[#68A2FF] hover:underline"
+                  >
+                    {OFFICIAL_FEEDBACK_EMAIL}
+                  </a>
+                  .
                 </p>
               </div>
 
               {submittedOk && (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 flex items-center gap-2.5 text-xs sm:text-sm text-emerald-700 dark:text-emerald-300">
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>Thank you! Your feedback has been delivered directly to the APEXNOVA AI owner.</span>
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2.5 text-xs sm:text-sm text-emerald-700 dark:text-emerald-300">
+                  <div className="flex items-start gap-2.5">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Thank you! Your feedback has been submitted for{' '}
+                      <strong className="font-semibold">{OFFICIAL_FEEDBACK_EMAIL}</strong>.
+                    </span>
+                  </div>
+                  {lastMailtoHref && (
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      <a
+                        href={lastMailtoHref}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Open Email to {OFFICIAL_FEEDBACK_EMAIL}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void copyFeedbackSummary(lastPlainSummary)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-white/80 dark:bg-[#0D162C] text-slate-800 dark:text-white text-xs font-medium"
+                      >
+                        {copiedFeedback ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedFeedback ? 'Copied!' : 'Copy Feedback Text'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
               {submitError && (
-                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3.5 text-xs text-red-600 dark:text-red-300">
-                  {submitError}
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3.5 space-y-2 text-xs text-red-600 dark:text-red-300">
+                  <div>{submitError}</div>
+                  {lastMailtoHref && (
+                    <a
+                      href={lastMailtoHref}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2E7BFF] text-white font-semibold"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Email {OFFICIAL_FEEDBACK_EMAIL} Directly</span>
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -443,15 +578,28 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   />
                 </div>
 
-                <label className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-[#8E9FBE] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={includeContext}
-                    onChange={(e) => setIncludeContext(e.target.checked)}
-                    className="w-4 h-4 rounded accent-[#2E7BFF]"
-                  />
-                  <span>Include active mode & model context ({activeContext})</span>
-                </label>
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-[#8E9FBE] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeContext}
+                      onChange={(e) => setIncludeContext(e.target.checked)}
+                      className="w-4 h-4 rounded accent-[#2E7BFF]"
+                    />
+                    <span>Include active mode &amp; model context ({activeContext})</span>
+                  </label>
+                  <label className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-[#B5C4E0] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={alsoEmailOwner}
+                      onChange={(e) => setAlsoEmailOwner(e.target.checked)}
+                      className="w-4 h-4 rounded accent-[#2E7BFF]"
+                    />
+                    <span>
+                      Also send email copy to <strong className="font-semibold text-slate-900 dark:text-white">{OFFICIAL_FEEDBACK_EMAIL}</strong>
+                    </span>
+                  </label>
+                </div>
 
                 {user ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -460,7 +608,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-[#8E9FBE] hover:text-[#2E7BFF] transition-colors"
                     >
                       <Mail className="w-3.5 h-3.5" />
-                      <span>Or send via Email</span>
+                      <span>Email {OFFICIAL_FEEDBACK_EMAIL}</span>
                     </a>
                     <button
                       type="submit"
@@ -475,7 +623,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                       ) : (
                         <>
                           <Send className="w-4 h-4" />
-                          <span>Send Directly to Owner</span>
+                          <span>Send Feedback &amp; Email Owner</span>
                         </>
                       )}
                     </button>
@@ -483,24 +631,27 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                 ) : (
                   <div className="rounded-xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0E162B] p-4 space-y-3">
                     <p className="text-xs text-slate-600 dark:text-[#94A3C2] leading-relaxed">
-                      Continue with APEXNOVA AI to deliver your feedback directly into the live APEXNOVA AI Owner Inbox and track replies—or send it immediately via your email app.
+                      Send your feedback directly to{' '}
+                      <strong className="font-semibold text-slate-900 dark:text-white">{OFFICIAL_FEEDBACK_EMAIL}</strong>{' '}
+                      right now, or sign in to also save it to the live Owner Inbox and track replies.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
+                        type="submit"
+                        disabled={submitting || !subject.trim() || !message.trim()}
+                        className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                      >
+                        <Mail className="w-4 h-4" />
+                        <span>Send Feedback to {OFFICIAL_FEEDBACK_EMAIL}</span>
+                      </button>
+                      <button
                         type="button"
                         onClick={onSignIn}
-                        className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-medium transition-colors"
-                      >
-                        <LogIn className="w-4 h-4" />
-                        <span>Continue with APEXNOVA AI</span>
-                      </button>
-                      <a
-                        href={mailtoHref}
                         className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:bg-slate-100 dark:hover:bg-[#15203A] text-xs font-medium transition-colors"
                       >
-                        <Mail className="w-4 h-4 text-[#2E7BFF]" />
-                        <span>Email Directly</span>
-                      </a>
+                        <LogIn className="w-4 h-4 text-[#2E7BFF]" />
+                        <span>Sign In to Track Replies</span>
+                      </button>
                     </div>
                   </div>
                 )}

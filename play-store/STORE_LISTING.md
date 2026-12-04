@@ -4,7 +4,7 @@
 > **Version**: `1.0.0` (`versionCode: 1`)
 > **Target SDK**: Android 16 (API level 36) · Minimum SDK: Android 7.0 (API level 24)
 > **Primary Category**: Productivity (Secondary Tag: Artificial Intelligence, Tools)
-> **Support / Developer Contact Email**: `khamesravansh@gmail.com`
+> **Support / Developer Contact Email**: `apexnovagames.offic@gmail.com`
 
 ---
 
@@ -60,7 +60,7 @@ PRIVACY & AI SAFETY FIRST
 • Zero third-party advertising SDKs and zero data brokering.
 • Manage or permanently delete your account and synced data anytime directly inside the app or via our public account-deletion portal.
 
-Need help or have feedback? Reach our team at khamesravansh@gmail.com.
+Need help or have feedback? Reach our team at apexnovagames.offic@gmail.com.
 ```
 
 ---
