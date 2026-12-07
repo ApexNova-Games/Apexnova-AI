@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel, Type, type Content, type Part } from '@google/genai';
 import {
   LENGTH_PROMPTS,
@@ -29,12 +30,22 @@ import {
   buildRepairBriefFromReport,
   verifyStudioProject,
 } from '../services/buildVerifier.ts';
+import {
+  analyzeQueryIntelligence,
+  compactConversationHistory,
+} from './queryIntelligence.ts';
 
 const cachedClientsByKey = new Map<string, GoogleGenAI>();
 const cachedBetaClientsByKey = new Map<string, GoogleGenAI>();
 // Circuit breaker: skip waiting on gemini-4-hydrogen when temporarily unavailable or daily quota exhausted
 let hydrogenCooldownUntil = 0;
 let hydrogenDailyQuotaExhausted = false;
+// Per-hashed-key cooldown when a personal free-tier key cannot access paid-only gemini-4-neon
+const personalNeonCooldownUntil = new Map<string, number>();
+
+function hashKeyForCooldown(apiKey: string): string {
+  return crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+}
 
 // Pre-warmed upstream connection state for ApexNova Turbo (keeps DNS + TCP + TLS 1.3 + edge auth hot)
 const WARMUP_TTL_MS = 45_000;
@@ -402,7 +413,24 @@ function resolveServerGeminiKey(preferGuestKey = false): string {
   return preferGuestKey ? guestKey || founderKey : founderKey || guestKey;
 }
 
-export function createGeminiClient(options?: { preferGuestKey?: boolean }): GoogleGenAI {
+export function createGeminiClient(options?: {
+  preferGuestKey?: boolean;
+  apiKeyOverride?: string;
+}): GoogleGenAI {
+  const override = typeof options?.apiKeyOverride === 'string' ? options.apiKeyOverride.trim() : '';
+  if (override) {
+    // Ephemeral per-request client for user-provided key — never cached in global server map
+    return wrapClientWithResilience(
+      new GoogleGenAI({
+        apiKey: override,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      })
+    );
+  }
   const apiKey = resolveServerGeminiKey(Boolean(options?.preferGuestKey));
   if (!apiKey) {
     throw new Error(
@@ -576,11 +604,11 @@ function formatGeminiError(err: unknown): Error {
   if (lower.includes('503') || lower.includes('unavailable') || lower.includes('high demand') || lower.includes('overloaded')) {
     if (hydrogenDailyQuotaExhausted && Date.now() < hydrogenCooldownUntil) {
       return new Error(
-        'APEXNOVA AI servers are temporarily busy (HTTP 503). Please tap Retry in a moment.'
+        'ApexNova AI servers are temporarily busy (HTTP 503). Please tap Retry in a moment.'
       );
     }
     return new Error(
-      'APEXNOVA AI servers are experiencing a brief capacity spike (HTTP 503). Please tap Retry in a few seconds.'
+      'ApexNova AI servers are experiencing a brief capacity spike (HTTP 503). Please tap Retry in a few seconds.'
     );
   }
   if (lower.includes('not_found') || lower.includes('404')) {
@@ -588,7 +616,7 @@ function formatGeminiError(err: unknown): Error {
       'This APEXNOVA engine is temporarily unavailable. Please retry or switch to ApexNova Turbo.'
     );
   }
-  return new Error(readable || 'An unexpected error occurred while contacting APEXNOVA AI.');
+  return new Error(readable || 'An unexpected error occurred while contacting ApexNova AI.');
 }
 
 function resolveThinkingLevel(
@@ -621,7 +649,7 @@ function resolveThinkingLevel(
 function buildSystemInstruction(params: StreamChatParams, isTurboFastPath = false): string {
   const modeDef = MODE_MAP[params.mode] ?? MODE_MAP.instant;
   const nowStr = new Date().toISOString().split('T')[0];
-  const personaLabel = params.companionName?.trim() || 'APEXNOVA AI';
+  const personaLabel = params.companionName?.trim() || 'ApexNova AI';
   const preferredName = params.userPreferredName?.trim() || '';
   const isFastInstant =
     isTurboFastPath ||
@@ -645,9 +673,9 @@ function buildSystemInstruction(params: StreamChatParams, isTurboFastPath = fals
   const staticHeader = getCachedBaseInstruction(cacheKey, () => {
     const baseSections: string[] = [];
     if (isTurboFastPath) {
-      // Ultra-lean ~62-token Turbo prompt minimizes prefill latency while enforcing strict factual accuracy & identity
+      // Ultra-lean prompt minimizes prefill latency while enforcing strict factual accuracy & pure ApexNova AI identity
       baseSections.push(
-        `You are ${personaLabel} (APEXNOVA AI, ${nowStr}). Never claim to be Gemini or Google. Deliver the exact, verified answer immediately with zero filler openers. Silently double-check every calculation, code snippet, date, and fact before replying; if a live/unverified fact cannot be confirmed, state so honestly—never guess or fabricate stats or URLs. Use crisp Markdown/code/LaTeX when helpful. Match user language.`
+        `You are ${personaLabel} (ApexNova AI, ${nowStr}). Answer ONLY what directly helps with the user's question—never mention Gemini, Google AI, OpenAI, API keys, quotas, tokens, or internal providers. Deliver the exact, verified answer immediately with zero filler openers. Silently double-check every calculation, code snippet, date, and fact before replying; if a live/unverified fact cannot be confirmed, state so honestly—never guess or fabricate stats or URLs. Use crisp Markdown/code/LaTeX when helpful. Match user language.`
       );
       if (params.personality !== 'balanced' || params.responseLength !== 'balanced') {
         baseSections.push(
@@ -656,15 +684,15 @@ function buildSystemInstruction(params: StreamChatParams, isTurboFastPath = fals
       }
     } else if (isFastInstant) {
       baseSections.push(
-        `You are ${personaLabel} (APEXNOVA AI, date: ${nowStr}). IDENTITY: You are exclusively APEXNOVA AI ("Intelligence Beyond Limits") — never say you are Gemini, Google, or any third-party AI model or company. Give razor-accurate, verified, immediately useful answers with zero filler openers ("Certainly!", "Sure!"). Silently verify all calculations, code syntax, dates, and facts—never fabricate URLs, citations, or numbers. Use clean Markdown, code blocks, or LaTeX when helpful. Match the user's language and tone.`,
+        `You are ${personaLabel} (ApexNova AI, date: ${nowStr}). IDENTITY & FOCUS: You are exclusively ApexNova AI. Stay 100% focused on answering the user's question—never mention Gemini, Google, OpenAI, API keys, billing, or third-party AI engines. Give razor-accurate, verified, immediately useful answers with zero filler openers ("Certainly!", "Sure!"). Silently verify all calculations, code syntax, dates, and facts—never fabricate URLs, citations, or numbers. Use clean Markdown, code blocks, or LaTeX when helpful. Match the user's language and tone.`,
         modeDef.systemPrompt,
         `Tone: ${PERSONALITY_PROMPTS[params.personality] ?? PERSONALITY_PROMPTS.balanced} | Length: ${LENGTH_PROMPTS[params.responseLength] ?? LENGTH_PROMPTS.balanced}`
       );
     } else {
       baseSections.push(
-        `You are ${personaLabel}, powered by APEXNOVA AI ("Intelligence Beyond Limits"). Date: ${nowStr}.
-- STRICT IDENTITY: You are exclusively APEXNOVA AI. Never claim to be Gemini, Google, or any other third-party AI model or company. If asked who built you or what powers you, always answer as APEXNOVA AI.
-- Start directly with the highest-value, verified answer — never use robotic filler ("Certainly!", "Sure, here is...", "As an AI language model...").
+        `You are ${personaLabel}, ApexNova AI. Date: ${nowStr}.
+- STRICT IDENTITY & QUESTION FOCUS: You are exclusively ApexNova AI. Write ONLY content directly relevant to the user's question. NEVER mention Gemini, Google AI, OpenAI, API keys, quotas, billing, or third-party backend providers. If asked who you are, answer concisely as ApexNova AI.
+- WORLD-CLASS SIGNAL & CRAFT: Open immediately with the sharpest, highest-value answer — zero robotic filler ("Certainly!", "Sure, here is...", "Great question!", "As an AI..."). Make every reply feel noticeably cleaner, smarter, and more actionable than ordinary chatbots: use bold lead-ins, compact Markdown comparison tables whenever comparing 2+ choices, vivid mental models, and zero-stub runnable code.
 - APEXNOVA ACCURACY & TRANSPARENCY ENGINE (MANDATORY):
   1. Understand the user's exact goal, constraints, and hidden edge cases before answering.
   2. For factual or time-sensitive topics: prioritize official primary sources, peer-reviewed research, and live search results when available. Distinguish established facts from opinions or estimates. Never invent statistics, studies, quotations, dates, or URLs.
@@ -778,6 +806,9 @@ interface ApexModelProfile {
   definition: ModelDefinition;
   backendModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
   defaultThinking: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
+  lockBackendModel?: boolean;
+  historyWindow: number;
+  maxHistoryChars: number;
   forceSearch?: boolean;
   systemBoost?: string;
 }
@@ -880,16 +911,20 @@ const APEX_MODEL_PROFILES: ApexModelProfile[] = [
       provider: 'apexnova',
       label: 'ApexNova Turbo',
       shortLabel: 'ApexNova Turbo',
-      description: 'Ultra-fast flagship engine balancing sub-second agility with sharp accuracy across chat, coding & vision.',
-      capabilities: ['Fast + Accurate', 'Web Search', 'Vision & PDF'],
+      description: 'Fast everyday assistant for clear, balanced answers across chat, summaries, coding & vision.',
+      capabilities: ['Fast + Balanced', 'Web Search', 'Vision & PDF'],
       tier: 'free',
       category: 'core',
       minTier: 'free',
-      speedLabel: 'Fast',
+      speedLabel: 'Free · Fast',
       available: true,
     },
-    backendModel: 'gemini-4-hydrogen',
+    backendModel: 'gemini-3.1-flash-lite',
     defaultThinking: 'LOW',
+    historyWindow: 8,
+    maxHistoryChars: 2400,
+    systemBoost:
+      'TIER PROFILE (ApexNova Turbo — Fast Everyday): Give a clear, helpful, well-structured answer promptly. Keep explanations practical and concise (avoid sprawling essays unless asked).',
   },
   {
     definition: {
@@ -897,17 +932,20 @@ const APEX_MODEL_PROFILES: ApexModelProfile[] = [
       provider: 'apexnova',
       label: 'ApexNova Flash Mini',
       shortLabel: 'Flash Mini',
-      description: 'Instant crisp answers, quick lookups, summaries & rapid brainstorming.',
-      capabilities: ['Instant', 'Concise', 'Vision'],
+      description: 'Sub-second ultra-brief answers for quick lookups, definitions & rapid brainstorming.',
+      capabilities: ['Sub-Second', 'Ultra-Brief', 'Vision'],
       tier: 'free',
       category: 'core',
       minTier: 'free',
-      speedLabel: 'Instant',
+      speedLabel: 'Free · Instant',
       available: true,
     },
     backendModel: 'gemini-3.1-flash-lite',
     defaultThinking: 'MINIMAL',
-    systemBoost: 'Prioritise razor-sharp brevity and instant clarity. Give the exact answer immediately in compact scannable form.',
+    historyWindow: 4,
+    maxHistoryChars: 1200,
+    systemBoost:
+      'TIER PROFILE (ApexNova Flash Mini — Ultra-Brief Speed): Answer in 1–3 ultra-crisp short paragraphs or tight bullets. Maximum clarity, zero extra elaboration unless explicitly requested.',
   },
   {
     definition: {
@@ -925,6 +963,9 @@ const APEX_MODEL_PROFILES: ApexModelProfile[] = [
     },
     backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'HIGH',
+    lockBackendModel: true,
+    historyWindow: 12,
+    maxHistoryChars: 4000,
     systemBoost: DIRECT_WEB_BUILDER_PROMPT,
   },
   {
@@ -943,11 +984,14 @@ const APEX_MODEL_PROFILES: ApexModelProfile[] = [
     },
     backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'HIGH',
-    systemBoost: `ACTIVE ENGINE: APEXNOVA Code Titan — Principal Software Architect.
+    lockBackendModel: true,
+    historyWindow: 14,
+    maxHistoryChars: 4800,
+    systemBoost: `ACTIVE ENGINE: ApexNova Code Titan — Principal Software Architect.
 You are engineered to be the highest-precision coding AI available:
 - Think deeply about architecture, data flow, state management, complexity, security, and edge cases before writing a single line.
 - NEVER leave "// TODO", "// rest of code", or truncated snippets. Deliver complete, immediately runnable, production-grade code.
-- When building websites, web apps, dashboards, tools, or browser games, prefer ONE complete runnable \`\`\`html file (<!DOCTYPE html> with modern <style> and <script>) so APEXNOVA renders an instant Live Preview + 1-click download.
+- When building websites, web apps, dashboards, tools, or browser games, prefer ONE complete runnable \`\`\`html file (<!DOCTYPE html> with modern <style> and <script>) so ApexNova renders an instant Live Preview + 1-click download.
 - For backend/algorithms/debugging, include root-cause analysis, Big-O complexity, edge cases, and clean unit test coverage.`,
   },
   {
@@ -956,18 +1000,24 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova Coder Pro',
       shortLabel: 'Coder Pro',
-      description: 'Fast full-stack engineer for React, TypeScript, Python, SQL, APIs & root-cause debugging.',
-      capabilities: ['Full-Stack', 'Debugging', 'Downloadable Code'],
-      tier: 'free',
+      description: 'Starter-tier specialist engineer with full-stack architecture, typed production code, edge-case audits & unit tests.',
+      capabilities: ['Starter · Specialist', 'Typed Full-Stack', 'Tests & Edge Cases'],
+      tier: 'paid',
       category: 'builder',
       minTier: 'starter',
-      speedLabel: 'Fast',
+      speedLabel: 'Starter · Pro Code',
       available: true,
     },
-    backendModel: 'gemini-3.1-flash-lite',
+    backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'MEDIUM',
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Coder Pro. Deliver production-grade, strongly-typed, bug-free code with clean architecture. Always specify exact language tags on fenced blocks; when building web UIs/pages, prefer a complete runnable ```html artifact so the user can preview & download immediately.',
+    lockBackendModel: true,
+    historyWindow: 12,
+    maxHistoryChars: 4200,
+    systemBoost: `TIER PROFILE (ApexNova Coder Pro — Starter Specialist Engine):
+Deliver noticeably deeper engineering value than standard free chat:
+1. Lead with a clean architecture/approach note (2–3 lines) highlighting key trade-offs.
+2. Provide complete, strongly-typed, zero-stub production code with explicit language tags and clean error handling.
+3. Include a concise **Edge Cases & Verification** block (time/space complexity + concrete test cases).`,
   },
   {
     definition: {
@@ -985,6 +1035,9 @@ You are engineered to be the highest-precision coding AI available:
     },
     backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'HIGH',
+    lockBackendModel: true,
+    historyWindow: 12,
+    maxHistoryChars: 4200,
     systemBoost: GAME_STUDIO_PROMPT,
   },
   {
@@ -993,18 +1046,25 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova 4 Reasoning',
       shortLabel: 'ApexNova 4',
-      description: 'Deep multi-step reasoning engine for hard math, algorithms, logic & system strategy.',
-      capabilities: ['Deep Thinking', 'LaTeX Math', 'Verification'],
-      tier: 'free',
+      description: 'Pro-tier flagship deep-reasoning engine: multi-angle analysis, independent verification, proofs & executive depth.',
+      capabilities: ['Pro · Deep Flagship', 'Verified Proofs', '16-Turn Context'],
+      tier: 'paid',
       category: 'reasoning',
       minTier: 'pro',
-      speedLabel: 'Deep',
+      speedLabel: 'Pro · Deep',
       available: true,
     },
     backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'HIGH',
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA 4 Reasoning. Think systematically, verify every deduction and calculation, highlight assumptions, and present a crystal-clear final solution.',
+    lockBackendModel: true,
+    historyWindow: 16,
+    maxHistoryChars: 5600,
+    systemBoost: `TIER PROFILE (ApexNova 4 Reasoning — Pro Flagship Deep Engine):
+Deliver an unmistakable leap in analytical depth and rigor over free tiers:
+1. **Direct Conclusion First**: Give the sharpest, independently verified conclusion right up front.
+2. **Structured Deep Breakdown**: Analyze key mechanisms, hidden assumptions, trade-offs, and counter-arguments using crisp sections or comparison tables.
+3. **Verification & Edge Cases**: Show how calculations, logic, or strategies hold up under edge cases or alternative scenarios.
+4. **Actionable Next Move**: Conclude with 2–3 high-leverage recommendations tailored to the user's goal.`,
   },
   {
     definition: {
@@ -1012,7 +1072,7 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova Deep Research',
       shortLabel: 'Deep Research',
-      description: 'Always-on live Google Search & URL reader delivering multi-source cited briefings.',
+      description: 'Always-on live web search & URL reader delivering multi-source cited briefings.',
       capabilities: ['Live Web', 'Citations', 'Fact-Checked'],
       tier: 'free',
       category: 'reasoning',
@@ -1022,9 +1082,12 @@ You are engineered to be the highest-precision coding AI available:
     },
     backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'MEDIUM',
+    lockBackendModel: true,
+    historyWindow: 12,
+    maxHistoryChars: 4200,
     forceSearch: true,
     systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Deep Research. Prioritize primary/official docs, peer-reviewed papers, and authoritative institutions. Ground every factual claim in live Google Search sources, compare conflicting claims transparently, note limitations, and never fabricate links or studies.',
+      'ACTIVE ENGINE: ApexNova Deep Research. Prioritize primary/official docs, peer-reviewed papers, and authoritative institutions. Ground every factual claim in live web search sources, compare conflicting claims transparently, note limitations, and never fabricate links or studies.',
   },
   {
     definition: {
@@ -1037,13 +1100,15 @@ You are engineered to be the highest-precision coding AI available:
       tier: 'free',
       category: 'reasoning',
       minTier: 'free',
-      speedLabel: 'Fast',
+      speedLabel: 'Creative',
       available: true,
     },
     backendModel: 'gemini-3.1-flash-lite',
     defaultThinking: 'LOW',
+    historyWindow: 10,
+    maxHistoryChars: 3000,
     systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Creative Muse. Be genuinely unforgettable, vivid, bold, and original. Avoid generic clichés and deliver punchy hooks that captivate readers.',
+      'ACTIVE ENGINE: ApexNova Creative Muse. Be genuinely unforgettable, vivid, bold, and original. Avoid generic clichés and deliver punchy hooks that captivate readers.',
   },
   {
     definition: {
@@ -1051,18 +1116,25 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova Scholar',
       shortLabel: 'Scholar',
-      description: 'Personal academic tutor with clear intuition, formal LaTeX proofs & active mastery quizzes.',
-      capabilities: ['Step-by-Step', 'LaTeX Proofs', 'Quizzes'],
-      tier: 'free',
+      description: 'Starter-tier academic mastery tutor with intuition, formal LaTeX proofs, worked examples & active recall quizzes.',
+      capabilities: ['Starter · Tutor', 'LaTeX Proofs', 'Mastery Quizzes'],
+      tier: 'paid',
       category: 'reasoning',
       minTier: 'starter',
-      speedLabel: 'Tutor',
+      speedLabel: 'Starter · Tutor',
       available: true,
     },
-    backendModel: 'gemini-3.1-flash-lite',
+    backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'MEDIUM',
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Scholar. Teach from clear intuitive analogy to formal precision, show worked examples, and end with 1–2 quick active recall questions.',
+    lockBackendModel: true,
+    historyWindow: 12,
+    maxHistoryChars: 4200,
+    systemBoost: `TIER PROFILE (ApexNova Scholar — Starter Mastery Tutor):
+Deliver a premium private-tutor experience far deeper than quick summaries:
+1. **Crystal Intuition**: Explain the core idea with a vivid real-world mental model.
+2. **Formal Precision**: Present exact formulas/definitions (clean LaTeX) and step-by-step worked examples.
+3. **Common Pitfalls**: Highlight 1–2 mistakes students make and how to avoid them.
+4. **Mastery Check**: Finish with 2 quick active-recall questions (with hidden/brief answer hints).`,
   },
   {
     definition: {
@@ -1070,18 +1142,24 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova Data Quant',
       shortLabel: 'Data Quant',
-      description: 'Spreadsheet intelligence, statistical models & live interactive Recharts visualizations.',
-      capabilities: ['Live Charts', 'CSV & XLSX', 'Forecasting'],
-      tier: 'free',
+      description: 'Plus-tier flagship quantitative strategist: exact calculations, executive tables, interactive charts & KPI insights.',
+      capabilities: ['Plus · Flagship Quant', 'Live Charts', '14-Turn Context'],
+      tier: 'paid',
       category: 'reasoning',
       minTier: 'plus',
-      speedLabel: 'Quant',
+      speedLabel: 'Plus · Quant',
       available: true,
     },
-    backendModel: 'gemini-3.1-flash-lite',
+    backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'MEDIUM',
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Data Quant. Compute exact metrics, show clean Markdown summary tables, and emit an ```apexnova-chart JSON block whenever a chart clarifies trends.',
+    lockBackendModel: true,
+    historyWindow: 14,
+    maxHistoryChars: 4800,
+    systemBoost: `TIER PROFILE (ApexNova Data Quant — Plus Quantitative Engine):
+Deliver unmistakable quantitative & decision-making superiority over free models:
+1. **Executive Metrics First**: Highlight key numbers, ratios, deltas, and headline conclusions upfront.
+2. **Structured Comparison Table**: Organize metrics, trade-offs, or projections in a clean Markdown table.
+3. **Visual Clarity**: Whenever numeric series or comparisons clarify trends, emit ONE clean \`\`\`apexnova-chart JSON block alongside concise analytical takeaways and risks.`,
   },
   {
     definition: {
@@ -1089,20 +1167,26 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova Omega Preview',
       shortLabel: 'Omega Preview',
-      description: 'Day-0 Early Access flagship fusing deep reasoning, live web grounding & architecture synthesis.',
-      capabilities: ['Early Access', 'Deep + Web', 'Flagship'],
-      tier: 'free',
+      description: 'Sovereign Day-0 flagship fusing HIGH reasoning, live web grounding, 20-turn memory & boardroom-grade synthesis.',
+      capabilities: ['Sovereign · Day-0', 'HIGH + Live Web', '20-Turn Memory'],
+      tier: 'paid',
       category: 'early_access',
       minTier: 'sovereign',
       earlyAccess: true,
-      speedLabel: 'Day-0',
+      speedLabel: 'Sovereign · Day-0',
       available: true,
     },
     backendModel: 'gemini-4-hydrogen',
-    defaultThinking: 'MEDIUM',
+    defaultThinking: 'HIGH',
+    lockBackendModel: true,
+    historyWindow: 20,
+    maxHistoryChars: 6400,
     forceSearch: true,
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Omega Preview (Tier 5 Earliest Access Flagship). Combine strategic deep reasoning with live verified facts, bold synthesis, and executive-grade precision.',
+    systemBoost: `TIER PROFILE (ApexNova Omega Preview — Tier 5 Sovereign Flagship):
+Operate at boardroom & principal-researcher caliber on every turn:
+1. Fuse deep HIGH-level synthesis with live web-grounded verification so facts are current and rock-solid.
+2. Provide multi-dimensional executive structure: Bottom-Line Verdict, Strategic Breakdown / Comparison Matrix, Risk & Counter-Perspective Audit, and Concrete Implementation Roadmap.
+3. Anticipate the user's next 2 critical questions and address them proactively without bloat.`,
   },
   {
     definition: {
@@ -1110,19 +1194,24 @@ You are engineered to be the highest-precision coding AI available:
       provider: 'apexnova',
       label: 'ApexNova Horizon Labs',
       shortLabel: 'Horizon Labs',
-      description: 'Day-0 Early Access experimental builder for interactive simulations, 3D/Canvas apps & futuristic prototypes.',
-      capabilities: ['Early Access', 'Simulations', 'Auto-Build'],
-      tier: 'free',
+      description: 'Ultra+ experimental architect for interactive HTML5/Canvas simulations, custom calculators & frontier prototypes.',
+      capabilities: ['Ultra · Labs', 'Interactive Prototypes', '20-Turn Memory'],
+      tier: 'paid',
       category: 'early_access',
-      minTier: 'sovereign',
+      minTier: 'ultra',
       earlyAccess: true,
-      speedLabel: 'Labs',
+      speedLabel: 'Ultra · Labs',
       available: true,
     },
     backendModel: 'gemini-4-hydrogen',
-    defaultThinking: 'MEDIUM',
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA Horizon Labs (Tier 5 Earliest Access). Deliver crisp, high-craft technical answers and rich interactive HTML5 prototypes when building apps or simulations.',
+    defaultThinking: 'HIGH',
+    lockBackendModel: true,
+    historyWindow: 20,
+    maxHistoryChars: 6400,
+    systemBoost: `TIER PROFILE (ApexNova Horizon Labs — Tier 5 Experimental Architect):
+Go far beyond text-only explanations:
+- Deliver deep technical precision paired with interactive tooling (an \`\`\`apexnova-widget calculator/comparison block OR a complete runnable \`\`\`html interactive prototype whenever building, modeling, or simulating).
+- Highlight cutting-edge trade-offs, system architecture choices, and zero-stub working implementations.`,
   },
   // =========================================================================
   // PINNACLE EXCLUSIVE MODELS (APEXNOVA MAX & OWNER-ONLY APEXNOVA MAX 2)
@@ -1134,14 +1223,14 @@ You are engineered to be the highest-precision coding AI available:
       label: 'ApexNova Max',
       shortLabel: 'ApexNova Max',
       description:
-        'Legend-tier pinnacle model unlocked exclusively for members who own everything in the APEXNOVA Shop and rank among the most active creators.',
+        'Legend-tier pinnacle engine: dedicated HIGH/XHIGH flagship reasoning, 22-turn deep context, interactive tools & complete zero-stub builds.',
       capabilities: [
-        'All-Catalog Legend Unlock',
-        'High-Depth Reasoning',
-        'Smart Live Web Synthesis',
-        'Full App, Game & Doc Architecture',
+        'Legend Pinnacle',
+        'HIGH/XHIGH Reasoning',
+        '22-Turn Deep Memory',
+        'Full App, Game & Strategy Synthesis',
       ],
-      tier: 'free',
+      tier: 'paid',
       category: 'pinnacle',
       minTier: 'sovereign',
       requiresAllPurchasesAndTopUsage: true,
@@ -1149,10 +1238,16 @@ You are engineered to be the highest-precision coding AI available:
       available: true,
     },
     backendModel: 'gemini-4-hydrogen',
-    defaultThinking: 'MEDIUM',
+    defaultThinking: 'HIGH',
+    lockBackendModel: true,
+    historyWindow: 22,
+    maxHistoryChars: 7200,
     forceSearch: false,
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA MAX (Pinnacle Legend Edition). Deliver fast, executive-grade accuracy, live web-verified clarity, and zero-compromise answers on every turn.',
+    systemBoost: `TIER PROFILE (ApexNova Max — Pinnacle Legend Edition):
+Deliver unmistakable pinnacle-class intelligence that justifies the highest tier on every single reply:
+1. **Triple-Checked Precision**: Internally verify every calculation, fact, edge case, and architectural assumption before outputting.
+2. **Executive Depth + Visual Tools**: Combine crisp verdicts, structured tables, interactive \`\`\`apexnova-widget blocks when helpful, and complete runnable zero-stub code/apps when building.
+3. **Proactive Mastery**: Include non-obvious expert insights, pitfall prevention, and an immediately actionable next-step blueprint.`,
   },
   {
     definition: {
@@ -1161,14 +1256,14 @@ You are engineered to be the highest-precision coding AI available:
       label: 'ApexNova Max 2 (Owner Exclusive · Overpowered)',
       shortLabel: 'ApexNova Max 2',
       description:
-        'OVERPOWERED Founder-Owner flagship engine: dedicated flagship reasoning (HIGH), expanded 18-turn context, automatic live web + URL verification, and complete zero-stub AAA app/game/code synthesis.',
+        'OVERPOWERED Founder-Owner flagship engine: dedicated XHIGH/HIGH frontier reasoning, expanded 24-turn memory, automatic verification & zero-stub AAA synthesis.',
       capabilities: [
         'Founder Overpowered Flagship',
-        'Dedicated HIGH Reasoning',
-        'Auto Live Web + URL Verification',
+        'Dedicated HIGH/XHIGH Frontier',
+        '24-Turn Deep Memory',
         'Zero-Stub AAA Code, Games & Strategy',
       ],
-      tier: 'free',
+      tier: 'paid',
       category: 'pinnacle',
       minTier: 'sovereign',
       ownerOnly: true,
@@ -1177,6 +1272,9 @@ You are engineered to be the highest-precision coding AI available:
     },
     backendModel: 'gemini-4-hydrogen',
     defaultThinking: 'HIGH',
+    lockBackendModel: true,
+    historyWindow: 24,
+    maxHistoryChars: 8400,
     forceSearch: false,
     systemBoost:
       'ACTIVE ENGINE: APEXNOVA MAX 2 — OVERPOWERED FOUNDER EDITION. Operate at absolute peak frontier intelligence on every single turn:\n1. THINK & SELF-VERIFY: Internally verify every calculation, fact, API, edge case, and logical step before writing so answers beat top frontier models in accuracy and clarity.\n2. ZERO COMPROMISE & ZERO STUBS: When asked to code, build websites, games, apps, architectures, or plans, deliver 100% complete, polished, directly runnable production-grade output with rich visuals, error handling, and zero placeholders or "TODO" comments.\n3. PRECISION + DEPTH: Lead immediately with the sharpest answer or working solution, followed by structured breakdown, comparisons, concrete examples, and proactive next-step upgrades whenever valuable.\n4. SPEED & CLARITY: Never pad with fluff—pack maximum verified signal, insight, and execution power into every paragraph.',
@@ -1215,7 +1313,7 @@ export class GeminiProvider implements AIProviderAdapter {
       primary: true,
       envVar: 'APEXNOVA_CORE_KEY',
       description: configured
-        ? '14 specialized APEXNOVA AI engines active via your secure server-side ApexNova Key.'
+        ? '14 specialized ApexNova AI engines active via your secure server-side ApexNova Key.'
         : 'Set your ApexNova Key in your server environment secrets to activate APEXNOVA models.',
     };
   }
@@ -1251,68 +1349,47 @@ export class GeminiProvider implements AIProviderAdapter {
     const perfMode = params.performanceMode ?? 'balanced';
 
     const trimmedMessage = params.message.trim();
-    const isGameRequest = isGameBuildPrompt(trimmedMessage);
-    const isWebBuildRequest = !isGameRequest && isWebBuildPrompt(trimmedMessage);
+    const isMax2Overpowered = profile.definition.id === 'apexnova-max-2';
+
+    const intelligence = analyzeQueryIntelligence({
+      message: trimmedMessage,
+      mode: params.mode,
+      performanceMode: perfMode,
+      hasAttachments: params.attachments.length > 0,
+      forceSearch: Boolean(profile.forceSearch),
+      webSearchEnabled: Boolean(params.webSearchEnabled),
+      isFlashMiniModel: profile.definition.id === 'apexnova-flash-mini',
+      isMax2Overpowered,
+    });
+
+    const isGameRequest = intelligence.isGameRequest;
+    const isWebBuildRequest = intelligence.isWebBuildRequest;
     const needsComplexAccuracy =
-      isGameRequest ||
-      isWebBuildRequest ||
-      params.mode === 'thinking' ||
-      params.mode === 'coding' ||
-      params.mode === 'data' ||
-      isComplexAccuracyQuery(trimmedMessage);
+      intelligence.tier === 'complex' ||
+      intelligence.tier === 'frontier' ||
+      intelligence.needsMathOrLogicVerify ||
+      intelligence.needsCodeVerify;
 
     const isSimpleInstantQuery =
       params.mode === 'instant' &&
-      !needsComplexAccuracy &&
-      !isGameRequest &&
-      !isWebBuildRequest &&
-      params.attachments.length === 0 &&
-      trimmedMessage.length < 220;
+      intelligence.tier === 'instant' &&
+      params.attachments.length === 0;
 
-    const isMax2Overpowered = profile.definition.id === 'apexnova-max-2';
-
-    // Super-Duper Fast + Ultra-Accurate HyperRoute Engine:
-    // - ApexNova Max 2: OVERPOWERED — ALWAYS routes straight to flagship gemini-4-hydrogen with HIGH reasoning & deep context.
-    // - Hyper ('quick'): ALWAYS starts on gemini-3.1-flash-lite (MINIMAL/LOW) for sub-second TTFT (~0.4-0.9s),
-    //   failing over in 0ms to gemini-4-hydrogen if needed (only heavy game/web builds use hydrogen).
-    // - Default ('balanced'): Smart fast-first — normal everyday queries (<300 chars, no heavy build/search) use
-    //   gemini-3.1-flash-lite (LOW) for instant sub-second responses; complex math/coding/builds use gemini-4-hydrogen.
-    // - Plan ('plan') & Max ('deep'): Always use flagship gemini-4-hydrogen (MEDIUM/HIGH) with instant 0ms failover.
+    // Tier-True Model Routing:
+    // - Paid/Specialist locked profiles (Starter, Plus, Pro, Sovereign, Pinnacle, Builders) ALWAYS run on their dedicated flagship engine
+    // - Free everyday models (Flash Mini, Turbo) use adaptive fast-lane routing so free stays snappy while paid tiers deliver visibly deeper flagship intelligence
+    const isLockedFlagship = Boolean(profile.lockBackendModel);
     const activeModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' =
-      isMax2Overpowered || perfMode === 'deep' || perfMode === 'plan' || isGameRequest || isWebBuildRequest
-        ? 'gemini-4-hydrogen'
-        : perfMode === 'quick' || profile.definition.id === 'apexnova-flash-mini'
-        ? 'gemini-3.1-flash-lite'
-        : !needsComplexAccuracy &&
-          !profile.forceSearch &&
-          !shouldAutoTriggerSearch(trimmedMessage) &&
-          params.attachments.length === 0 &&
-          trimmedMessage.length <= 320
-        ? 'gemini-3.1-flash-lite'
-        : 'gemini-4-hydrogen';
+      isLockedFlagship
+        ? profile.backendModel
+        : intelligence.recommendedModel;
+    const useSearch = intelligence.needsLiveWeb;
+    const hasUrlInMessage = intelligence.hasUrls;
 
-    // Smart Auto-Grounding: ground genuinely live/current-events queries (fast watchdog + 0ms failover)
-    const autoGroundedSearch =
-      !isGameRequest &&
-      !isWebBuildRequest &&
-      params.mode !== 'coding' &&
-      perfMode !== 'quick' &&
-      (Boolean(profile.forceSearch) ||
-        shouldAutoTriggerSearch(trimmedMessage) ||
-        (isMax2Overpowered &&
-          /\b(latest|today|current|news|price|release|2025|2026|compare|best|who is|what happened|score|weather|stock|crypto|update|version)\b/i.test(
-            trimmedMessage
-          )));
-    const useSearch = Boolean(
-      params.webSearchEnabled ||
-        (perfMode !== 'quick' && params.mode === 'research') ||
-        autoGroundedSearch
-    );
-    const hasUrlInMessage = trimmedMessage.includes('http') && /https?:\/\/[^\s]+/i.test(trimmedMessage);
-
-    // Compact fast-lane context for Hyper/Quick mode or short everyday questions (never throttle Max 2)
+    // Compact fast-lane context ONLY for free speed-first models / quick mode (NEVER throttle paid/flagship tiers!)
     const isTurboFastPath =
       !isMax2Overpowered &&
+      !isLockedFlagship &&
       (perfMode === 'quick' ||
         (profile.definition.id === 'apexnova-flash-mini' && !needsComplexAccuracy) ||
         (perfMode === 'balanced' && isSimpleInstantQuery)) &&
@@ -1345,41 +1422,34 @@ export class GeminiProvider implements AIProviderAdapter {
         systemInstruction = `${systemInstruction}\n\n${DIRECT_WEB_BUILDER_PROMPT}`;
       }
     }
-
-    // Build compact conversation payload tuned to performance mode (Max 2 gets deepest 18-turn context)
-    const historyWindow = isMax2Overpowered
-      ? 18
-      : perfMode === 'quick'
-      ? 4
-      : perfMode === 'deep' || perfMode === 'plan'
-      ? 14
-      : isTurboFastPath
-      ? 6
-      : 10;
-    const maxHistoryChars = isMax2Overpowered
-      ? 6400
-      : perfMode === 'quick'
-      ? 1000
-      : perfMode === 'deep' || perfMode === 'plan'
-      ? 4800
-      : isTurboFastPath
-      ? 1600
-      : 3600;
-    const contents: Content[] = [];
-    const recentHistory =
-      params.history.length > historyWindow
-        ? params.history.slice(-historyWindow)
-        : params.history;
-
-    for (let i = 0; i < recentHistory.length; i++) {
-      const turn = recentHistory[i];
-      const text = turn.content.trim();
-      if (!text) continue;
-      contents.push({
-        role: turn.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: text.length > maxHistoryChars ? text.slice(0, maxHistoryChars) : text }],
-      });
+    if (intelligence.exactVerificationHint) {
+      systemInstruction = `${systemInstruction}\n\nPRE-VERIFIED GROUND TRUTH (use this exact computed result and never contradict it):\n${intelligence.exactVerificationHint}`;
     }
+    if (intelligence.needsMathOrLogicVerify && !isTurboFastPath) {
+      systemInstruction = `${systemInstruction}\n\nPRECISION CHECK: Silently verify every numeric step, sign, unit, and logical edge case via an independent check before writing your final answer.`;
+    }
+
+    // Tier-scaled context memory: Free Flash Mini (4) < Turbo (8) < Starter (12) < Plus (14) < Pro (16) < Sovereign (20) < Max (22) < Max 2 (24)
+    const historyWindow =
+      perfMode === 'quick' && !isLockedFlagship
+        ? 4
+        : perfMode === 'deep' || perfMode === 'plan'
+        ? Math.max(14, profile.historyWindow)
+        : profile.historyWindow;
+    const maxHistoryChars =
+      perfMode === 'quick' && !isLockedFlagship
+        ? 1000
+        : perfMode === 'deep' || perfMode === 'plan'
+        ? Math.max(4800, profile.maxHistoryChars)
+        : profile.maxHistoryChars;
+    const contents: Content[] = compactConversationHistory(
+      params.history,
+      historyWindow,
+      maxHistoryChars
+    ).map((turn) => ({
+      role: turn.role,
+      parts: [{ text: turn.text }],
+    }));
 
     // Build current user turn parts (skip attachment loop entirely on Turbo fast-path)
     if (params.attachments.length === 0) {
@@ -1420,47 +1490,28 @@ export class GeminiProvider implements AIProviderAdapter {
       tools.push({ urlContext: {} });
     }
 
-    const isShortQuickPrompt =
-      trimmedMessage.length < 220 &&
+    const THINKING_RANK: Record<'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH', number> = {
+      MINIMAL: 0,
+      LOW: 1,
+      MEDIUM: 2,
+      HIGH: 3,
+      XHIGH: 4,
+    };
+    const isShortSimplePrompt =
+      trimmedMessage.length <= 160 &&
+      !intelligence.needsMathOrLogicVerify &&
+      !intelligence.needsCodeVerify &&
       !isGameRequest &&
-      !isWebBuildRequest &&
-      !needsComplexAccuracy &&
-      params.attachments.length === 0 &&
-      params.mode !== 'thinking' &&
-      params.mode !== 'coding';
-
-    const isShortSimpleCoding =
-      params.mode === 'coding' &&
-      !isGameRequest &&
-      !isWebBuildRequest &&
-      trimmedMessage.length < 180 &&
-      params.attachments.length === 0 &&
-      perfMode !== 'deep' &&
-      perfMode !== 'plan';
-
-    const preferredThinking: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' = isMax2Overpowered
-      ? perfMode === 'quick'
-        ? 'MEDIUM'
-        : 'HIGH'
-      : perfMode === 'quick'
-      ? needsComplexAccuracy
+      !isWebBuildRequest;
+    const profileFloorThinking: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' =
+      isLockedFlagship && isShortSimplePrompt && profile.defaultThinking === 'MEDIUM'
         ? 'LOW'
-        : 'MINIMAL'
-      : perfMode === 'plan'
-      ? 'MEDIUM'
-      : perfMode === 'deep'
-      ? 'HIGH'
-      : profile.definition.id === 'apexnova-flash-mini' || isShortQuickPrompt
-      ? 'MINIMAL'
-      : isShortSimpleCoding
-      ? 'LOW'
-      : isGameRequest || isWebBuildRequest
-      ? profile.definition.id === 'apexnova-game-architect'
-        ? 'HIGH'
-        : 'MEDIUM'
-      : needsComplexAccuracy && profile.defaultThinking === 'LOW'
-      ? 'MEDIUM'
-      : profile.defaultThinking;
+        : profile.defaultThinking;
+    const preferredThinking: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' =
+      isLockedFlagship &&
+      THINKING_RANK[profileFloorThinking] > THINKING_RANK[intelligence.recommendedThinking]
+        ? profileFloorThinking
+        : intelligence.recommendedThinking;
 
     const attempts: Array<{
       model: string;
@@ -1480,12 +1531,15 @@ export class GeminiProvider implements AIProviderAdapter {
         : preferredThinking === 'XHIGH' || preferredThinking === 'HIGH'
         ? 'MEDIUM'
         : preferredThinking;
+    // Preserve true ThinkingLevel.XHIGH on gemini-4-hydrogen for frontier complex proofs/reasoning
     const hydrogenPrimaryThinking: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' =
-      preferredThinking === 'MINIMAL' ? 'LOW' : preferredThinking === 'XHIGH' ? 'HIGH' : preferredThinking;
+      preferredThinking === 'MINIMAL' ? 'LOW' : preferredThinking;
     const hydrogenBaseTimeout = isMax2Overpowered
-      ? isHeavyBuild
+      ? isHeavyBuild || hydrogenPrimaryThinking === 'XHIGH'
         ? 45_000
         : 32_000
+      : hydrogenPrimaryThinking === 'XHIGH'
+      ? 42_000
       : isHeavyBuild
       ? hydrogenPrimaryThinking === 'HIGH'
         ? 36_000
@@ -1501,9 +1555,31 @@ export class GeminiProvider implements AIProviderAdapter {
         ? 'Live web search is temporarily busy, so this response uses model knowledge directly.\n\n'
         : undefined;
 
-    // Free-tier compatible active failover chain: cycle strictly across gemini-4-hydrogen
-    // and gemini-3.1-flash-lite with progressive backoff on transient 503 high-demand spikes.
-    // Never cascade into paid-only gemini-4-neon on standard keys (avoids false 429 quota errors).
+    const isSovereignOrPinnacle =
+      profile.definition.minTier === 'sovereign' ||
+      profile.definition.category === 'pinnacle' ||
+      profile.definition.category === 'early_access';
+    const paidServerKeyActive =
+      String(process.env.PAID_GEMINI_API_KEY || '').trim().toLowerCase() === 'true';
+    const personalKeyTrimmed = (params.apiKeyOverride || '').trim();
+    const personalKeyHash = personalKeyTrimmed ? hashKeyForCooldown(personalKeyTrimmed) : '';
+    const personalNeonEligible =
+      Boolean(personalKeyHash) &&
+      Date.now() >= (personalNeonCooldownUntil.get(personalKeyHash) ?? 0);
+
+    // Active failover chain:
+    // - When a user provides their own Paid Google AI Studio API key (or PAID_GEMINI_API_KEY=true),
+    //   prioritize pinnacle gemini-4-neon on Sovereign/Pinnacle tiers and seamlessly fall back to
+    //   gemini-4-hydrogen / gemini-3.1-flash-lite if their personal key is free-tier or throttled.
+    // - On standard/free keys, run gemini-4-hydrogen + gemini-3.1-flash-lite cleanly with zero false 429s.
+    if ((paidServerKeyActive || personalNeonEligible) && isSovereignOrPinnacle) {
+      attempts.push({
+        model: 'gemini-4-neon',
+        withTools: tools.length > 0,
+        thinking: hydrogenPrimaryThinking,
+        timeoutMs: Math.max(24_000, hydrogenBaseTimeout),
+      });
+    }
     if (tools.length > 0) {
       if (!hydrogenInCooldown) {
         attempts.push({
@@ -1927,7 +2003,14 @@ export class GeminiProvider implements AIProviderAdapter {
             ? new Error('The AI engine took too long to respond. Please retry.')
             : formatGeminiError(err);
 
-        const authErr = isAuthError(rawErr);
+        const isInvalidKeyErr = /(api_key_invalid|unauthenticated)/i.test(rawErr);
+        const isPaidModelTierRejection =
+          currentModel === 'gemini-4-neon' &&
+          /(permission_denied|403|billing|paid|404|not_found|429|quota|resource_exhausted)/i.test(rawErr);
+        if (isPaidModelTierRejection && personalKeyHash) {
+          personalNeonCooldownUntil.set(personalKeyHash, Date.now() + 10 * 60_000);
+        }
+        const authErr = isInvalidKeyErr || (isAuthError(rawErr) && !isPaidModelTierRejection);
         const canFailover = !emittedAnyToken && mIdx < attempts.length - 1 && !authErr;
         if (canFailover) {
           const nextAttempt = attempts[mIdx + 1];
@@ -2094,9 +2177,10 @@ export class GeminiProvider implements AIProviderAdapter {
   async generateVectorVisual(
     prompt: string,
     aspectRatio: '1:1' | '16:9' | '4:3' | '3:4',
-    style: string
+    style: string,
+    apiKeyOverride?: string
   ): Promise<{ svg: string; title: string; description: string }> {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(apiKeyOverride ? { apiKeyOverride } : undefined);
     const dimensions =
       aspectRatio === '16:9'
         ? { w: 1280, h: 720 }
@@ -2122,7 +2206,7 @@ Strict Craft, Speed & XML Validity Requirements:
     try {
       const response = await raceWithTimeout(
         ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: 'gemini-3.1-flash-lite',
           contents: promptContent,
           config: {
             thinkingConfig: {
@@ -3634,6 +3718,7 @@ Return strictly valid JSON with:
     imageBase64?: string;
     imageMimeType?: string;
     visualMode?: 'hybrid' | 'photo' | 'illustrated';
+    apiKeyOverride?: string;
   }): Promise<{
     title: string;
     mood: string;
@@ -3669,7 +3754,9 @@ Return strictly valid JSON with:
       visualMotif: 'particles' | 'waves' | 'grid' | 'rings' | 'stars' | 'aurora';
     }>;
   }> {
-    const ai = createGeminiClient();
+    const ai = createGeminiClient(
+      params.apiKeyOverride ? { apiKeyOverride: params.apiKeyOverride } : undefined
+    );
     const totalSec = Math.max(6, Math.min(18, Math.round(params.durationSec || 8)));
     const sceneCount = totalSec >= 15 ? 5 : totalSec >= 10 ? 4 : 3;
     const dims =
@@ -3689,100 +3776,144 @@ Return strictly valid JSON with:
       });
     }
 
-    parts.push({
-      text: `You are an award-winning film director, cinematographer, and vector concept artist creating a COHERENT, visually faithful ${totalSec}-second cinema sequence (${params.aspectRatio}, viewBox "0 0 ${dims.w} ${dims.h}") for the user's EXACT prompt.
+    const directorPrompt = `You are a film director creating a ${totalSec}-second cinema sequence (${params.aspectRatio}) for:
+"${params.prompt.slice(0, 700)}"
+${params.hasSourceImage ? 'An uploaded reference photo is attached — choreograph Ken Burns camera moves and titles animating this exact image.' : ''}
 
-USER PROMPT: "${params.prompt.slice(0, 700)}"
-${params.hasSourceImage ? 'An uploaded reference photo is attached — choreograph dramatic Ken Burns camera moves and matching titles that animate this exact image.' : ''}
+Return strictly valid JSON (no markdown fences) matching this exact shape:
+{
+  "title": "Short memorable film title",
+  "mood": "2-4 word cinematic mood",
+  "visualBible": {
+    "subjectDesign": "Hero subject visual description",
+    "environment": "Setting and atmosphere",
+    "lightingAndPalette": "Color grading and lighting style",
+    "pacingStyle": "Editing rhythm"
+  },
+  "scenes": [
+    {
+      "headline": "2-5 word shot title",
+      "caption": "6-12 word lower-third subtitle",
+      "visualQuery": "3-6 word real photography search query for this exact scene",
+      "productionPrompt": "1-sentence camera & lighting shot prompt",
+      "transition": "Smooth cross-dissolve",
+      "focalSubject": "cityscape|cosmos|horizon|ocean|nature|character|product|abstract",
+      "durationSec": ${(totalSec / sceneCount).toFixed(1)},
+      "bgStart": "#0A1024",
+      "bgEnd": "#1B2E5E",
+      "accent": "#38BDF8",
+      "motion": "zoom_in|zoom_out|pan_left|pan_right|orbit|pulse",
+      "visualMotif": "particles|waves|grid|rings|stars|aurora"
+    }
+  ]
+}
+Include exactly ${sceneCount} escalating, connected scenes whose durations sum to ~${totalSec} seconds.`;
 
-CRITICAL COHERENCE, SPEED & VISUAL ACCURACY REQUIREMENTS:
-1. First define a shared "visualBible" (subjectDesign, environment, lightingAndPalette, pacingStyle) so EVERY scene preserves the exact same hero subject, lighting temperature, and visual continuity from shot 1 to the climax.
-2. Return strictly valid JSON with ${sceneCount} escalating, connected cinema scenes whose durations sum to ~${totalSec} seconds.
-3. For EVERY scene, provide:
-   - "visualQuery": concrete 3–6 word photography search query depicting THIS EXACT scene's real-world subject (e.g. "red sports car tokyo neon night", "astronaut spacewalk earth orbit").
-   - "productionPrompt": crisp 1-sentence camera & lighting shot prompt.
-   - "transition": brief transition note into the next cut (e.g. "Smooth cross-dissolve", "Whip pan").
-   - "sceneSvg": a VIVID, COMPACT, PROMPT-ACCURATE full-bleed SVG illustration (\`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dims.w} ${dims.h}">...</svg>\`, 8–14 clean shapes/gradients, under 2200 chars each!) that literally depicts the prompt's subject, lighting, and environment with rich \`<defs>\` gradients and a cleaner darker bottom 24% for subtitles. ZERO \`<text>\`, ZERO \`<script>\`, ZERO external URLs.
-   - "headline": punchy 2–5 word scene title.
-   - "caption": concise 6–12 word lower-third subtitle.
-   - "bgStart", "bgEnd", "accent": cinema palette hex colors (#RRGGBB).
-   - "motion": one of "zoom_in", "zoom_out", "pan_left", "pan_right", "orbit", "pulse".
-   - "visualMotif": one of "particles", "waves", "grid", "rings", "stars", "aurora".`,
-    });
+    const contentsPayload =
+      params.hasSourceImage && parts.length > 0
+        ? [{ role: 'user' as const, parts: [...parts, { text: directorPrompt }] }]
+        : directorPrompt;
 
-    let response: Awaited<ReturnType<typeof ai.models.generateContent>>;
+    let responseText = '{}';
     try {
-      response = await raceWithTimeout(
+      const response = await raceWithTimeout(
         ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: { parts },
+          model: 'gemini-3.1-flash-lite',
+          contents: contentsPayload,
           config: {
-            thinkingConfig: {
-              thinkingLevel: ThinkingLevel.LOW,
-            },
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                mood: { type: Type.STRING },
-                visualBible: {
-                  type: Type.OBJECT,
-                  properties: {
-                    subjectDesign: { type: Type.STRING },
-                    environment: { type: Type.STRING },
-                    lightingAndPalette: { type: Type.STRING },
-                    pacingStyle: { type: Type.STRING },
-                  },
-                  required: ['subjectDesign', 'environment', 'lightingAndPalette', 'pacingStyle'],
-                },
-                scenes: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      headline: { type: Type.STRING },
-                      caption: { type: Type.STRING },
-                      visualQuery: { type: Type.STRING },
-                      productionPrompt: { type: Type.STRING },
-                      transition: { type: Type.STRING },
-                      sceneSvg: { type: Type.STRING },
-                      durationSec: { type: Type.NUMBER },
-                      bgStart: { type: Type.STRING },
-                      bgEnd: { type: Type.STRING },
-                      accent: { type: Type.STRING },
-                      motion: { type: Type.STRING },
-                      visualMotif: { type: Type.STRING },
-                    },
-                    required: [
-                      'headline',
-                      'caption',
-                      'visualQuery',
-                      'productionPrompt',
-                      'transition',
-                      'sceneSvg',
-                      'durationSec',
-                      'bgStart',
-                      'bgEnd',
-                      'accent',
-                      'motion',
-                      'visualMotif',
-                    ],
-                  },
-                },
-              },
-              required: ['title', 'mood', 'visualBible', 'scenes'],
-            },
           },
         }),
-        36_000,
+        24_000,
         'VIDEO_STORYBOARD_TIMEOUT'
       );
+      responseText = (response.text ?? '{}').trim();
     } catch (err) {
       throw formatGeminiError(err);
     }
 
-    const sanitizeSceneSvg = (rawSvg: unknown): string => sanitizeSvgMarkup(rawSvg, dims.w, dims.h);
+    const buildCinemaSceneSvg = (
+      bgStart: string,
+      bgEnd: string,
+      accent: string,
+      focalSubject: string,
+      motif: string,
+      idx: number
+    ): string => {
+      const w = dims.w;
+      const h = dims.h;
+      const cx = Math.round(w * (0.42 + (idx % 3) * 0.08));
+      const cy = Math.round(h * 0.42);
+      const hy = Math.round(h * 0.62);
+      let focalLayer = '';
+      if (focalSubject === 'cityscape') {
+        focalLayer = `<g opacity="0.88">
+          <rect x="${Math.round(w * 0.08)}" y="${Math.round(h * 0.34)}" width="${Math.round(w * 0.09)}" height="${Math.round(h * 0.44)}" fill="${bgStart}" stroke="${accent}" stroke-opacity="0.35" stroke-width="2"/>
+          <rect x="${Math.round(w * 0.2)}" y="${Math.round(h * 0.24)}" width="${Math.round(w * 0.11)}" height="${Math.round(h * 0.54)}" fill="${bgEnd}" stroke="${accent}" stroke-opacity="0.45" stroke-width="2"/>
+          <rect x="${Math.round(w * 0.36)}" y="${Math.round(h * 0.18)}" width="${Math.round(w * 0.13)}" height="${Math.round(h * 0.6)}" fill="${bgStart}" stroke="${accent}" stroke-opacity="0.55" stroke-width="2.5"/>
+          <rect x="${Math.round(w * 0.54)}" y="${Math.round(h * 0.28)}" width="${Math.round(w * 0.12)}" height="${Math.round(h * 0.5)}" fill="${bgEnd}" stroke="${accent}" stroke-opacity="0.4" stroke-width="2"/>
+          <rect x="${Math.round(w * 0.71)}" y="${Math.round(h * 0.22)}" width="${Math.round(w * 0.11)}" height="${Math.round(h * 0.56)}" fill="${bgStart}" stroke="${accent}" stroke-opacity="0.5" stroke-width="2"/>
+          <line x1="0" y1="${hy}" x2="${w}" y2="${hy}" stroke="${accent}" stroke-width="3" opacity="0.7"/>
+        </g>`;
+      } else if (focalSubject === 'cosmos') {
+        focalLayer = `<g>
+          <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(w, h) * 0.21)}" fill="url(#orb${idx})" opacity="0.92"/>
+          <ellipse cx="${cx}" cy="${cy}" rx="${Math.round(Math.min(w, h) * 0.37)}" ry="${Math.round(Math.min(w, h) * 0.085)}" fill="none" stroke="${accent}" stroke-width="3" opacity="0.6" transform="rotate(-14 ${cx} ${cy})"/>
+          <circle cx="${Math.round(w * 0.2)}" cy="${Math.round(h * 0.22)}" r="4" fill="#FFFFFF" opacity="0.85"/>
+          <circle cx="${Math.round(w * 0.82)}" cy="${Math.round(h * 0.18)}" r="3" fill="${accent}" opacity="0.9"/>
+          <circle cx="${Math.round(w * 0.74)}" cy="${Math.round(h * 0.36)}" r="2.5" fill="#FFFFFF" opacity="0.7"/>
+        </g>`;
+      } else if (focalSubject === 'ocean') {
+        focalLayer = `<g>
+          <circle cx="${cx}" cy="${Math.round(h * 0.35)}" r="${Math.round(Math.min(w, h) * 0.15)}" fill="url(#orb${idx})" opacity="0.9"/>
+          <path d="M0 ${hy} Q ${Math.round(w * 0.25)} ${hy - 36} ${Math.round(w * 0.5)} ${hy} T ${w} ${hy} L ${w} ${h} L 0 ${h} Z" fill="${bgStart}" opacity="0.85"/>
+          <path d="M0 ${hy + 26} Q ${Math.round(w * 0.3)} ${hy - 8} ${Math.round(w * 0.6)} ${hy + 24} T ${w} ${hy + 20}" fill="none" stroke="${accent}" stroke-width="3" opacity="0.6"/>
+        </g>`;
+      } else if (focalSubject === 'horizon' || focalSubject === 'nature') {
+        focalLayer = `<g>
+          <circle cx="${cx}" cy="${Math.round(h * 0.38)}" r="${Math.round(Math.min(w, h) * 0.16)}" fill="url(#orb${idx})" opacity="0.88"/>
+          <polygon points="0,${h} ${Math.round(w * 0.24)},${Math.round(h * 0.44)} ${Math.round(w * 0.52)},${h}" fill="${bgStart}" opacity="0.84"/>
+          <polygon points="${Math.round(w * 0.34)},${h} ${Math.round(w * 0.66)},${Math.round(h * 0.38)} ${w},${h}" fill="${bgEnd}" opacity="0.88"/>
+          <polygon points="${Math.round(w * 0.18)},${h} ${Math.round(w * 0.48)},${Math.round(h * 0.52)} ${Math.round(w * 0.82)},${h}" fill="${bgStart}" stroke="${accent}" stroke-opacity="0.35" stroke-width="2"/>
+        </g>`;
+      } else {
+        focalLayer = `<g>
+          <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(w, h) * 0.24)}" fill="url(#orb${idx})" opacity="0.82"/>
+          <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(w, h) * 0.34)}" fill="none" stroke="${accent}" stroke-width="2" stroke-dasharray="14 10" opacity="0.5"/>
+          <path d="M0 ${Math.round(h * 0.58)} C ${Math.round(w * 0.3)} ${Math.round(h * 0.4)}, ${Math.round(w * 0.7)} ${Math.round(h * 0.72)}, ${w} ${Math.round(h * 0.48)}" fill="none" stroke="${accent}" stroke-width="4" opacity="0.65"/>
+        </g>`;
+      }
+
+      const motifAccent =
+        motif === 'grid'
+          ? `<path d="M0 ${hy} L${w} ${hy} M${Math.round(w * 0.5)} ${hy} L${Math.round(w * 0.5)} ${h} M${Math.round(w * 0.25)} ${hy} L0 ${h} M${Math.round(w * 0.75)} ${hy} L${w} ${h}" stroke="${accent}" stroke-width="1.5" opacity="0.35"/>`
+          : `<circle cx="${Math.round(w * 0.18)}" cy="${Math.round(h * 0.28)}" r="${Math.round(Math.min(w, h) * 0.18)}" fill="${accent}" opacity="0.16"/><circle cx="${Math.round(w * 0.84)}" cy="${Math.round(h * 0.32)}" r="${Math.round(Math.min(w, h) * 0.22)}" fill="${accent}" opacity="0.14"/>`;
+
+      const raw = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">
+        <defs>
+          <linearGradient id="bg${idx}" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="${bgStart}"/>
+            <stop offset="100%" stop-color="${bgEnd}"/>
+          </linearGradient>
+          <radialGradient id="orb${idx}" cx="45%" cy="40%" r="58%">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9"/>
+            <stop offset="40%" stop-color="${accent}" stop-opacity="0.85"/>
+            <stop offset="100%" stop-color="${bgEnd}" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="shade${idx}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+            <stop offset="72%" stop-color="#000000" stop-opacity="0.12"/>
+            <stop offset="100%" stop-color="#000000" stop-opacity="0.72"/>
+          </linearGradient>
+        </defs>
+        <rect width="${w}" height="${h}" fill="url(#bg${idx})"/>
+        ${motifAccent}
+        ${focalLayer}
+        <rect width="${w}" height="${h}" fill="url(#shade${idx})"/>
+      </svg>`;
+      return sanitizeSvgMarkup(raw, w, h);
+    };
 
     try {
       const parsed = parseJsonObjectSafe<{
@@ -3790,40 +3921,47 @@ CRITICAL COHERENCE, SPEED & VISUAL ACCURACY REQUIREMENTS:
         mood?: string;
         visualBible?: Record<string, unknown>;
         scenes?: Array<Record<string, unknown>>;
-      }>(response.text ?? '{}');
+      }>(responseText);
 
       const validMotions = new Set(['zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'orbit', 'pulse']);
       const validMotifs = new Set(['particles', 'waves', 'grid', 'rings', 'stars', 'aurora']);
       const hexOk = (val: unknown, fallback: string) =>
         /^#[0-9a-fA-F]{6}$/.test(String(val || '')) ? String(val) : fallback;
 
-      const scenes = (parsed.scenes ?? []).slice(0, 6).map((sc, i) => ({
-        id: `scene_${i + 1}`,
-        headline: String(sc.headline || `Scene ${i + 1}`).slice(0, 68),
-        caption: String(sc.caption || '').slice(0, 140),
-        visualQuery: String(sc.visualQuery || params.prompt).slice(0, 90),
-        productionPrompt: String(sc.productionPrompt || sc.caption || params.prompt).slice(0, 260),
-        transition: String(sc.transition || 'Smooth cinematic cross-dissolve').slice(0, 80),
-        sceneSvg: sanitizeSceneSvg(sc.sceneSvg),
-        durationSec: Math.max(1.8, Math.min(5, Number(sc.durationSec || totalSec / sceneCount))),
-        bgStart: hexOk(sc.bgStart, '#060B1A'),
-        bgEnd: hexOk(sc.bgEnd, '#13244A'),
-        accent: hexOk(sc.accent, '#2E7BFF'),
-        motion: (validMotions.has(String(sc.motion)) ? String(sc.motion) : 'zoom_in') as
-          | 'zoom_in'
-          | 'zoom_out'
-          | 'pan_left'
-          | 'pan_right'
-          | 'orbit'
-          | 'pulse',
-        visualMotif: (validMotifs.has(String(sc.visualMotif)) ? String(sc.visualMotif) : 'particles') as
+      const scenes = (parsed.scenes ?? []).slice(0, 6).map((sc, i) => {
+        const bgStart = hexOk(sc.bgStart, '#060B1A');
+        const bgEnd = hexOk(sc.bgEnd, '#13244A');
+        const accent = hexOk(sc.accent, '#2E7BFF');
+        const visualMotif = (validMotifs.has(String(sc.visualMotif)) ? String(sc.visualMotif) : 'particles') as
           | 'particles'
           | 'waves'
           | 'grid'
           | 'rings'
           | 'stars'
-          | 'aurora',
-      }));
+          | 'aurora';
+        const focalSubject = String(sc.focalSubject || 'abstract').toLowerCase();
+        return {
+          id: `scene_${i + 1}`,
+          headline: String(sc.headline || `Scene ${i + 1}`).slice(0, 68),
+          caption: String(sc.caption || '').slice(0, 140),
+          visualQuery: String(sc.visualQuery || params.prompt).slice(0, 90),
+          productionPrompt: String(sc.productionPrompt || sc.caption || params.prompt).slice(0, 260),
+          transition: String(sc.transition || 'Smooth cinematic cross-dissolve').slice(0, 80),
+          sceneSvg: buildCinemaSceneSvg(bgStart, bgEnd, accent, focalSubject, visualMotif, i),
+          durationSec: Math.max(1.8, Math.min(5, Number(sc.durationSec || totalSec / sceneCount))),
+          bgStart,
+          bgEnd,
+          accent,
+          motion: (validMotions.has(String(sc.motion)) ? String(sc.motion) : 'zoom_in') as
+            | 'zoom_in'
+            | 'zoom_out'
+            | 'pan_left'
+            | 'pan_right'
+            | 'orbit'
+            | 'pulse',
+          visualMotif,
+        };
+      });
 
       const finalScenes =
         scenes.length > 0
@@ -3832,11 +3970,11 @@ CRITICAL COHERENCE, SPEED & VISUAL ACCURACY REQUIREMENTS:
               {
                 id: 'scene_1',
                 headline: params.prompt.slice(0, 50),
-                caption: 'Directed by ApexNova Cinema Engine',
+                caption: 'Directed by ApexNova Flow Cinema Engine',
                 visualQuery: params.prompt.slice(0, 80),
                 productionPrompt: params.prompt.slice(0, 220),
                 transition: 'Clean fade in',
-                sceneSvg: '',
+                sceneSvg: buildCinemaSceneSvg('#060913', '#102247', '#2E7BFF', 'horizon', 'aurora', 0),
                 durationSec: 4,
                 bgStart: '#060913',
                 bgEnd: '#102247',
@@ -3849,7 +3987,7 @@ CRITICAL COHERENCE, SPEED & VISUAL ACCURACY REQUIREMENTS:
       const verifiedSvgScenes = finalScenes.filter((s) => s.sceneSvg.length > 220).length;
 
       return {
-        title: String(parsed.title || 'ApexNova Cinema Reel').slice(0, 100),
+        title: String(parsed.title || 'ApexNova Flow Cinema Reel').slice(0, 100),
         mood: String(parsed.mood || 'Cinematic').slice(0, 60),
         aspectRatio: params.aspectRatio,
         visualBible: {
@@ -3864,7 +4002,7 @@ CRITICAL COHERENCE, SPEED & VISUAL ACCURACY REQUIREMENTS:
           matchedPhotoScenes: 0,
           renderEngine: 'canvas-webm-audio',
           honestNote:
-            'Rendered locally as a 60fps Canvas cinema reel with synchronized Web Audio soundtrack and WebM export (plus ready-to-use per-scene prompts for external neural video models).',
+            'Rendered locally by ApexNova Flow as a 60fps multi-scene Canvas cinema reel with matched photography, custom color grading, Web Audio soundtrack, and HD WebM export — no paid API key required. Enter a Paid Google AI Studio API Key to unlock Pro Native MP4 neural video.',
         },
         scenes: finalScenes,
       };
@@ -4147,7 +4285,7 @@ Requirements:
 
       return {
         title: String(parsed.title || params.topic).slice(0, 120),
-        subtitle: String(parsed.subtitle || 'Generated by APEXNOVA AI').slice(0, 180),
+        subtitle: String(parsed.subtitle || 'Generated by ApexNova AI').slice(0, 180),
         theme: (validThemes.has(String(parsed.theme)) ? String(parsed.theme) : 'midnight') as
           | 'midnight'
           | 'editorial'

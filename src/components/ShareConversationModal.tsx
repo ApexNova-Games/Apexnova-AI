@@ -43,17 +43,17 @@ function buildPersuasivePost(tone: PostTone, cleanTitle: string, shareUrl: strin
 
   const topicLine = hasSpecificTitle
     ? `"${cleanTitle.slice(0, 72)}"`
-    : 'something wild with APEXNOVA AI';
+    : 'something wild with ApexNova AI';
 
   if (tone === 'creator') {
-    return `Just created ${topicLine} on APEXNOVA AI! Build playable HTML5 games & full websites in seconds, explore live Google Maps right inside chat, upload to ApexNova Studio, chat & call friends on Multiplayer Servers, and even run Offline Edge AI with zero paid API keys. Try it free now:\n${shareUrl}\n\n#APEXNOVAAI #AIBuilder #CreatorStudio #Innovation`;
+    return `Just created ${topicLine} on ApexNova AI! Build playable HTML5 games & full websites in seconds, explore live Google Maps right inside chat, upload to ApexNova Studio, chat & call friends on Multiplayer Servers, and even run Offline Edge AI with zero paid API keys. Try it free now:\n${shareUrl}\n\n#APEXNOVAAI #AIBuilder #CreatorStudio #Innovation`;
   }
 
   if (tone === 'punchy') {
-    return `Check out ${topicLine} built with APEXNOVA AI — live Google Maps in chat, instant game & website builder, Multiplayer Servers, phone call alerts & ApexNova Studio, all in one super-app! Try it free:\n${shareUrl}\n#APEXNOVAAI #AI`;
+    return `Check out ${topicLine} built with ApexNova AI — live Google Maps in chat, instant game & website builder, Multiplayer Servers, phone call alerts & ApexNova Studio, all in one super-app! Try it free:\n${shareUrl}\n#APEXNOVAAI #AI`;
   }
 
-  return `Everyone needs to see this! I just made ${topicLine} using APEXNOVA AI — the next-gen AI super-app that does what no other AI can: build live playable games & websites, search Google Maps inside chat, host Multiplayer Servers with real phone ringtones & push alerts, upload anything safe on ApexNova Studio, and work offline! Jump in free right here:\n${shareUrl}\n\n#APEXNOVAAI #FutureOfAI #Tech #GameDev`;
+  return `Everyone needs to see this! I just made ${topicLine} using ApexNova AI — the next-gen AI super-app that does what no other AI can: build live playable games & websites, search Google Maps inside chat, host Multiplayer Servers with real phone ringtones & push alerts, upload anything safe on ApexNova Studio, and work offline! Jump in free right here:\n${shareUrl}\n\n#APEXNOVAAI #FutureOfAI #Tech #GameDev`;
 }
 
 export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
@@ -118,7 +118,7 @@ export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
     setError(null);
     try {
       const created = await createPublicConversationShare({
-        title: title || 'APEXNOVA AI Creation',
+        title: title || 'ApexNova AI Creation',
         mode,
         model,
         messages,
@@ -159,7 +159,7 @@ export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
       await navigator.clipboard.writeText(customMessage);
       setCopiedPost(true);
       playUiSound('copy');
-      onNotify?.('Persuasive APEXNOVA AI post copied — ready to paste anywhere!');
+      onNotify?.('Persuasive ApexNova AI post copied — ready to paste anywhere!');
       window.setTimeout(() => setCopiedPost(false), 2400);
     } catch {
       onNotify?.('Select and copy the message text above.');
@@ -183,7 +183,7 @@ export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
     playUiSound('pop');
     try {
       await navigator.share({
-        title: title ? `${title} — APEXNOVA AI` : 'APEXNOVA AI',
+        title: title ? `${title} — ApexNova AI` : 'ApexNova AI',
         text: customMessage,
         url: activeShareUrl,
       });
@@ -234,7 +234,7 @@ export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
                 Share Chat &amp; Creation to Social Media
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#8E9FBE] truncate">
-                {title || 'APEXNOVA AI Workspace'}
+                {title || 'ApexNova AI Workspace'}
                 {validMessageCount > 0 ? ` · ${validMessageCount} message${validMessageCount === 1 ? '' : 's'}` : ''}
               </p>
             </div>
@@ -434,7 +434,7 @@ export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
                 rel="noopener noreferrer"
                 onClick={() => {
                   playUiSound('pop');
-                  onNotify?.('Opening X / Twitter with your pre-filled APEXNOVA AI post!');
+                  onNotify?.('Opening X / Twitter with your pre-filled ApexNova AI post!');
                 }}
                 className="min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all whitespace-nowrap"
               >
@@ -451,7 +451,7 @@ export const ShareConversationModal: React.FC<ShareConversationModalProps> = ({
                 rel="noopener noreferrer"
                 onClick={() => {
                   playUiSound('pop');
-                  onNotify?.('Opening WhatsApp with your pre-filled APEXNOVA AI message!');
+                  onNotify?.('Opening WhatsApp with your pre-filled ApexNova AI message!');
                 }}
                 className="min-h-[44px] px-3 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all whitespace-nowrap"
               >

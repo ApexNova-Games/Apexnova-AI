@@ -198,7 +198,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             {
               id: 'act-conv-voice',
               label: 'Start Conversational Voice Mode',
-              subtitle: 'Full-screen hands-free spoken conversation with APEXNOVA AI',
+              subtitle: 'Full-screen hands-free spoken conversation with ApexNova AI',
               category: 'Quick Actions' as const,
               keywords: 'voice talk speak conversation hands free orb audio',
               icon: AudioLines,

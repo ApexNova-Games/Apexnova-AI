@@ -165,7 +165,7 @@ function buildZipFromEntries(
 }
 
 /**
- * Builds a standards-compliant PKZIP (.zip) archive buffer of the APEXNOVA AI
+ * Builds a standards-compliant PKZIP (.zip) archive buffer of the ApexNova AI
  * project source code using Node's built-in zlib (Deflate) with zero external dependencies.
  * Never includes .env secrets, node_modules, dist, or git history.
  */

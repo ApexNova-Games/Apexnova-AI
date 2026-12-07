@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * APEXNOVA AI — Automated Multi-Platform Release & Manifest Validator
+ * ApexNova AI — Automated Multi-Platform Release & Manifest Validator
  *
  * Modes:
  *   --mode=source     Validates source manifests, icons, Dockerfile, hosting configs,
@@ -75,16 +75,39 @@ function listZipEntries(zipPath) {
   return entries;
 }
 
-console.log(`=== APEXNOVA AI Release & Manifest Validation (mode=${MODE}) ===\n`);
+function readJsonSafe(relPath) {
+  const abs = path.join(ROOT, relPath);
+  if (!fs.existsSync(abs)) {
+    fail(`Missing required JSON file: ${relPath}`);
+    return null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(abs, 'utf8'));
+  } catch (err) {
+    fail(`Invalid JSON in ${relPath}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+function readTextSafe(relPath) {
+  const abs = path.join(ROOT, relPath);
+  if (!fs.existsSync(abs)) {
+    fail(`Missing required file: ${relPath}`);
+    return null;
+  }
+  return fs.readFileSync(abs, 'utf8');
+}
+
+console.log(`=== ApexNova AI Release & Manifest Validation (mode=${MODE}) ===\n`);
 
 // 1. Version consistency & npm EOVERRIDE guard
-const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const winPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop/windows/package.json'), 'utf8'));
-const storeMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'release/STORE_METADATA.json'), 'utf8'));
+const rootPkg = readJsonSafe('package.json') || {};
+const winPkg = readJsonSafe('desktop/windows/package.json') || {};
+const storeMeta = readJsonSafe('release/STORE_METADATA.json');
 check(
-  rootPkg.version === winPkg.version && rootPkg.version === storeMeta.version,
+  Boolean(storeMeta && rootPkg.version && rootPkg.version === winPkg.version && rootPkg.version === storeMeta.version),
   `Version consistent across package.json, desktop/windows/package.json, and STORE_METADATA.json (${rootPkg.version})`,
-  `Version mismatch: root=${rootPkg.version}, win=${winPkg.version}, store=${storeMeta.version}`
+  `Version mismatch or missing STORE_METADATA.json: root=${rootPkg.version}, win=${winPkg.version}, store=${storeMeta?.version ?? 'MISSING'}`
 );
 
 const directDeps = { ...(rootPkg.dependencies || {}), ...(rootPkg.devDependencies || {}) };
@@ -205,21 +228,37 @@ if (fs.existsSync(winWorkflowPath)) {
 }
 
 // 6. Web hosting & Docker configurations
-const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+const vercel = readJsonSafe('vercel.json') || {};
+const vercelRewrites = Array.isArray(vercel.rewrites) ? vercel.rewrites : [];
+const spaRewrite = vercelRewrites.find((r) => r && r.destination === '/index.html');
+let vercelExcludesApiAndWs = false;
+if (spaRewrite && typeof spaRewrite.source === 'string') {
+  try {
+    const re = new RegExp(`^${spaRewrite.source}$`);
+    vercelExcludesApiAndWs =
+      !re.test('/api/health') &&
+      !re.test('/api/ai/chat/stream') &&
+      !re.test('/ws/multiplayer') &&
+      re.test('/app') &&
+      re.test('/privacy');
+  } catch {
+    vercelExcludesApiAndWs = false;
+  }
+}
 check(
-  vercel.outputDirectory === 'dist' && Array.isArray(vercel.rewrites) && vercel.rewrites.length > 0,
-  'vercel.json valid (outputDirectory=dist, SPA rewrites & security headers)',
-  'vercel.json invalid'
+  vercel.outputDirectory === 'dist' && vercelExcludesApiAndWs,
+  'vercel.json valid (outputDirectory=dist, SPA rewrites exclude /api and /ws, security headers present)',
+  'vercel.json invalid or rewrites /api or /ws to index.html'
 );
 
-const netlify = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
+const netlify = readTextSafe('netlify.toml') || '';
 check(
   netlify.includes('publish = "dist"') && netlify.includes('to = "/index.html"'),
   'netlify.toml valid (publish=dist, SPA fallback & security headers)',
   'netlify.toml invalid'
 );
 
-const wranglerPages = fs.readFileSync(path.join(ROOT, 'wrangler.toml'), 'utf8');
+const wranglerPages = readTextSafe('wrangler.toml') || '';
 check(
   wranglerPages.includes('pages_build_output_dir = "dist"'),
   'wrangler.toml valid for Cloudflare Pages (dist)',
@@ -232,33 +271,35 @@ check(
   'Missing public/_headers or public/_redirects'
 );
 
-const workerTs = fs.readFileSync(path.join(ROOT, 'cloudflare-worker/worker.ts'), 'utf8');
+const workerTs = readTextSafe('cloudflare-worker/worker.ts') || '';
 check(
   workerTs.includes("upgrade')?.toLowerCase() === 'websocket'") && workerTs.includes('BACKEND_ORIGIN'),
   'cloudflare-worker/worker.ts supports HTTP SSE & WebSocket passthrough',
   'cloudflare-worker/worker.ts validation failed'
 );
 
-const renderYaml = fs.readFileSync(path.join(ROOT, 'render.yaml'), 'utf8');
+const renderYaml = readTextSafe('render.yaml') || '';
 check(renderYaml.includes('plan: free') && renderYaml.includes('/api/health'), 'render.yaml configured for zero-cost free tier with /api/health', 'render.yaml invalid');
 
-const railwayJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'railway.json'), 'utf8'));
+const railwayJson = readJsonSafe('railway.json') || {};
 check(
   railwayJson.build?.dockerfilePath === 'Dockerfile' && railwayJson.deploy?.healthcheckPath === '/api/health',
   'railway.json aligned with Dockerfile and /api/health',
   'railway.json invalid'
 );
 
-// 6b. Universal CSP frame-ancestors
-const publicHeaders = fs.readFileSync(path.join(ROOT, 'public/_headers'), 'utf8');
+// 6b. Universal CSP frame-ancestors (incl. Google Sites, Teams, itch.io, AI Studio)
+const publicHeaders = readTextSafe('public/_headers') || '';
 check(
   JSON.stringify(vercel).includes('frame-ancestors') &&
+    JSON.stringify(vercel).includes('sites.google.com') &&
     netlify.includes('frame-ancestors') &&
     publicHeaders.includes('frame-ancestors') &&
+    publicHeaders.includes('sites.google.com') &&
     publicHeaders.includes('teams.microsoft.com') &&
     publicHeaders.includes('itch.io'),
-  'CSP frame-ancestors configured across Vercel, Netlify, and Cloudflare for Microsoft Teams, itch.io & AI Studio',
-  'Missing CSP frame-ancestors for Teams/itch.io across hosting configs'
+  'CSP frame-ancestors configured across Vercel, Netlify, and Cloudflare for Google Sites, Microsoft Teams, itch.io & AI Studio',
+  'Missing CSP frame-ancestors for Google Sites/Teams/itch.io across hosting configs'
 );
 
 // 6c. Microsoft Teams source assets
@@ -314,9 +355,11 @@ check(
     dockerfileSrc.includes('HEALTHCHECK') &&
     dockerfileSrc.includes('/api/health') &&
     dockerfileSrc.includes('USER apexnova') &&
+    dockerfileSrc.includes('src/config') &&
+    dockerfileSrc.includes('src/lib/legalDocuments.ts') &&
     dockerignoreSrc.includes('.env') &&
     dockerignoreSrc.includes('data/'),
-  'Dockerfile, .dockerignore (excluding .env & data/) & Google AI Studio metadata.json verified',
+  'Dockerfile (with full runtime modules), .dockerignore (excluding .env & data/) & Google AI Studio metadata.json verified',
   'Dockerfile, .dockerignore, or metadata.json validation failed'
 );
 

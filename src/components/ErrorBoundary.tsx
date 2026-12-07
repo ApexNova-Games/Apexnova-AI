@@ -19,7 +19,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('APEXNOVA AI ErrorBoundary caught:', error);
+    console.error('ApexNova AI ErrorBoundary caught:', error);
   }
 
   render() {
@@ -27,7 +27,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       return (
         <div className="min-h-[100dvh] flex items-center justify-center bg-[#060913] text-[#F4F7FC] p-6">
           <div className="max-w-md w-full rounded-2xl border border-[#1C2742] bg-[#0C1222] p-6 space-y-4">
-            <h1 className="text-lg font-semibold font-display">APEXNOVA AI encountered an issue</h1>
+            <h1 className="text-lg font-semibold font-display">ApexNova AI encountered an issue</h1>
             <p className="text-sm text-[#94A3C2] break-words leading-relaxed">{this.state.message}</p>
             <button
               type="button"

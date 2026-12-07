@@ -187,7 +187,7 @@ export const TrustCentreModal: React.FC<TrustCentreModalProps> = ({
                 <div className="space-y-1">
                   <div className="text-sm font-semibold">Automatic Memory Capture</div>
                   <p className="text-xs text-slate-500 dark:text-[#8E9FBE] leading-relaxed">
-                    When enabled, APEXNOVA AI extracts only non-sensitive workflow preferences. Passwords, API keys, financial numbers, and private IDs are filtered out.
+                    When enabled, ApexNova AI extracts only non-sensitive workflow preferences. Passwords, API keys, financial numbers, and private IDs are filtered out.
                   </p>
                 </div>
                 <button
@@ -311,13 +311,13 @@ export const TrustCentreModal: React.FC<TrustCentreModalProps> = ({
                   <span>How your data is stored</span>
                 </div>
                 <p>
-                  • <strong>Guest sessions</strong> stay 100% inside your browser’s local storage.
+                  • <strong>Guest sessions</strong> keep conversations, projects, and settings in your browser’s local storage; a signed HttpOnly cookie tracks the 5-question daily guest limit on the server.
                 </p>
                 <p>
-                  • <strong>Signed-in Google accounts</strong> sync conversations, projects, prompts, planner tasks, and memories privately to Firestore isolated by your user ID.
+                  • <strong>Signed-in Google accounts</strong> sync conversations, projects, prompts, planner tasks, and memories to Firebase Firestore isolated by your user ID, and use backend databases/files for social, Creator Studio, community plugins, payments, and optional encrypted API key storage.
                 </p>
                 <p>
-                  • All APEXNOVA AI engine keys are strictly server-side and never exposed to browsers.
+                  • Platform AI engine keys remain server-side; optional BYOK keys are proxied over HTTPS per request and encrypted at rest if saved while signed in.
                 </p>
               </div>
             </div>
@@ -427,10 +427,10 @@ export const TrustCentreModal: React.FC<TrustCentreModalProps> = ({
                   <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
                   <div>
                     <div className="text-sm font-bold text-red-600 dark:text-red-400">
-                      Full Workspace Deletion Request
+                      Workspace Data Deletion
                     </div>
                     <p className="text-xs text-slate-600 dark:text-[#B4C3DF] mt-0.5 leading-relaxed">
-                      Permanently deletes your conversations, memories, projects, saved prompts, and local workspace data{user ? ' from your cloud account and this browser' : ' from this browser'}. Type <strong className="font-mono">DELETE</strong> below to confirm.
+                      Deletes your currently synced conversations, memories, projects, saved prompts, planner tasks, and local workspace data{user ? ' from your cloud workspace and this browser' : ' from this browser'}. To also delete your Firebase Authentication account, saved server API key vault, or backend social/creator/billing records, remove keys in Settings and email <strong className="font-mono">apexnovagames.offic@gmail.com</strong>. Type <strong className="font-mono">DELETE</strong> below to confirm workspace wipe.
                     </p>
                   </div>
                 </div>
@@ -463,7 +463,7 @@ export const TrustCentreModal: React.FC<TrustCentreModalProps> = ({
                   1. Transparent AI Nature & Simulated Empathy
                 </h3>
                 <p>
-                  APEXNOVA AI is artificial intelligence software. While optional features such as warm conversational tone, adaptive tone mirroring, and customizable personas make collaboration feel natural and supportive, APEXNOVA AI does <strong>not</strong> possess consciousness, real human emotions, or personal lived experience.
+                  ApexNova AI is artificial intelligence software. While optional features such as warm conversational tone, adaptive tone mirroring, and customizable personas make collaboration feel natural and supportive, ApexNova AI does <strong>not</strong> possess consciousness, real human emotions, or personal lived experience.
                 </p>
               </div>
 
@@ -481,7 +481,7 @@ export const TrustCentreModal: React.FC<TrustCentreModalProps> = ({
                   3. Healthy Usage & Human Support
                 </h3>
                 <p>
-                  APEXNOVA AI is designed to amplify your creativity, engineering, learning, and productivity—never to replace real human relationships or licensed professional care. You remain in complete control over memory, tone mirroring, notifications, and your personal data at all times.
+                  ApexNova AI is designed to amplify your creativity, engineering, learning, and productivity—never to replace real human relationships or licensed professional care. You remain in complete control over memory, tone mirroring, notifications, and your personal data at all times.
                 </p>
               </div>
             </div>

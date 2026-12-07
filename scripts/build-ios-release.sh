@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# APEXNOVA AI — Apple App Store (iOS) Capacitor Sync & Release Helper
+# ApexNova AI — Apple App Store (iOS) Capacitor Sync & Release Helper
 # Requires: macOS with Xcode 16+, CocoaPods, Node.js 20+, Apple Developer Account
 # Bundle ID: ai.apexnova.app
 # ==============================================================================
@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROD_URL="${APEXNOVA_PROD_URL:-https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app}"
 
-echo "=== APEXNOVA AI iOS App Store Release Prep ==="
+echo "=== ApexNova AI iOS App Store Release Prep ==="
 echo "Production Backend URL: ${PROD_URL}"
 
 cd "${ROOT_DIR}"

@@ -1,6 +1,6 @@
-# APEXNOVA AI — Multi-Platform Publishing Guide
+# ApexNova AI — Multi-Platform Publishing Guide
 
-Your APEXNOVA AI codebase (`v1.0.0`) is configured with the official Neon Robot Chatbot icon across every platform to deploy its production backend server and publish across **Web/PWA**, **itch.io**, **Microsoft Store / Windows**, **Google Play Store (Android)**, **Apple App Store (iOS)**, and additional web/mobile/desktop stores. See `release/RELEASE_GUIDE.md` for the full release kit inventory.
+Your ApexNova AI codebase (`v1.0.0`) is configured with the official Neon Robot Chatbot icon across every platform to deploy its production backend server and publish across **Web/PWA**, **itch.io**, **Microsoft Store / Windows**, **Google Play Store (Android)**, **Apple App Store (iOS)**, and additional web/mobile/desktop stores. See `release/RELEASE_GUIDE.md` for the full release kit inventory.
 
 ---
 

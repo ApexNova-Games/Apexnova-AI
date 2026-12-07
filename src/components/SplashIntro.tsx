@@ -1,15 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  Flame,
   Globe,
+  Loader2,
+  Play,
   ShieldCheck,
   Sparkles,
   WifiOff,
 } from 'lucide-react';
 import { BRAND_CONFIG } from '../config/brand';
 import { ApexLogo } from './ApexLogo';
+import shootingStarImaxImg from '../assets/images/shooting_star_imax_1796394569197.jpg';
+
+const Website3DShowcase = lazy(() =>
+  import('./Website3DShowcase').then((m) => ({ default: m.Website3DShowcase }))
+);
 
 interface SplashIntroProps {
   onComplete: () => void;
@@ -59,40 +67,48 @@ const LOADING_HIGHLIGHTS: LoadingHighlight[] = [
   {
     id: 'privacy',
     category: '05. Private & Accessible',
-    title: 'Free Guest Mode, Local BYOK & Creator Hub',
+    title: 'Free Guest Mode, Private Sync & Creator Hub',
     description:
-      'Start immediately with 5 free Guest chats per day without logging in, or connect your own free Gemini or OpenAI API key stored strictly on your device.',
+      'Start immediately with 100 free Guest chats per day without logging in, or sign in for synced workspaces, tiered ApexNova AI models, and full Studios.',
     icon: ShieldCheck,
   },
 ];
 
 function getLoadingStageLabel(percent: number): string {
-  if (percent < 22) return 'Starting APEXNOVA AI core...';
+  if (percent < 22) return 'Starting ApexNova AI core...';
   if (percent < 48) return 'Preparing 7 AI modes & Live Web Builder...';
-  if (percent < 74) return 'Loading Offline Edge AI, Voice & Maps...';
+  if (percent < 74) return 'Loading SS-01 — SS-07 Shooting Star 3D & Offline Edge AI...';
   if (percent < 96) return 'Syncing workspace & privacy controls...';
-  return 'Ready — Opening APEXNOVA AI';
+  return 'Ready — Opening ApexNova AI';
 }
 
 /**
- * Full-screen App / Game-style Loading Screen for APEXNOVA AI.
+ * Full-screen App / Game-style Loading Screen for ApexNova AI.
  * Displays real progressive load percentage (0% -> 100%), the official Neon Robot logo,
- * and key APEXNOVA AI highlights from the website before opening directly into the AI app.
+ * the 8K IMAX SS-01 — SS-07 Shooting Star 3D Cutscene preview/launcher, and key ApexNova AI highlights.
  */
 export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
+  const [watchingCutscene, setWatchingCutscene] = useState(false);
   const completedRef = useRef(false);
+  const pausedRef = useRef(false);
 
   const finishNow = () => {
     if (completedRef.current) return;
     completedRef.current = true;
+    setWatchingCutscene(false);
     setProgress(100);
     setExiting(true);
     window.setTimeout(() => {
       onComplete();
     }, 260);
+  };
+
+  const openShootingStarCutscene = () => {
+    pausedRef.current = true;
+    setWatchingCutscene(true);
   };
 
   useEffect(() => {
@@ -101,26 +117,27 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const totalDurationMs = prefersReduced ? 900 : 3400;
+    const totalDurationMs = prefersReduced ? 900 : 3800;
     const startTime = performance.now();
     let fontsReady = false;
     let rafId = 0;
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
-      document.fonts.ready.then(() => {
-        fontsReady = true;
-      }).catch(() => {
-        fontsReady = true;
-      });
+      document.fonts.ready
+        .then(() => {
+          fontsReady = true;
+        })
+        .catch(() => {
+          fontsReady = true;
+        });
     } else {
       fontsReady = true;
     }
 
     const tick = (now: number) => {
-      if (completedRef.current) return;
+      if (completedRef.current || pausedRef.current) return;
       const elapsed = now - startTime;
       const rawRatio = Math.min(1, elapsed / totalDurationMs);
-      // Smooth game-loader easing curve with a slight pause at 94% until fonts finish (capped by duration)
       const eased = 1 - Math.pow(1 - rawRatio, 2.15);
       let nextPercent = Math.round(eased * 100);
       if (!fontsReady && rawRatio < 0.95 && nextPercent > 94) {
@@ -138,10 +155,13 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
     rafId = window.requestAnimationFrame(tick);
 
     const slideTimer = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % LOADING_HIGHLIGHTS.length);
+      if (!pausedRef.current) {
+        setActiveSlide((prev) => (prev + 1) % LOADING_HIGHLIGHTS.length);
+      }
     }, 1650);
 
     const onKey = (e: KeyboardEvent) => {
+      if (pausedRef.current) return;
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         finishNow();
@@ -160,6 +180,29 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
     };
   }, []);
 
+  if (watchingCutscene) {
+    return (
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-[140] bg-[#010205] flex flex-col items-center justify-center gap-3 text-white">
+            <Loader2 className="w-8 h-8 animate-spin text-rose-500" />
+            <span className="text-sm font-mono tracking-wider uppercase text-slate-200">
+              Igniting SS-01 — SS-07 Shooting Star 3D Cutscene...
+            </span>
+          </div>
+        }
+      >
+        <Website3DShowcase
+          isDark
+          fullScreen
+          autoPlayCutscene
+          onCloseFullScreen={finishNow}
+          onLaunchFeature={() => finishNow()}
+        />
+      </Suspense>
+    );
+  }
+
   const currentHighlight = LOADING_HIGHLIGHTS[activeSlide];
   const HighlightIcon = currentHighlight.icon;
 
@@ -167,35 +210,58 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
     <div
       role="status"
       aria-live="polite"
-      aria-label={`Loading APEXNOVA AI ${progress}%`}
+      aria-label={`Loading ApexNova AI ${progress}%`}
       data-testid="apexnova-loading-screen"
-      className={`fixed inset-0 z-[120] flex flex-col justify-between overflow-y-auto select-none transition-opacity duration-300 ease-out bg-[#050914] text-slate-100 ${
+      className={`fixed inset-0 z-[120] flex flex-col justify-between overflow-y-auto select-none transition-opacity duration-300 ease-out bg-[#03060f] text-slate-100 ${
         exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
-      style={{
-        backgroundImage:
-          'radial-gradient(ellipse 72% 52% at 50% 18%, rgba(37, 99, 235, 0.22) 0%, rgba(124, 58, 237, 0.12) 42%, rgba(5, 9, 20, 0.98) 76%)',
-      }}
     >
-      {/* Top Bar: Quiet brand header + accessible Skip action */}
-      <header className="w-full max-w-4xl mx-auto flex items-center justify-between px-4 sm:px-8 pt-4 sm:pt-6 shrink-0">
+      {/* Ultra-Photorealistic 8K IMAX Shooting Star Background Backdrop */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <img
+          src={shootingStarImaxImg}
+          alt=""
+          className="w-full h-full object-cover opacity-30 scale-[1.03]"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(3,6,15,0.86) 0%, rgba(3,6,15,0.72) 45%, rgba(3,6,15,0.95) 100%)',
+          }}
+        />
+      </div>
+
+      {/* Top Bar: Quiet brand header + Watch Shooting Star + Skip */}
+      <header className="relative z-10 w-full max-w-4xl mx-auto flex items-center justify-between gap-2 px-4 sm:px-8 pt-4 sm:pt-6 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <ApexLogo size={30} />
           <span className="font-display text-sm font-semibold tracking-wide text-slate-200 truncate">
             {BRAND_CONFIG.productName}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={finishNow}
-          className="min-h-[40px] px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-        >
-          Skip
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openShootingStarCutscene}
+            className="min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 shadow-[0_0_22px_rgba(239,68,68,0.5)] inline-flex items-center gap-1.5 transition-all"
+          >
+            <Flame className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Watch SS-01 — SS-07 3D</span>
+            <span className="sm:hidden">SS-01 3D</span>
+          </button>
+          <button
+            type="button"
+            onClick={finishNow}
+            className="min-h-[40px] px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+          >
+            Skip
+          </button>
+        </div>
       </header>
 
-      {/* Main Focal Area: Logo + Brand Vision + Website AI Highlights */}
-      <main className="w-full max-w-3xl mx-auto flex-1 flex flex-col items-center justify-center px-4 sm:px-8 py-4 sm:py-6">
+      {/* Main Focal Area: Logo + Brand Vision + SS-01 Shooting Star 3D Preview + Website AI Highlights */}
+      <main className="relative z-10 w-full max-w-3xl mx-auto flex-1 flex flex-col items-center justify-center px-4 sm:px-8 py-4 sm:py-5">
         <div className="relative flex items-center justify-center">
           <div
             aria-hidden="true"
@@ -205,23 +271,58 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
                 'radial-gradient(circle, rgba(56,189,248,0.45) 0%, rgba(168,85,247,0.35) 52%, rgba(236,72,153,0.22) 78%, transparent 100%)',
             }}
           />
-          <ApexLogo size={108} glow className="relative sm:w-[124px] sm:h-[124px]" />
+          <ApexLogo size={96} glow className="relative sm:w-[112px] sm:h-[112px]" />
         </div>
 
-        <h1 className="mt-5 font-display text-2xl sm:text-4xl font-bold tracking-tight text-white text-center text-balance">
+        <h1 className="mt-4 font-display text-2xl sm:text-4xl font-bold tracking-tight text-white text-center text-balance">
           {BRAND_CONFIG.productName}
         </h1>
-        <p className="mt-1.5 text-sm sm:text-base font-medium text-sky-300/95 text-center">
+        <p className="mt-1 text-sm sm:text-base font-medium text-sky-300/95 text-center">
           {BRAND_CONFIG.tagline}
         </p>
-        <p className="mt-2 max-w-xl text-xs sm:text-sm text-slate-400 text-center leading-relaxed">
-          {BRAND_CONFIG.vision}
-        </p>
+
+        {/* Interactive 8K IMAX SS-01 — SS-07 Shooting Star 3D Cutscene Launcher Card */}
+        <section
+          aria-label="SS-01 Shooting Star 3D Experience"
+          className="mt-4 sm:mt-5 w-full rounded-2xl border border-rose-500/40 bg-[#0A0E1B]/90 overflow-hidden shadow-[0_16px_50px_rgba(239,68,68,0.2)]"
+        >
+          <div className="flex flex-col sm:flex-row items-stretch">
+            <div className="relative sm:w-52 h-28 sm:h-auto shrink-0 overflow-hidden bg-black">
+              <img
+                src={shootingStarImaxImg}
+                alt="SS-01 to SS-07 Shooting Star orbital laser firing on Earth in front of a spiral galaxy"
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#0A0E1B]/80 hidden sm:block" />
+            </div>
+            <div className="flex-1 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-rose-400">
+                  REAL-TIME 3D · SS-01 — SS-07 CONSTELLATION
+                </div>
+                <div className="mt-0.5 font-display text-sm sm:text-base font-bold text-white">
+                  Shooting Star Galaxy → Inside Earth → Void Cutscene
+                </div>
+                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-300 leading-snug">
+                  Switch SS-01 to SS-07, stand inside Earth looking up at the ray, and watch it breach straight to the Cosmic Void.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openShootingStarCutscene}
+                className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 text-white text-xs font-extrabold tracking-wide inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_0_24px_rgba(239,68,68,0.55)] transition-all whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Watch 3D Cutscene</span>
+              </button>
+            </div>
+          </div>
+        </section>
 
         {/* Website AI Highlights Showcase (Game/App Loading Tip Card) */}
         <section
-          aria-label="About APEXNOVA AI"
-          className="mt-6 sm:mt-8 w-full rounded-2xl border border-white/10 bg-[#0B1224]/85 backdrop-blur-md p-4 sm:p-6 shadow-xl"
+          aria-label="About ApexNova AI"
+          className="mt-3.5 sm:mt-4 w-full rounded-2xl border border-white/10 bg-[#0B1224]/88 p-4 sm:p-5 shadow-xl"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -229,10 +330,10 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
                 <HighlightIcon className="w-4 h-4 shrink-0 text-fuchsia-400" />
                 <span className="truncate">{currentHighlight.category}</span>
               </div>
-              <h2 className="mt-1.5 font-display text-base sm:text-lg font-semibold text-white text-balance">
+              <h2 className="mt-1 font-display text-base sm:text-lg font-semibold text-white text-balance">
                 {currentHighlight.title}
               </h2>
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <p className="mt-1 text-xs sm:text-sm text-slate-300 leading-relaxed">
                 {currentHighlight.description}
               </p>
             </div>
@@ -261,8 +362,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
             </div>
           </div>
 
-          {/* Interactive slide selector + quiet unboxed capability line */}
-          <div className="mt-4 pt-3.5 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mt-3.5 pt-3 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Loading screen highlights">
               {LOADING_HIGHLIGHTS.map((item, idx) => (
                 <button
@@ -288,14 +388,14 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
               <span aria-hidden="true">·</span>
               <span>Offline Edge AI</span>
               <span aria-hidden="true">·</span>
-              <span>Free Guest Mode</span>
+              <span>SS-01..SS-07 3D</span>
             </div>
           </div>
         </section>
       </main>
 
       {/* Bottom Progress Section: Real 0% -> 100% App/Game Loader Bar */}
-      <footer className="w-full max-w-3xl mx-auto px-4 sm:px-8 pb-6 sm:pb-8 pt-2 shrink-0">
+      <footer className="relative z-10 w-full max-w-3xl mx-auto px-4 sm:px-8 pb-5 sm:pb-7 pt-2 shrink-0">
         <div className="flex items-baseline justify-between gap-3 mb-2">
           <span className="text-xs sm:text-sm font-medium text-slate-300 truncate">
             {getLoadingStageLabel(progress)}
@@ -321,9 +421,9 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
           />
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
+        <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
           <span>{BRAND_CONFIG.copyright}</span>
-          <span>Press Enter or tap Skip anytime</span>
+          <span>Tap Watch 3D Cutscene or press Skip anytime</span>
         </div>
       </footer>
     </div>

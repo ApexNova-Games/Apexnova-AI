@@ -326,7 +326,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
       wsRef.current = ws;
 
       const systemPrompt = [
-        `You are ${experiencePrefs.companionName || 'APEXNOVA AI'} in real-time Live Voice mode.`,
+        `You are ${experiencePrefs.companionName || 'ApexNova AI'} in real-time Live Voice mode.`,
         'Respond naturally like a warm, sharp human collaborator in 2–4 concise spoken sentences.',
         experiencePrefs.preferredLanguage && experiencePrefs.preferredLanguage !== 'auto'
           ? `Speak in ${experiencePrefs.preferredLanguage}.`
@@ -791,7 +791,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
       : phase === 'transcribing'
       ? 'Transcribing your voice…'
       : phase === 'thinking'
-      ? `${experiencePrefs.companionName || 'APEXNOVA AI'} is thinking…`
+      ? `${experiencePrefs.companionName || 'ApexNova AI'} is thinking…`
       : phase === 'speaking'
       ? 'Speaking — speak or tap Interrupt anytime'
       : modeTab === 'live_api'
@@ -1189,7 +1189,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
                         const summary = turns
                           .map(
                             (t) =>
-                              `${t.role === 'user' ? 'Me' : experiencePrefs.companionName || 'APEXNOVA AI'}: ${t.text}`
+                              `${t.role === 'user' ? 'Me' : experiencePrefs.companionName || 'ApexNova AI'}: ${t.text}`
                           )
                           .join('\n\n');
                         stopAll();
@@ -1214,7 +1214,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
                         }`}
                       >
                         <div className="text-[11px] font-semibold text-slate-500 dark:text-[#7E90B0] mb-0.5">
-                          {turn.role === 'user' ? 'You' : experiencePrefs.companionName || 'APEXNOVA AI'}
+                          {turn.role === 'user' ? 'You' : experiencePrefs.companionName || 'ApexNova AI'}
                         </div>
                         {turn.text}
                       </div>
@@ -1228,7 +1228,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
                     {liveReply && (
                       <div className="rounded-xl px-4 py-2.5 text-sm leading-relaxed bg-slate-50 dark:bg-[#0D152B] border border-slate-200 dark:border-[#1B2745] text-slate-800 dark:text-[#E2EAF7] mr-8">
                         <div className="text-[11px] font-semibold text-[#2E7BFF] mb-0.5">
-                          {experiencePrefs.companionName || 'APEXNOVA AI'}
+                          {experiencePrefs.companionName || 'ApexNova AI'}
                         </div>
                         {liveReply}
                       </div>

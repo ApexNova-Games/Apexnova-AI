@@ -506,7 +506,7 @@ export function attachMultiplayerWebSocket(httpServer: http.Server): void {
                     title: videoEnabled
                       ? `📹 Incoming Video Call — ${callTitle}`
                       : `📞 Incoming Voice Call — ${callTitle}`,
-                    body: 'Tap to answer now on APEXNOVA AI',
+                    body: 'Tap to answer now on ApexNova AI',
                     url: `/app?openServer=${encodeURIComponent(serverId)}&answerCall=1&video=${videoEnabled ? '1' : '0'}`,
                     tag: `apex-call-${serverId}`,
                     serverId,

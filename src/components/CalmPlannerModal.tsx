@@ -1100,7 +1100,7 @@ export const CalmPlannerModal: React.FC<CalmPlannerModalProps> = ({
                   Natural-Language Calm Day Builder
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                  Dump everything on your mind. APEXNOVA AI will arrange it around your{' '}
+                  Dump everything on your mind. ApexNova AI will arrange it around your{' '}
                   <span className="font-medium text-slate-800 dark:text-white">
                     {ENERGY_META[currentEnergy].label}
                   </span>{' '}

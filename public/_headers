@@ -1,6 +1,6 @@
 /*
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: frame-ancestors 'self' https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft https://*.teams.cloud.microsoft https://outlook.office.com https://*.office.com https://*.office365.com https://itch.io https://*.itch.io https://*.itch.zone https://*.hwcdn.net https://aistudio.google.com https://*.run.app
+  Content-Security-Policy: frame-ancestors 'self' https://sites.google.com https://*.sites.google.com https://*.googleusercontent.com https://*.gstatic.com https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft https://*.teams.cloud.microsoft https://outlook.office.com https://*.office.com https://*.office365.com https://itch.io https://*.itch.io https://*.itch.zone https://*.hwcdn.net https://aistudio.google.com https://*.run.app
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), fullscreen=(self)
   Strict-Transport-Security: max-age=31536000; includeSubDomains

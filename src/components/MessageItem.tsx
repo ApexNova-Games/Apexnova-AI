@@ -141,13 +141,31 @@ interface MessageItemProps {
   preferredLanguage?: string;
   onApplyTruthCorrection?: (messageId: string, correctedContent: string) => void;
   onOpenInCreatorLab?: (tab: 'visual' | 'video', prompt: string) => void;
+  onOpenPaidKeyUpgrade?: () => void;
   onOpenMapsExplorer?: () => void;
   onNotify?: (msg: string) => void;
+}
+
+function extractTopicSnippet(content: string): string | null {
+  const headingMatch = content.match(/^#{1,3}\s+([^\n#*`]{3,48})/m);
+  if (headingMatch?.[1]) {
+    return headingMatch[1].replace(/[:.?!]+$/, '').trim();
+  }
+  const boldMatch = content.match(/\*\*([^*\n]{3,42})\*\*/);
+  if (boldMatch?.[1] && !/^(note|tip|warning|summary|important|step\s*\d)$/i.test(boldMatch[1].trim())) {
+    return boldMatch[1].replace(/[:.?!]+$/, '').trim();
+  }
+  return null;
 }
 
 function getContextualFollowUps(message: ChatMessage): Array<{ label: string; prompt: string }> {
   const lower = message.content.toLowerCase();
   const hasLiveHtmlBuild = /```html/i.test(message.content) || /<!doctype\s+html/i.test(message.content);
+  const topic = extractTopicSnippet(message.content);
+  const codeLangMatch = message.content.match(/```(python|typescript|javascript|tsx|jsx|sql|rust|go|java|cpp|c\+\+|bash|sh)\b/i);
+  const codeLang = codeLangMatch?.[1]?.toLowerCase() ?? null;
+  const hasMath = /\$\$[\s\S]+?\$\$|\\frac\{|\\sqrt\{|\\\(|\\sum|\\int/.test(message.content);
+  const hasSources = (message.sources?.length ?? 0) > 0;
 
   if (hasLiveHtmlBuild) {
     const isGameBuild = /\b(canvas|score|game|player|enemy|snake|arcade|level|boss)\b/.test(lower);
@@ -179,6 +197,63 @@ function getContextualFollowUps(message: ChatMessage): Array<{ label: string; pr
       {
         label: 'Add dark/light toggle & mobile perfection',
         prompt: 'Upgrade the complete HTML website/app above with a smooth dark/light theme switcher and rock-solid mobile responsiveness. Return the full updated single-file ```html document.',
+      },
+    ];
+  }
+
+  if (codeLang) {
+    const langDisplay =
+      codeLang === 'cpp' || codeLang === 'c++'
+        ? 'C++'
+        : codeLang === 'sql'
+        ? 'SQL'
+        : codeLang.charAt(0).toUpperCase() + codeLang.slice(1);
+    return [
+      {
+        label: `Walk through this ${langDisplay} code line by line`,
+        prompt: `Walk through the ${langDisplay} code above line by line and explain the key design decisions and trade-offs.`,
+      },
+      {
+        label: `Add edge-case checks & unit tests`,
+        prompt: `Harden the ${langDisplay} code above with complete edge-case error handling and runnable unit tests.`,
+      },
+      {
+        label: `Optimize speed & memory complexity`,
+        prompt: `Review the ${langDisplay} solution above, report its time/space complexity, and provide a faster, cleaner optimized version.`,
+      },
+    ];
+  }
+
+  if (hasMath) {
+    return [
+      {
+        label: 'Double-check every step & units',
+        prompt: 'Verify the mathematical solution above using an independent method (substitution or sanity check) and confirm every unit and sign.',
+      },
+      {
+        label: 'Explain the intuition behind this formula',
+        prompt: 'Explain the intuitive meaning behind the equations above in plain everyday language.',
+      },
+      {
+        label: 'Try a harder follow-up problem',
+        prompt: 'Give me one slightly harder practice problem based on this exact concept and wait for my answer before revealing the solution.',
+      },
+    ];
+  }
+
+  if (hasSources && message.mode !== 'research') {
+    return [
+      {
+        label: 'Compare sources & check counterpoints',
+        prompt: 'Compare the retrieved sources above, highlight any disagreements or caveats, and summarize what is most strongly verified.',
+      },
+      {
+        label: topic ? `Give a 5-bullet brief on ${topic}` : 'Distill into a 5-bullet brief',
+        prompt: 'Distill the verified findings above into 5 crisp, scannable bullet points with the key dates and numbers.',
+      },
+      {
+        label: 'What should I watch or do next?',
+        prompt: 'Based on the current information above, what are the most practical next steps or upcoming milestones to watch?',
       },
     ];
   }
@@ -294,19 +369,15 @@ function getContextualFollowUps(message: ChatMessage): Array<{ label: string; pr
     default:
       return [
         {
-          label: 'Explain this more simply',
-          prompt: 'Explain your answer above more simply using plain everyday language and an intuitive analogy.',
-        },
-        {
-          label: 'Give me a concrete example',
+          label: topic ? `Give a concrete example of ${topic}` : 'Give me a concrete example',
           prompt: 'Give me a clear, practical real-world example that demonstrates how this works.',
         },
         {
-          label: 'Compare the alternatives',
+          label: topic ? `Compare alternatives to ${topic}` : 'Compare the alternatives',
           prompt: 'Compare the main alternatives and trade-offs to the approach above in a clean table.',
         },
         {
-          label: 'Turn this into a step-by-step guide',
+          label: 'Turn this into a step-by-step checklist',
           prompt: 'Turn your answer above into a clean, numbered step-by-step guide I can follow right away.',
         },
       ];
@@ -322,7 +393,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   voicePlaybackSpeed = 1,
   voiceStyle = 'warm',
   avatarId = 'apex-core',
-  companionName = 'APEXNOVA AI',
+  companionName = 'ApexNova AI',
   isLastAssistant,
   isStreaming,
   showFollowUps = true,
@@ -346,6 +417,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   preferredLanguage,
   onApplyTruthCorrection,
   onOpenInCreatorLab,
+  onOpenPaidKeyUpgrade,
   onOpenMapsExplorer,
   onNotify,
 }) => {
@@ -757,7 +829,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         {/* Clean unboxed typographic header */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-[#7E90B0]">
           <span className="font-semibold text-slate-900 dark:text-[#F4F7FC] font-display">
-            {companionName.trim() || 'APEXNOVA AI'}
+            {companionName.trim() || 'ApexNova AI'}
           </span>
           <span aria-hidden="true">·</span>
           <span>{modeLabel}</span>
@@ -789,7 +861,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
               </span>
             </div>
 
-            {/* Clean live activity lines showing exactly what APEXNOVA AI is doing */}
+            {/* Clean live activity lines showing exactly what ApexNova AI is doing */}
             <div className="space-y-1 pl-0.5">
               {(message.activitySteps && message.activitySteps.length > 0
                 ? message.activitySteps
@@ -884,6 +956,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           <InlineChatMediaCard
             media={message.generatedMedia}
             onOpenInCreatorLab={onOpenInCreatorLab}
+            onOpenPaidKeyUpgrade={onOpenPaidKeyUpgrade}
             onNotify={onNotify}
           />
         )}
@@ -1611,7 +1684,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                               setReportMenuOpen(false);
                               setMoreActionsOpen(false);
                               onNotify?.(
-                                `Safety report logged (${res.reportId}). Thank you for helping keep APEXNOVA AI safe.`
+                                `Safety report logged (${res.reportId}). Thank you for helping keep ApexNova AI safe.`
                               );
                             } catch {
                               onNotify?.('Could not submit report right now.');
@@ -1629,6 +1702,59 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Instant 1-Click Response Refinements (Shorter · Simpler · Deeper · Action Plan) */}
+        {isLastAssistant && !message.isStreaming && !isStreaming && message.content && !message.error && onQuickFollowUp && (
+          <div
+            className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pt-1 text-xs"
+            role="group"
+            aria-label="Refine this answer"
+          >
+            <span className="text-[11px] font-medium text-slate-400 dark:text-[#66789A] mr-0.5 whitespace-nowrap">
+              Refine:
+            </span>
+            {(
+              [
+                {
+                  id: 'shorter',
+                  label: 'Shorter',
+                  prompt:
+                    'Rewrite your previous answer to be half as long, ultra-crisp, and scannable while keeping every essential fact.',
+                },
+                {
+                  id: 'simpler',
+                  label: 'Simpler',
+                  prompt:
+                    'Explain your previous answer in super clear everyday language with a simple real-world analogy and zero jargon.',
+                },
+                {
+                  id: 'deeper',
+                  label: 'Deeper',
+                  prompt:
+                    'Expand your previous answer with deeper technical detail, concrete examples, edge cases, and expert insights.',
+                },
+                {
+                  id: 'action_plan',
+                  label: 'Action Plan',
+                  prompt:
+                    'Convert your previous answer into a clear, prioritized step-by-step action plan I can start right away.',
+                },
+              ] as const
+            ).map((refOpt) => (
+              <button
+                key={refOpt.id}
+                type="button"
+                onClick={() => {
+                  playUiSound('click');
+                  onQuickFollowUp(refOpt.prompt);
+                }}
+                className="px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-medium text-slate-600 dark:text-[#A5B4CF] bg-slate-100/75 dark:bg-[#0E172E] hover:bg-[#2E7BFF]/12 hover:text-[#1D64E8] dark:hover:text-[#7EB0FF] transition-colors whitespace-nowrap shrink-0"
+              >
+                {refOpt.label}
+              </button>
+            ))}
           </div>
         )}
 

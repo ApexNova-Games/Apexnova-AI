@@ -334,7 +334,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                     No saved answers yet
                   </h3>
                   <p className="mt-1 text-sm text-slate-500 dark:text-[#8E9FBE] max-w-md mx-auto">
-                    Click the bookmark “Save” button beneath any APEXNOVA AI response to build your personal knowledge collection.
+                    Click the bookmark “Save” button beneath any ApexNova AI response to build your personal knowledge collection.
                   </p>
                 </div>
               ) : (
@@ -582,7 +582,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                     No projects created yet
                   </h3>
                   <p className="mt-1 text-sm text-slate-500 dark:text-[#8E9FBE]">
-                    Create a Project to give APEXNOVA AI persistent context for a website, course, or client.
+                    Create a Project to give ApexNova AI persistent context for a website, course, or client.
                   </p>
                 </div>
               ) : (

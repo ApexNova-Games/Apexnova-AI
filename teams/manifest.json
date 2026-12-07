@@ -14,18 +14,18 @@
     "outline": "outline.png"
   },
   "name": {
-    "short": "APEXNOVA AI",
-    "full": "APEXNOVA AI — Intelligence Beyond Limits"
+    "short": "ApexNova AI",
+    "full": "ApexNova AI — Intelligence Beyond Limits"
   },
   "description": {
     "short": "Multimodal AI workspace for chat, coding, voice, research & offline AI.",
-    "full": "APEXNOVA AI is a fast, private multimodal AI workspace featuring Guest Mode, BYOK Gemini & OpenAI support, Apex Council multi-mind reasoning, Live Coding Studio, Creator Studio, Research, and built-in Offline Edge AI."
+    "full": "ApexNova AI is a fast, private multimodal AI workspace featuring Guest Mode, BYOK Gemini & OpenAI support, Apex Council multi-mind reasoning, Live Coding Studio, Creator Studio, Research, and built-in Offline Edge AI."
   },
   "accentColor": "#2E7BFF",
   "staticTabs": [
     {
       "entityId": "apexnova-ai-workspace",
-      "name": "APEXNOVA AI",
+      "name": "ApexNova AI",
       "contentUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app",
       "websiteUrl": "https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app/app",
       "scopes": [

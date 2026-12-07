@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# APEXNOVA AI — GitHub Release & Multi-Platform Clean Bundle Packager
+# ApexNova AI — GitHub Release & Multi-Platform Clean Bundle Packager
 # ==============================================================================
 # Produces versioned, secret-free release artifacts in:
 #   release/github-release-v1.0.0/
@@ -91,7 +91,7 @@ PY
 # Copy / generate Release Notes & Installation/Troubleshooting Guide
 cp "$ROOT_DIR/release/RELEASE_NOTES_v1.0.0.md" "$REL_DIR/RELEASE_NOTES_v${VERSION}.md"
 cat > "$REL_DIR/INSTALL_AND_TROUBLESHOOTING.md" <<'EOF'
-# APEXNOVA AI v1.0.0 — Installation, System Requirements & Troubleshooting Guide
+# ApexNova AI v1.0.0 — Installation, System Requirements & Troubleshooting Guide
 
 ## 1. System Requirements
 - **Web / PWA (Recommended):** Any modern browser (Chrome, Edge, Safari, Firefox) over HTTPS. Click **Install App** in the sidebar or browser address bar to install natively on Windows, macOS, Android, or iOS.
@@ -99,12 +99,12 @@ cat > "$REL_DIR/INSTALL_AND_TROUBLESHOOTING.md" <<'EOF'
 - **Self-Hosting Server:** Node.js v20+ (v22 recommended).
 
 ## 2. Installing on Windows
-1. **PWA Instant Install (Zero Cost, Available Now):** Open your deployed HTTPS APEXNOVA AI URL in Microsoft Edge or Google Chrome → click the **Install** icon in the address bar (or **Install App** in the APEXNOVA sidebar).
+1. **PWA Instant Install (Zero Cost, Available Now):** Open your deployed HTTPS ApexNova AI URL in Microsoft Edge or Google Chrome → click the **Install** icon in the address bar (or **Install App** in the APEXNOVA sidebar).
 2. **Native Windows `.exe` / Portable `.exe` / `.msix`:** Trigger the included `.github/workflows/windows-release.yml` workflow on GitHub Actions (`windows-latest`) or run `cd desktop/windows && npm install && npm run dist:win && npm run dist:msix` on a Windows 10/11 machine.
    - **Unsigned Test Builds vs. Production Signed Builds:** Packages built without `WIN_CSC_LINK` are **unsigned test builds** (Windows SmartScreen will warn until signed). For public distribution, sign with a trusted Authenticode certificate or submit to Microsoft Partner Center.
 3. **Uninstalling:**
-   - **PWA:** Edge/Chrome → `edge://apps` or Windows Settings → Apps → Installed apps → **APEXNOVA AI** → Uninstall.
-   - **Windows NSIS / MSIX:** Windows Settings → Apps → Installed apps → **APEXNOVA AI** → Uninstall.
+   - **PWA:** Edge/Chrome → `edge://apps` or Windows Settings → Apps → Installed apps → **ApexNova AI** → Uninstall.
+   - **Windows NSIS / MSIX:** Windows Settings → Apps → Installed apps → **ApexNova AI** → Uninstall.
 
 ## 3. API Keys (Free & Paid Options)
 - **Google Gemini API:** Includes a **FREE tier** (no credit card required) at https://aistudio.google.com/apikey, plus optional paid tiers for higher limits.

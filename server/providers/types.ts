@@ -36,6 +36,7 @@ export interface StreamChatParams {
   memories: string[];
   avoidanceLessons?: string[];
   isFounder?: boolean;
+  apiKeyOverride?: string;
   signal?: AbortSignal;
 }
 

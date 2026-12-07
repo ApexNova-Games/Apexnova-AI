@@ -1,5 +1,5 @@
 /**
- * APEXNOVA AI — Cloudflare Worker Edge Proxy (Optional Split-Deploy Bridge)
+ * ApexNova AI — Cloudflare Worker Edge Proxy (Optional Split-Deploy Bridge)
  *
  * Forwards /api/* (including Server-Sent Events streaming) and /ws/* (native WebSocket
  * upgrade for multiplayer rooms & WebRTC call signaling) to a persistent Node.js backend

@@ -38,6 +38,7 @@ import {
   Image as ImageIcon,
   Keyboard,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Lightbulb,
@@ -46,6 +47,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  MapPin,
   Megaphone,
   Menu,
   MessageSquare,
@@ -72,6 +74,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Target,
   Trash2,
   Trophy,
   Tv,
@@ -309,6 +312,11 @@ import {
   MODE_QUICK_SUGGESTIONS,
   type HomeActionCard,
 } from './data/experienceEngine';
+import {
+  fetchMyServerSubscription,
+  sendPresenceHeartbeat,
+  type EffectiveServerSubscription,
+} from './lib/ownerBackendClient';
 import { ApexLogo } from './components/ApexLogo';
 import { DailyGoalRing } from './components/DailyGoalRing';
 import { Sidebar } from './components/Sidebar';
@@ -364,10 +372,21 @@ import {
 } from './lib/voiceArchive';
 import type { VoiceExchangeTurn } from './components/ConversationalVoiceView';
 import { StudioBuildProgressCard } from './components/StudioBuildProgressCard';
+import { detectTaskIntent } from './lib/taskIntentRouter';
 
 // Lazy-loaded heavy modals & landing website for ultra-fast initial paint and small JS entry bundle
 const OfficialWebsite = lazy(() =>
   import('./components/OfficialWebsite').then((m) => ({ default: m.OfficialWebsite }))
+);
+const MediaCreationStudioModal = lazy(() =>
+  import('./components/MediaCreationStudioModal').then((m) => ({
+    default: m.MediaCreationStudioModal,
+  }))
+);
+const GoalWorkflowModal = lazy(() =>
+  import('./components/GoalWorkflowModal').then((m) => ({
+    default: m.GoalWorkflowModal,
+  }))
 );
 const VisualStudioModal = lazy(() =>
   import('./components/VisualStudioModal').then((m) => ({ default: m.VisualStudioModal }))
@@ -498,6 +517,13 @@ const UsernameClaimModal = lazy(() =>
     default: m.UsernameClaimModal,
   }))
 );
+const Website3DShowcase = lazy(() =>
+  import('./components/Website3DShowcase').then((m) => ({
+    default: m.Website3DShowcase,
+  }))
+);
+import { HeaderOverflowMenu } from './components/HeaderOverflowMenu';
+import { ShootingStarLoadingScreen } from './components/ShootingStarLoadingScreen';
 import type {
   CommunityCatalogResponse,
   CommunityPlugin,
@@ -820,6 +846,9 @@ export default function App() {
   const [shopOrders, setShopOrders] = useState<ShopOrder[]>([]);
   const [userEntitlement, setUserEntitlement] = useState<UserEntitlement | null>(null);
   const [playEntitlement, setPlayEntitlement] = useState<VerifiedPlayEntitlement | null>(null);
+  const [serverSubscription, setServerSubscription] = useState<EffectiveServerSubscription | null>(
+    null
+  );
   const [allEntitlements, setAllEntitlements] = useState<UserEntitlement[]>([]);
 
   // Active conversation state
@@ -929,6 +958,13 @@ export default function App() {
     'general' | 'memory' | 'models' | 'voice' | 'financials'
   >('general');
   const [multiplayerHubOpen, setMultiplayerHubOpen] = useState(false);
+  const [shootingStar3DOpen, setShootingStar3DOpen] = useState(false);
+  const [mediaStudioOpen, setMediaStudioOpen] = useState(false);
+  const [mediaStudioTab, setMediaStudioTab] = useState<'image' | 'video'>('image');
+  const [mediaStudioInitialPrompt, setMediaStudioInitialPrompt] = useState('');
+  const [goalWorkflowOpen, setGoalWorkflowOpen] = useState(false);
+  const [goalWorkflowTab, setGoalWorkflowTab] = useState<'goal' | 'multi'>('goal');
+  const [goalWorkflowInitialPrompt, setGoalWorkflowInitialPrompt] = useState('');
   const [multiplayerInitialTab, setMultiplayerInitialTab] = useState<MultiplayerTab>('servers');
   const [pendingJoinServerCode, setPendingJoinServerCode] = useState<string | null>(null);
   const [pendingOpenServerId, setPendingOpenServerId] = useState<string | null>(null);
@@ -964,6 +1000,7 @@ export default function App() {
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [waitingArcadeOpen, setWaitingArcadeOpen] = useState(false);
+  const [arcadeInitialGame, setArcadeInitialGame] = useState<'blaster' | 'runner' | 'snake' | '2048' | 'shooting3d'>('blaster');
   const [permissionsHubOpen, setPermissionsHubOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [conversationalVoiceOpen, setConversationalVoiceOpen] = useState(false);
@@ -1000,9 +1037,7 @@ export default function App() {
     typeof window !== 'undefined' ? extractShareIdFromPathname(window.location.pathname) : null
   );
   const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [studioMenuOpen, setStudioMenuOpen] = useState(false);
   const [headerMoreOpen, setHeaderMoreOpen] = useState(false);
-  const studioMenuRef = useRef<HTMLDivElement>(null);
   const headerMoreRef = useRef<HTMLDivElement>(null);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
@@ -1015,8 +1050,6 @@ export default function App() {
   const [socialProfile, setSocialProfile] = useState<SocialProfilePayload | null>(null);
   const [usernameModalOpen, setUsernameModalOpen] = useState(false);
   const promptedUsernameUidRef = useRef<string | null>(null);
-  const [copyingShareLink, setCopyingShareLink] = useState(false);
-  const [copiedShareLink, setCopiedShareLink] = useState(false);
 
   // BYOK Personal Gemini API Key & Server-Enforced 5/day Guest Mode
   const [aiAccessMode, setAiAccessMode] = useState<AiAccessMode>(() => resolveInitialAccessMode());
@@ -1557,7 +1590,7 @@ export default function App() {
           setGlobalIncomingCall({ serverId, callerName, mode: callMode });
           void showLocalDeviceNotification({
             title: `📞 Incoming ${callMode === 'video' ? 'Video' : 'Voice'} Call`,
-            body: `${callerName} is calling you on APEXNOVA AI! Tap to answer.`,
+            body: `${callerName} is calling you on ApexNova AI! Tap to answer.`,
             tag: `apex-call-${serverId}`,
             requireInteraction: true,
             url: `/?openServer=${encodeURIComponent(serverId)}&answerCall=1&callMode=${callMode}`,
@@ -1592,7 +1625,7 @@ export default function App() {
           setGlobalAnnouncementAlert({ title, body, tag });
           void showLocalDeviceNotification({
             title: `📢 ${title}`,
-            body: body.slice(0, 160) || 'Open APEXNOVA AI to read the latest update.',
+            body: body.slice(0, 160) || 'Open ApexNova AI to read the latest update.',
             tag: `apex-ann-${String(ann.id || Date.now())}`,
             url: '/?openHub=announcements',
           });
@@ -1652,21 +1685,25 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Close Studio Hub & Header More dropdowns when clicking outside
+  // Close Header Workspace Menu dropdown when clicking outside or pressing Escape
   useEffect(() => {
-    if (!studioMenuOpen && !headerMoreOpen) return;
+    if (!headerMoreOpen) return;
     const onDocDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (studioMenuOpen && studioMenuRef.current && !studioMenuRef.current.contains(target)) {
-        setStudioMenuOpen(false);
-      }
-      if (headerMoreOpen && headerMoreRef.current && !headerMoreRef.current.contains(target)) {
+      if (headerMoreRef.current && !headerMoreRef.current.contains(target)) {
         setHeaderMoreOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMoreOpen(false);
+    };
     document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
-  }, [studioMenuOpen, headerMoreOpen]);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [headerMoreOpen]);
 
   // Hydrate recent chat history from Service Worker cache on boot or when offline
   useEffect(() => {
@@ -2270,9 +2307,9 @@ export default function App() {
     }
   }, [settings.theme]);
 
-  // Load provider & model availability from backend
+  // Load provider & model availability from backend (owner token unlocks ownerOnly models strictly for Owner)
   useEffect(() => {
-    fetchProvidersAndModels()
+    fetchProvidersAndModels(activeIdToken)
       .then((res) => {
         setProviders(res.providers);
         if (res.models.length > 0) setModels(res.models);
@@ -2280,7 +2317,7 @@ export default function App() {
       .catch(() => {
         // fallback models already set
       });
-  }, []);
+  }, [activeIdToken]);
 
   // Firebase Auth listener — always start logged out on fresh app open
   useEffect(() => {
@@ -2339,24 +2376,69 @@ export default function App() {
     [welcomeUserName, mode, isFirstTimeWelcome, greetingSeed]
   );
 
-  // Load server-verified Google Play Billing entitlements when user signs in
+  // Load server-verified Google Play Billing entitlements & backend subscriptions when user signs in
   useEffect(() => {
     if (!user) {
       setPlayEntitlement(null);
+      setServerSubscription(null);
       return;
     }
     let cancelled = false;
     user
       .getIdToken()
-      .then((token) => fetchVerifiedPlayEntitlement(token))
-      .then((ent) => {
-        if (!cancelled) setPlayEntitlement(ent);
+      .then((token) =>
+        Promise.all([
+          fetchVerifiedPlayEntitlement(token).catch(() => null),
+          fetchMyServerSubscription(token).catch(() => null),
+        ])
+      )
+      .then(([ent, serverSub]) => {
+        if (!cancelled) {
+          setPlayEntitlement(ent);
+          setServerSubscription(serverSub);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [user]);
+
+  // Silent live presence heartbeat (tracks signed-in & guest users on backend without exposing counts to users)
+  useEffect(() => {
+    let active = true;
+    const pulse = async () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      let token: string | null = null;
+      if (user) {
+        try {
+          token = await user.getIdToken();
+        } catch {
+          token = null;
+        }
+      }
+      await sendPresenceHeartbeat({
+        idToken: token,
+        currentView: mode || 'workspace',
+      });
+    };
+    void pulse();
+    const intervalId = window.setInterval(() => {
+      void pulse();
+    }, 45_000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        void pulse();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [user, mode]);
 
   // Verify background/resumed Google Play purchases even when ShopModal is closed
   useEffect(() => {
@@ -2392,40 +2474,84 @@ export default function App() {
     if (isOwnerAdmin) return 'sovereign';
     const cloudTier: EntitlementTier = userEntitlement?.tier || 'free';
     const playTier: EntitlementTier = playEntitlement?.tier || 'free';
+    const serverTier: EntitlementTier =
+      serverSubscription?.isActive && serverSubscription.tier
+        ? (serverSubscription.tier as EntitlementTier)
+        : 'free';
     const trialTier: EntitlementTier =
       userTrial && userTrial.trialEndsAt > Date.now()
         ? userTrial.tier
         : 'free';
-    const bestCloudOrPlay =
-      TIER_ORDER[playTier] > TIER_ORDER[cloudTier] ? playTier : cloudTier;
-    return TIER_ORDER[trialTier] > TIER_ORDER[bestCloudOrPlay] ? trialTier : bestCloudOrPlay;
-  }, [isOwnerAdmin, userEntitlement?.tier, playEntitlement?.tier, userTrial]);
+    const candidates: EntitlementTier[] = [cloudTier, playTier, serverTier, trialTier];
+    return candidates.reduce<EntitlementTier>(
+      (best, cur) => (TIER_ORDER[cur] > TIER_ORDER[best] ? cur : best),
+      'free'
+    );
+  }, [isOwnerAdmin, userEntitlement?.tier, playEntitlement?.tier, serverSubscription, userTrial]);
 
   const mergedUserEntitlement: UserEntitlement | null = useMemo(() => {
-    if (!userEntitlement && !playEntitlement) return null;
+    if (isOwnerAdmin) {
+      return {
+        userId: userEntitlement?.userId || user?.uid || 'owner',
+        userEmail: user?.email || userEntitlement?.userEmail || OWNER_ADMIN_EMAIL,
+        userName: user?.displayName || userEntitlement?.userName || 'ApexNova Founder',
+        tier: 'sovereign',
+        activePassName: 'Founder Sovereign · All Shop Packs & ∞ Usage Unlocked',
+        passExpiresAt: 0,
+        visualCredits: 999_999_999,
+        researchCredits: 999_999_999,
+        lastOrderId: userEntitlement?.lastOrderId || 'OWNER_ALL_UNLOCKED',
+        updatedAt: Date.now(),
+      };
+    }
+    const serverActive = Boolean(serverSubscription?.isActive && serverSubscription.tier !== 'free');
+    if (!userEntitlement && !playEntitlement && !serverActive) return null;
     const baseTier: EntitlementTier = userEntitlement?.tier || 'free';
     const playTier: EntitlementTier = playEntitlement?.tier || 'free';
-    const resolvedTier: EntitlementTier =
-      TIER_ORDER[playTier] > TIER_ORDER[baseTier] ? playTier : baseTier;
+    const serverTier: EntitlementTier = serverActive
+      ? (serverSubscription!.tier as EntitlementTier)
+      : 'free';
+    const resolvedTier: EntitlementTier = [baseTier, playTier, serverTier].reduce<EntitlementTier>(
+      (best, cur) => (TIER_ORDER[cur] > TIER_ORDER[best] ? cur : best),
+      'free'
+    );
+    const serverExpMs = serverSubscription?.expiresAt
+      ? Date.parse(serverSubscription.expiresAt) || 0
+      : 0;
     return {
       userId: userEntitlement?.userId || playEntitlement?.uid || user?.uid || '',
       userEmail: userEntitlement?.userEmail || user?.email || '',
-      userName: userEntitlement?.userName || user?.displayName || 'APEXNOVA User',
+      userName: userEntitlement?.userName || user?.displayName || 'ApexNova User',
       tier: resolvedTier,
       activePassName:
-        TIER_ORDER[playTier] >= TIER_ORDER[baseTier] && playEntitlement?.activePassName
+        serverActive && TIER_ORDER[serverTier] >= Math.max(TIER_ORDER[playTier], TIER_ORDER[baseTier])
+          ? serverSubscription!.planName || `ApexNova ${serverTier.toUpperCase()}`
+          : TIER_ORDER[playTier] >= TIER_ORDER[baseTier] && playEntitlement?.activePassName
           ? playEntitlement.activePassName
           : userEntitlement?.activePassName || '',
       passExpiresAt:
-        playEntitlement?.unlockedSkus?.includes('apexnova_studio_pro_unlock')
+        playEntitlement?.unlockedSkus?.includes('apexnova_studio_pro_unlock') ||
+        (serverActive && serverSubscription?.expiresAt === null)
           ? 0
-          : Math.max(userEntitlement?.passExpiresAt || 0, playEntitlement?.passExpiresAt || 0),
+          : Math.max(
+              userEntitlement?.passExpiresAt || 0,
+              playEntitlement?.passExpiresAt || 0,
+              serverExpMs
+            ),
       visualCredits: (userEntitlement?.visualCredits || 0) + (playEntitlement?.visualCredits || 0),
       researchCredits: (userEntitlement?.researchCredits || 0) + (playEntitlement?.researchCredits || 0),
       lastOrderId: playEntitlement?.lastOrderId || userEntitlement?.lastOrderId || '',
       updatedAt: Math.max(userEntitlement?.updatedAt || 0, playEntitlement?.updatedAt || 0),
     };
-  }, [userEntitlement, playEntitlement, user?.uid, user?.email, user?.displayName]);
+  }, [
+    isOwnerAdmin,
+    userEntitlement,
+    playEntitlement,
+    serverSubscription,
+    user?.uid,
+    user?.email,
+    user?.displayName,
+  ]);
 
   // Keep native Android AdMob 100% disabled for all paid subscribers, permanent unlocks, active trials, and owner accounts
   useEffect(() => {
@@ -2524,7 +2650,8 @@ export default function App() {
       setShopConfig(cloudConfig ?? DEFAULT_SHOP_CONFIG);
     });
     const unsubItems = subscribeShopItemsCloud(isOwnerAdmin, (cloudItems) => {
-      setShopItems(cloudItems);
+      const honestItems = cloudItems.filter((item) => item.grantTier !== 'none');
+      setShopItems(honestItems.length > 0 ? honestItems : DEFAULT_SHOP_ITEMS);
     });
     return () => {
       unsubConfig();
@@ -2532,27 +2659,36 @@ export default function App() {
     };
   }, [isOwnerAdmin]);
 
-  // Auto-sync the balanced Shop catalog to Firestore once if older/overpowered/manual-service items exist
+  // Auto-sync the 100% honest Shop catalog to Firestore once if older/fake-credit/manual-service items exist
   useEffect(() => {
     if (!isOwnerAdmin || ownerSyncedCatalogRef.current) return;
     if (shopItems.length === 0) return;
+    const legacyFakeIds = [
+      'service_custom_setup',
+      'service_app_deploy',
+      'pack_sandbox_500',
+      'pack_media_boost',
+      'pack_visual_100',
+      'pack_research_50',
+      'pack_voice_120',
+      'pack_rag_vault',
+    ];
     const needsSync =
       !shopItems.some((item) => item.id === 'sub_sovereign') ||
+      !shopItems.some((item) => item.id === 'sub_value_99') ||
+      !shopItems.some((item) => item.id === 'pack_sovereign_30d') ||
       shopItems.some(
         (item) =>
           item.category === 'service' ||
-          item.id === 'service_custom_setup' ||
-          item.id === 'service_app_deploy' ||
-          item.id === 'pack_sandbox_500' ||
+          item.grantTier === 'none' ||
+          legacyFakeIds.includes(item.id) ||
           (item.id === 'pass_founder' && item.billingCycle === 'lifetime') ||
           (item.id === 'sub_plus' && !item.featured)
       );
     if (needsSync) {
       ownerSyncedCatalogRef.current = true;
       Promise.allSettled([
-        deleteShopItemCloud('service_custom_setup'),
-        deleteShopItemCloud('service_app_deploy'),
-        deleteShopItemCloud('pack_sandbox_500'),
+        ...legacyFakeIds.map((id) => deleteShopItemCloud(id)),
         seedDefaultShopCatalogCloud(DEFAULT_SHOP_ITEMS),
       ]).catch(() => {});
     }
@@ -2689,8 +2825,8 @@ export default function App() {
   useEffect(() => {
     if (prevStreamingRef.current && !isStreaming) {
       if (waitingArcadeOpen || (typeof document !== 'undefined' && document.hidden)) {
-        setChatCompletedNotice('Your APEXNOVA AI response has finished generating!');
-        sendApexNotification('APEXNOVA AI Response Ready', 'Your answer is ready to view.');
+        setChatCompletedNotice('Your ApexNova AI response has finished generating!');
+        sendApexNotification('ApexNova AI Response Ready', 'Your answer is ready to view.');
       }
     }
     if (isStreaming) {
@@ -2718,7 +2854,7 @@ export default function App() {
     if (isStreaming) {
       return {
         busy: true,
-        label: 'APEXNOVA AI is generating your answer...',
+        label: 'ApexNova AI is generating your answer...',
         progress: 64,
         logs: [
           {
@@ -2936,7 +3072,7 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const ref = params.get('ref');
       if (ref && captureInboundReferral(ref)) {
-        showToast('Welcome to APEXNOVA AI — invited via friend link.');
+        showToast('Welcome to ApexNova AI — invited via friend link.');
       }
     } catch {
       // Ignore malformed query parameters safely
@@ -2976,7 +3112,6 @@ export default function App() {
       authTermsOpen ||
       sidebarOpen ||
       headerMoreOpen ||
-      studioMenuOpen ||
       modelDropdownOpen ||
       chatSearchOpen
   );
@@ -3017,7 +3152,6 @@ export default function App() {
     if (authTermsOpen) { setAuthTermsOpen(false); return true; }
     if (sidebarOpen) { setSidebarOpen(false); return true; }
     if (headerMoreOpen) { setHeaderMoreOpen(false); return true; }
-    if (studioMenuOpen) { setStudioMenuOpen(false); return true; }
     if (modelDropdownOpen) { setModelDropdownOpen(false); return true; }
     if (chatSearchOpen) { setChatSearchOpen(false); return true; }
     // If user is inside an active conversation, Android Back returns smoothly to Home
@@ -3058,7 +3192,6 @@ export default function App() {
     shopOpen,
     shortcutsModalOpen,
     sidebarOpen,
-    studioMenuOpen,
     studioOpen,
     trustCentreOpen,
     visualStudioOpen,
@@ -3130,6 +3263,7 @@ export default function App() {
   // Global keyboard shortcuts (Ctrl+K Command Palette, Ctrl+Shift+C Command Center, Ctrl+/ or ? Shortcuts, Ctrl+F Find in Chat, Alt+M Mic, Alt+P Pause Audio)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const target = e.target as HTMLElement | null;
@@ -3199,7 +3333,7 @@ export default function App() {
     if (messages.length === 0 || copyingSummary) return;
     setCopyingSummary(true);
     const activeConv = conversations.find((c) => c.id === activeConversationId);
-    const title = activeConv?.title || 'APEXNOVA AI Conversation';
+    const title = activeConv?.title || 'ApexNova AI Conversation';
     const cleanTurns = messages
       .filter((m) => m.content.trim() && !m.error)
       .map((m) => ({ role: m.role, content: m.content.trim() }));
@@ -3265,7 +3399,7 @@ export default function App() {
       const title =
         activeConv?.title ||
         messages.find((m) => m.role === 'user')?.content.slice(0, 72) ||
-        'APEXNOVA AI Conversation';
+        'ApexNova AI Conversation';
       const result = exportConversationToPdf({
         title,
         modeLabel: MODE_MAP[mode]?.label || mode,
@@ -3551,12 +3685,12 @@ export default function App() {
     const conv = conversations.find((c) => c.id === id);
     const convMsgs = id === activeConversationId ? messages : loadLocalMessages(id);
     const md = [
-      `# ${conv?.title || 'APEXNOVA AI Conversation'}`,
+      `# ${conv?.title || 'ApexNova AI Conversation'}`,
       `Exported: ${new Date().toISOString()}`,
       '',
       ...convMsgs.map(
         (m) =>
-          `## ${m.role === 'user' ? 'User' : 'APEXNOVA AI'} (${MODE_MAP[m.mode]?.label ?? m.mode})\n\n${m.content}\n`
+          `## ${m.role === 'user' ? 'User' : 'ApexNova AI'} (${MODE_MAP[m.mode]?.label ?? m.mode})\n\n${m.content}\n`
       ),
     ].join('\n');
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -3571,7 +3705,7 @@ export default function App() {
   const handleExportAllData = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      brand: 'APEXNOVA AI',
+      brand: 'ApexNova AI',
       settings,
       projects,
       memories,
@@ -4531,7 +4665,7 @@ export default function App() {
           ? '🎮 Your playable game is ready!'
           : didBuild
           ? '🚀 Your interactive build is ready!'
-          : '✨ APEXNOVA AI answered your prompt!';
+          : '✨ ApexNova AI answered your prompt!';
       const readyPreview = fullContent.replace(/```[\s\S]*?```/g, '[Interactive Build]').replace(/[#*_`]/g, '').trim().slice(0, 130);
 
       setAiReadyBanner({ title: readyTitle, preview: readyPreview || 'Tap to view your answer.' });
@@ -4543,7 +4677,7 @@ export default function App() {
       if (document.hidden || didBuild || (resolvedDurationMs ?? 0) >= 3500) {
         void showLocalDeviceNotification({
           title: readyTitle,
-          body: readyPreview || 'Open APEXNOVA AI to view your completed response.',
+          body: readyPreview || 'Open ApexNova AI to view your completed response.',
           tag: `apex-ai-ready-${assistantMsgId}`,
           url: '/app',
         });
@@ -5163,6 +5297,7 @@ export default function App() {
           loadingGuestQuota={loadingGuestQuota}
           isOffline={isOffline}
           isSignedIn={Boolean(user)}
+          isOwnerAdmin={isOwnerAdmin}
           onKeyConnected={handlePersonalKeyConnected}
           onContinueAsGuest={handleContinueAsGuest}
           onOpenOfflineWorkspace={() => {
@@ -5361,38 +5496,92 @@ export default function App() {
         }}
         installedPluginsCount={activeInstalledPlugins.length}
         onNotify={showToast}
+        onOpenMediaStudio={(tab) => {
+          setMediaStudioTab(tab);
+          setMediaStudioInitialPrompt(composerText.trim());
+          setMediaStudioOpen(true);
+          playUiSound('open');
+        }}
+        onOpenGoalWorkflow={(tab) => {
+          setGoalWorkflowTab(tab);
+          setGoalWorkflowInitialPrompt(composerText.trim());
+          setGoalWorkflowOpen(true);
+          playUiSound('open');
+        }}
+        onOpenDeleteData={() => setTrustCentreOpen(true)}
+        onOpenPrivacyPolicy={() => navigateTo('/privacy')}
+        onToggleOfflineMode={() => {
+          playUiSound('click');
+          if (isOffline) {
+            showToast('Wi-Fi is disconnected — APEXNOVA Offline Edge AI is running automatically on-device!');
+            return;
+          }
+          setManualOfflineMode((prev) => {
+            const next = !prev;
+            showToast(
+              next
+                ? 'Offline Edge AI enabled — works 100% locally with zero internet!'
+                : 'Switched back to Online Cloud AI mode.'
+            );
+            return next;
+          });
+        }}
+        onRestartApp={() => {
+          playUiSound('click');
+          try {
+            sessionStorage.removeItem('apexnova_splash_shown_v3');
+          } catch {
+            // ignore
+          }
+          window.location.reload();
+        }}
+        onOpenShootingStar3D={() => {
+          setShootingStar3DOpen(true);
+          playUiSound('open');
+        }}
+        effectiveOffline={effectiveOffline}
       />
 
       {/* Main Workspace Column */}
       <div data-apex-shell="main" className="flex-1 flex flex-col min-w-0 h-full">
-        {/* Clean ChatGPT-Grade Top Bar (54px — zero overlap from 320px phones to wide desktop) */}
-        <header data-apex-shell="header" className="h-[54px] px-2 sm:px-4 lg:px-5 border-b border-slate-200/80 dark:border-[#141E36] bg-[#F8FAFD]/95 dark:bg-[#060913]/95 backdrop-blur-md flex items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 z-20">
-          <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1">
+        {/* Sleek Illuminated Top Ribbon (56px — filled & cool on desktop, zero overlap down to 320px phones) */}
+        <header data-apex-shell="header" className="relative h-[56px] px-2 sm:px-4 lg:px-5 border-b border-slate-200/80 dark:border-[#18264A] bg-[#F8FAFD]/95 dark:bg-[#070B18]/95 backdrop-blur-md flex items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 z-20">
+          {/* Subtle top-bar ambient cobalt-cyan light rail */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1px] bg-gradient-to-r from-transparent via-[#2E7BFF]/45 to-transparent"
+          />
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden w-10 h-10 -ml-0.5 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-[#A5B4CF] hover:bg-slate-200/60 dark:hover:bg-[#131C33] shrink-0"
+              className="lg:hidden min-w-[44px] min-h-[44px] -ml-1 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-[#A5B4CF] hover:bg-slate-200/60 dark:hover:bg-[#131C33] shrink-0"
               aria-label="Open navigation menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            {/* Categorized Searchable Model Selector Hub — clearly framed & never squeezed out */}
+            {/* Illuminated Categorized Model Selector Hub — clearly framed & never squeezed out */}
             <div className="relative min-w-0 shrink-0" ref={modelMenuRef}>
               <button
                 type="button"
                 onClick={() => setModelDropdownOpen((v) => !v)}
-                className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-[#2E7BFF]/35 bg-white/95 dark:bg-[#0D1630] hover:border-[#2E7BFF] shadow-xs inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold font-display text-slate-900 dark:text-white transition-colors whitespace-nowrap"
-                title="Switch APEXNOVA AI Models (APEXNOVA Turbo, Max, Reasoning, Coding, OpenAI & more)"
+                className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-gradient-to-r from-white via-[#F5F9FF] to-white dark:from-[#0E1834] dark:via-[#122044] dark:to-[#0C152E] hover:border-[#2E7BFF] shadow-[0_0_20px_-6px_rgba(46,123,255,0.45)] inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold font-display text-slate-900 dark:text-white transition-all whitespace-nowrap"
+                title="Switch ApexNova AI Models (Turbo, Coder Pro, Data Quant, ApexNova 4, Omega, Max & Max 2)"
                 aria-label={`Select AI model (current: ${activeModelObj.shortLabel})`}
                 aria-expanded={modelDropdownOpen}
               >
                 {activeModelObj.earlyAccess || activeModelObj.category === 'pinnacle' ? (
-                  <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 ) : (
                   <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
                 )}
-                <span className="truncate max-w-[140px] sm:max-w-[205px]">{activeModelObj.shortLabel}</span>
+                <span className="truncate max-w-[128px] sm:max-w-[195px]">{activeModelObj.shortLabel}</span>
+                {activeModelObj.speedLabel && (
+                  <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#86B6FF]">
+                    {activeModelObj.speedLabel}
+                  </span>
+                )}
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               </button>
 
@@ -5525,24 +5714,39 @@ export default function App() {
                                       <span className="text-slate-400 dark:text-[#7E90B0]">
                                         {m.speedLabel || 'APEXNOVA'}
                                       </span>
-                                    ) : (
-                                      <span className="text-slate-400">API key needed</span>
-                                    )}
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-0.5 line-clamp-2 leading-snug">
-                                  {m.requiresNote || m.description}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ))
-                    )}
+                                      ) : (
+                                        <span className="text-slate-400">Standby</span>
+                                      )}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-0.5 line-clamp-2 leading-snug">
+                                    {m.requiresNote || m.description}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+
+            {/* Active Mode & Command Palette Quick Status Pill (md+ — fills ribbon cleanly with zero overlap) */}
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="hidden md:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl border border-slate-200/80 dark:border-[#1D2D52] bg-white/80 dark:bg-[#0C1428]/90 hover:border-[#2E7BFF]/60 text-xs font-medium text-slate-700 dark:text-[#C5D4EE] transition-colors whitespace-nowrap shrink-0"
+              title="Open Quick Command Palette (Ctrl+K)"
+              aria-label={`Active mode: ${MODE_MAP[mode]?.label || mode}. Open Quick Command Palette`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)] shrink-0" />
+              <span>{MODE_MAP[mode]?.shortLabel || MODE_MAP[mode]?.label || 'Instant'}</span>
+              <span className="hidden xl:inline-flex items-center gap-0.5 ml-1 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#15213D] text-[10px] font-semibold text-slate-400 dark:text-[#7F94BA]">
+                <Command className="w-2.5 h-2.5" />K
+              </span>
+            </button>
 
             {activeProject && (
               <div className="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#8E9FBE] min-w-0">
@@ -5606,46 +5810,8 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {/* Always-Visible Offline Edge AI Mode Button (auto-activates when Wi-Fi disconnects) */}
-            <button
-              type="button"
-              onClick={() => {
-                playUiSound('click');
-                if (isOffline) {
-                  showToast('Wi-Fi is disconnected — APEXNOVA Offline Edge AI is running automatically on-device!');
-                  return;
-                }
-                if (manualOfflineMode) {
-                  setManualOfflineMode(false);
-                  showToast('Switched back to Online Cloud AI mode.');
-                } else {
-                  setManualOfflineMode(true);
-                  showToast('Offline Edge AI enabled — works 100% locally with zero internet!');
-                }
-              }}
-              aria-pressed={effectiveOffline}
-              aria-label={effectiveOffline ? 'Offline AI Active' : 'Toggle Offline AI Mode'}
-              className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 h-[36px] rounded-xl border text-[11px] font-semibold whitespace-nowrap transition-colors shrink-0 ${
-                effectiveOffline
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 shadow-xs'
-                  : 'border-slate-200 dark:border-[#1E2B4A] bg-white/90 dark:bg-[#0D1426] text-slate-700 dark:text-[#DCE5F5] hover:border-amber-500/50 hover:text-amber-700 dark:hover:text-amber-300'
-              }`}
-              title={
-                isOffline
-                  ? 'Wi-Fi disconnected — APEXNOVA Offline Edge AI auto-activated!'
-                  : manualOfflineMode
-                  ? 'Offline Edge AI active — click to switch back to Online Cloud AI'
-                  : 'Offline Edge AI — auto-activates when Wi-Fi drops, or click to use Offline AI anytime'
-              }
-            >
-              <WifiOff className={`w-3.5 h-3.5 shrink-0 ${effectiveOffline ? 'text-amber-500' : 'text-slate-500 dark:text-[#8E9FBE]'}`} />
-              <span className="hidden sm:inline">
-                {isOffline ? 'Offline · Auto' : effectiveOffline ? 'Offline AI' : 'Offline'}
-              </span>
-            </button>
-
-            {/* Active AI Audio Control Pill */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Active AI Audio Control Pill (only visible while AI speech is playing) */}
             {audioSnap.active && (
               <div className="inline-flex items-center gap-0.5 rounded-xl border border-[#2E7BFF]/35 bg-[#2E7BFF]/10 px-1.5 py-1 text-xs font-medium text-[#1D64E8] dark:text-[#86B6FF] shrink-0">
                 <Volume2 className={`w-3.5 h-3.5 ${audioSnap.paused ? 'opacity-50' : 'animate-pulse'}`} />
@@ -5679,216 +5845,34 @@ export default function App() {
               </div>
             )}
 
-            {/* Social Friends, @Usernames, 24h Stories & Direct Calls Button */}
-            <button
-              type="button"
-              onClick={() => {
-                setMultiplayerInitialTab('friends');
-                setMultiplayerHubOpen(true);
-                playUiSound('open');
-              }}
-              className="inline-flex min-h-[36px] px-2 sm:px-2.5 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] hover:brightness-110 text-xs font-bold text-white shadow-[0_4px_14px_rgba(109,74,255,0.34)] transition-all whitespace-nowrap shrink-0"
-              title="Friends, Unique @Usernames, 24h Stories, Direct Chats & Voice/Video Calls"
-            >
-              <AtSign className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline max-w-[104px] truncate">
-                {socialProfile?.username ? `@${socialProfile.username}` : 'Friends'}
-              </span>
-            </button>
-
-            {/* Creator Channels & Publishing Hub Button (2xl+ inline; always in More menu) */}
-            <button
-              type="button"
-              onClick={() => {
-                setCreatorHubOpen(true);
-                playUiSound('open');
-              }}
-              className="hidden 2xl:inline-flex min-h-[36px] px-2.5 items-center justify-center gap-1.5 rounded-xl border border-indigo-400/45 bg-gradient-to-r from-[#2E7BFF]/15 via-[#6D4AFF]/15 to-[#9333EA]/15 hover:from-[#2E7BFF]/25 hover:to-[#9333EA]/25 text-xs font-semibold text-indigo-700 dark:text-indigo-200 transition-colors whitespace-nowrap shrink-0"
-              title="Open APEXNOVA Creator Channels — Publish Videos, Games, Images & Prompts"
-            >
-              <Tv className="w-3.5 h-3.5 text-[#7C5CFF]" />
-              <span>Channels</span>
-            </button>
-
-            {/* Community Plugins & Custom Assistants Hub Button (2xl+ inline; always in More menu) */}
-            <button
-              type="button"
-              onClick={() => {
-                setCommunityHubInitialTab('plugins');
-                setCommunityHubOpen(true);
-                playUiSound('open');
-              }}
-              className="hidden 2xl:inline-flex min-h-[36px] px-2.5 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white/80 dark:bg-[#0D1529] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#DCE5F5] transition-colors whitespace-nowrap shrink-0"
-              title="Open APEXNOVA Plugins & Custom Assistants Hub"
-            >
-              <Puzzle className="w-3.5 h-3.5 text-[#2E7BFF]" />
-              <span>Hub</span>
-              {activeInstalledPlugins.length > 0 && (
-                <span className="text-[10px] text-slate-400 dark:text-[#7E90B0] tabular-nums">
-                  {activeInstalledPlugins.length}
-                </span>
-              )}
-            </button>
-
-            {/* Unified APEXNOVA Studio Hub Dropdown (md+ inline; inside More menu on phones) */}
-            <div className="relative hidden md:block" ref={studioMenuRef}>
+            {/* Quiet Offline Status Chip (only appears when offline so normal header stays uncluttered) */}
+            {effectiveOffline && (
               <button
                 type="button"
                 onClick={() => {
-                  setStudioMenuOpen((v) => !v);
-                  setHeaderMoreOpen(false);
+                  playUiSound('click');
+                  if (isOffline) {
+                    showToast('Wi-Fi is disconnected — APEXNOVA Offline Edge AI is running automatically on-device!');
+                    return;
+                  }
+                  setManualOfflineMode(false);
+                  showToast('Switched back to Online Cloud AI mode.');
                 }}
-                className={`min-h-[38px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
-                  activeBuildStatus.busy
-                    ? 'border-[#2E7BFF] bg-[#2E7BFF]/16 text-[#1D64E8] dark:text-[#7EB0FF]'
-                    : studioMenuOpen
-                    ? 'border-[#2E7BFF] bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#7EB0FF]'
-                    : 'border-[#2E7BFF]/35 bg-[#2E7BFF]/8 hover:bg-[#2E7BFF]/15 text-[#1D64E8] dark:text-[#7EB0FF]'
-                }`}
-                title="Open APEXNOVA Studio Hub — Cinema Video, Code & Game IDE, Visual Art, Music & 3D"
-                aria-label="Open Studio Hub"
-                aria-expanded={studioMenuOpen}
+                aria-pressed={effectiveOffline}
+                aria-label="Offline AI Active — click to switch online"
+                className="min-h-[38px] px-2.5 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                title={
+                  isOffline
+                    ? 'Wi-Fi disconnected — APEXNOVA Offline Edge AI auto-activated!'
+                    : 'Offline Edge AI active — click to switch back to Online Cloud AI'
+                }
               >
-                {activeBuildStatus.busy ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    <span>Building…</span>
-                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#2E7BFF]/20 tabular-nums">
-                      {Math.round(activeBuildStatus.progress)}%
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Studio</span>
-                  </>
-                )}
-                <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                <WifiOff className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                <span className="hidden sm:inline">{isOffline ? 'Offline · Auto' : 'Offline AI'}</span>
               </button>
+            )}
 
-              {studioMenuOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[92vw] rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1426] shadow-2xl p-2 z-50 space-y-1.5 max-h-[82vh] overflow-y-auto">
-                  {(activeBuildStatus.busy || activeBuildStatus.logs.length > 0) && (
-                    <StudioBuildProgressCard
-                      buildStatus={activeBuildStatus}
-                      onPlayMiniGame={() => {
-                        setStudioMenuOpen(false);
-                        setWaitingArcadeOpen(true);
-                      }}
-                      onClearNotice={() =>
-                        setStudioBuildStatus((prev) => ({
-                          ...prev,
-                          logs: [],
-                          completedNotice: null,
-                          progress: 0,
-                        }))
-                      }
-                    />
-                  )}
-
-                  <div className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#6E80A3]">
-                    APEXNOVA Studio Area
-                  </div>
-                  {[
-                    {
-                      label: 'Cinema Video Studio',
-                      desc: 'Blockbuster HD reels + muxed soundtrack',
-                      icon: Film,
-                      color: 'text-rose-500',
-                      badge: 'HD',
-                      onClick: () => {
-                        setStudioMenuOpen(false);
-                        openCreateStudio('video');
-                      },
-                    },
-                    {
-                      label: 'Code & AAA Game Studio',
-                      desc: '1-prompt playable games & full-stack IDE',
-                      icon: Code2,
-                      color: 'text-[#2E7BFF]',
-                      badge: 'IDE',
-                      onClick: () => {
-                        setStudioMenuOpen(false);
-                        setStudioInitialPrompt('');
-                        setStudioOpen(true);
-                        awardEngagement({ type: 'studio_or_voice' });
-                      },
-                    },
-                    {
-                      label: 'Visual Art & Photo Editor',
-                      desc: 'Generate posters, SVG art & AI photo edits',
-                      icon: ImageIcon,
-                      color: 'text-sky-500',
-                      onClick: () => {
-                        setStudioMenuOpen(false);
-                        openCreateStudio('visual');
-                      },
-                    },
-                    {
-                      label: 'Music & Soundtrack Studio',
-                      desc: 'Compose real downloadable .wav tracks',
-                      icon: Music,
-                      color: 'text-pink-500',
-                      onClick: () => {
-                        setStudioMenuOpen(false);
-                        openCreateStudio('music');
-                      },
-                    },
-                    {
-                      label: '3D Worlds & Interactive Games',
-                      desc: 'Three.js 3D scenes & game prototypes',
-                      icon: Gamepad2,
-                      color: 'text-violet-500',
-                      onClick: () => {
-                        setStudioMenuOpen(false);
-                        openCreateStudio('studio3d');
-                      },
-                    },
-                    {
-                      label: 'Slides, Reports & Spreadsheets',
-                      desc: 'Keynote decks, .xlsx sheets & rich docs',
-                      icon: Presentation,
-                      color: 'text-emerald-500',
-                      onClick: () => {
-                        setStudioMenuOpen(false);
-                        openCreateStudio('presentations');
-                      },
-                    },
-                  ].map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.label}
-                        type="button"
-                        onClick={item.onClick}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16213D] text-left transition-colors"
-                      >
-                        <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#141F3A] flex items-center justify-center shrink-0">
-                          <Icon className={`w-4 h-4 ${item.color}`} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {item.label}
-                            </span>
-                            {item.badge && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#2E7BFF]/15 text-[#1D64E8] dark:text-[#7EB0FF] text-[9px] font-bold">
-                                {item.badge}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
-                            {item.desc}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Conversational Voice (2xl+ inline; inside composer & More menu on smaller viewports) */}
+            {/* Sleek Desktop Quick-Access Pills (lg+/xl+ only — keeps ribbon cool & filled with zero overlap) */}
             <button
               type="button"
               onClick={() => {
@@ -5897,38 +5881,130 @@ export default function App() {
                 setConversationalVoiceOpen(true);
                 awardEngagement({ type: 'studio_or_voice' });
               }}
-              className="hidden 2xl:inline-flex min-h-[36px] px-2.5 items-center justify-center gap-1.5 rounded-xl text-slate-600 dark:text-[#A5B4CF] hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#131C33] text-xs font-medium transition-colors whitespace-nowrap shrink-0"
-              title="Conversational Voice Mode — Full-screen hands-free verbal AI discussion"
-              aria-label="Open Conversational Voice Mode"
+              className="hidden lg:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200/80 dark:border-[#1D2D52] bg-white/85 dark:bg-[#0D162E] hover:border-emerald-400/60 hover:text-emerald-600 dark:hover:text-emerald-300 text-xs font-semibold text-slate-700 dark:text-[#DCE5F5] transition-colors whitespace-nowrap shrink-0"
+              title="Open Live Voice Conversation"
             >
-              <AudioLines className="w-4 h-4 text-emerald-500" />
+              <AudioLines className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>Voice</span>
             </button>
 
-            {/* In-thread Find (xl+ inline; inside More menu on phones/tablets) */}
-            {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setStudioInitialPrompt('');
+                setStudioOpen(true);
+                awardEngagement({ type: 'studio_or_voice' });
+              }}
+              className={`hidden lg:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeBuildStatus.busy
+                  ? 'border-[#2E7BFF]/60 bg-[#2E7BFF]/15 text-[#1D64E8] dark:text-[#86B6FF]'
+                  : 'border-slate-200/80 dark:border-[#1D2D52] bg-white/85 dark:bg-[#0D162E] hover:border-[#2E7BFF]/60 text-slate-700 dark:text-[#DCE5F5]'
+              }`}
+              title="Open Code & App Studio IDE"
+            >
+              {activeBuildStatus.busy ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#2E7BFF] animate-spin shrink-0" />
+              ) : (
+                <Code2 className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
+              )}
+              <span>{activeBuildStatus.busy ? `Building ${activeBuildStatus.progress}%` : 'Studio'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShareModalOpen(true);
+                playUiSound('open');
+              }}
+              className="hidden xl:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-indigo-400/35 bg-gradient-to-r from-[#2E7BFF]/12 to-violet-500/12 hover:from-[#2E7BFF]/20 hover:to-violet-500/20 text-xs font-semibold text-[#1D64E8] dark:text-[#A5C8FF] transition-colors whitespace-nowrap shrink-0"
+              title="Share ApexNova AI or this conversation"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Share</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' })}
+              className="hidden md:inline-flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl border border-slate-200/80 dark:border-[#1D2D52] bg-white/85 dark:bg-[#0D162E] hover:border-[#2E7BFF]/60 text-slate-600 dark:text-[#C5D4EE] transition-colors shrink-0"
+              title={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              aria-label={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-500" />}
+            </button>
+
+            {/* Compact New Chat Action (mobile always; desktop only when inside an active chat) */}
+            {showWelcome ? (
               <button
                 type="button"
-                onClick={() => setChatSearchOpen((v) => !v)}
-                className={`hidden xl:inline-flex min-w-[36px] min-h-[36px] px-2.5 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  chatSearchOpen
-                    ? 'border-[#2E7BFF] bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#7EB0FF]'
-                    : 'border-slate-200 dark:border-[#1E2B4A] bg-white/90 dark:bg-[#0D1426] hover:border-[#2E7BFF] text-slate-700 dark:text-[#DCE5F5]'
-                }`}
-                title="Search within this conversation (Ctrl+F)"
-                aria-label="Search within conversation"
+                onClick={handleNewChat}
+                className="lg:hidden min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200/80 dark:border-[#1E2B4A] bg-white/90 dark:bg-[#0D1426] text-slate-700 dark:text-[#DCE5F5] hover:border-[#2E7BFF] shrink-0 transition-colors"
+                title="Start new chat"
+                aria-label="New chat"
               >
-                <Search className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                <span>Find</span>
+                <Plus className="w-4 h-4 text-[#2E7BFF]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="min-w-[40px] min-h-[38px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2E7BFF] to-[#1D64E8] hover:from-[#3B86FF] hover:to-[#256DF0] shadow-[0_0_16px_-4px_rgba(46,123,255,0.6)] text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0"
+                title="New chat"
+                aria-label="New chat"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">New Chat</span>
               </button>
             )}
 
-            {/* Quick 1-Click Copy Share Link Button in Header (xl+ inline; inside More menu on smaller screens) */}
-            <button
-              type="button"
-              disabled={copyingShareLink}
-              onClick={async () => {
-                setCopyingShareLink(true);
+            {/* Sign In button only when signed out (signed-in users have clean Log Out in sidebar + menu) */}
+            {!user && (
+              <button
+                type="button"
+                onClick={handleOpenSignInModal}
+                disabled={authLoading}
+                className="min-h-[38px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1426] hover:border-[#2E7BFF] text-xs font-semibold text-slate-800 dark:text-[#E8EEF9] transition-colors whitespace-nowrap shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                <span>Log In</span>
+              </button>
+            )}
+
+            {/* Sleek Collapsible 3-Dot Workspace Menu (matches clean Left Sidebar architecture — zero overlapping ribbon buttons) */}
+            <HeaderOverflowMenu
+              open={headerMoreOpen}
+              onToggle={() => setHeaderMoreOpen((v) => !v)}
+              onClose={() => setHeaderMoreOpen(false)}
+              menuRef={headerMoreRef}
+              hasMessages={messages.length > 0}
+              activeBuildStatus={activeBuildStatus}
+              onClearBuildNotice={() =>
+                setStudioBuildStatus((prev) => ({
+                  ...prev,
+                  logs: [],
+                  completedNotice: null,
+                  progress: 0,
+                }))
+              }
+              effectiveOffline={effectiveOffline}
+              manualOfflineMode={manualOfflineMode}
+              isDark={isDark}
+              isOwnerAdmin={isOwnerAdmin}
+              ownerTwoFactorVerified={Boolean(ownerTwoFactorStatus?.sessionVerified)}
+              notificationsGranted={notificationsGranted}
+              effectiveUserTier={effectiveUserTier}
+              socialUsername={socialProfile?.username}
+              installedPluginsCount={activeInstalledPlugins.length}
+              copiedSummary={copiedSummary}
+              copyingSummary={copyingSummary}
+              isSignedIn={Boolean(user)}
+              userEmail={user?.email}
+              authLoading={authLoading}
+              onShareSocial={() => {
+                setShareModalOpen(true);
+                playUiSound('open');
+              }}
+              onCopyShareLink={async () => {
                 const writeClip = async (text: string) => {
                   try {
                     await navigator.clipboard.writeText(text);
@@ -5952,7 +6028,7 @@ export default function App() {
                       title:
                         conversations.find((c) => c.id === activeConversationId)?.title ||
                         messages.find((m) => m.role === 'user')?.content.slice(0, 80) ||
-                        'APEXNOVA AI Conversation',
+                        'ApexNova AI Conversation',
                       mode,
                       model: selectedModel,
                       messages,
@@ -5961,51 +6037,139 @@ export default function App() {
                   }
                   const copied = await writeClip(urlToCopy);
                   if (copied) {
-                    setCopiedShareLink(true);
                     playUiSound('copy');
-                    showToast('Conversation share link copied to clipboard!');
-                    window.setTimeout(() => setCopiedShareLink(false), 2200);
+                    showToast('Share link copied to clipboard!');
                   } else {
                     setShareModalOpen(true);
                   }
                 } catch {
                   const copied = await writeClip(window.location.href);
                   if (copied) {
-                    setCopiedShareLink(true);
                     playUiSound('copy');
                     showToast('Current conversation URL copied to clipboard!');
-                    window.setTimeout(() => setCopiedShareLink(false), 2200);
                   } else {
                     setShareModalOpen(true);
                   }
-                } finally {
-                  setCopyingShareLink(false);
                 }
               }}
-              className={`hidden xl:inline-flex min-w-[36px] min-h-[36px] px-2.5 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${
-                copiedShareLink
-                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-[#1E2B4A] bg-white/90 dark:bg-[#0D1426] hover:border-[#2E7BFF] text-slate-700 dark:text-[#DCE5F5]'
-              }`}
-              title="Copy Share Link for the current conversation to clipboard"
-              aria-label="Copy Share Link"
-            >
-              {copyingShareLink ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2E7BFF]" />
-              ) : copiedShareLink ? (
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
-              ) : (
-                <Link2 className="w-3.5 h-3.5 text-[#2E7BFF]" />
-              )}
-              <span>
-                {copiedShareLink ? 'Copied!' : 'Copy Link'}
-              </span>
-            </button>
-
-            {/* Always-Visible Restart App Button */}
-            <button
-              type="button"
-              onClick={() => {
+              onToggleChatSearch={() => setChatSearchOpen((v) => !v)}
+              onCopySummary={() => void handleCopyConversationSummary()}
+              onExportPdf={() => void handleExportConversationPdf()}
+              onOpenMediaStudio={(tab) => {
+                setMediaStudioTab(tab);
+                setMediaStudioInitialPrompt(composerText.trim());
+                setMediaStudioOpen(true);
+                playUiSound('open');
+              }}
+              onOpenShootingStar3D={() => {
+                setShootingStar3DOpen(true);
+                playUiSound('open');
+              }}
+              onOpenCodeStudio={() => {
+                setStudioInitialPrompt('');
+                setStudioOpen(true);
+                awardEngagement({ type: 'studio_or_voice' });
+              }}
+              onOpenCreateStudio={(tab) => openCreateStudio(tab)}
+              onOpenCreatorChannels={() => {
+                setCreatorHubOpen(true);
+                playUiSound('open');
+              }}
+              onOpenFriends={() => {
+                setMultiplayerInitialTab('friends');
+                setMultiplayerHubOpen(true);
+                playUiSound('open');
+              }}
+              onOpenVoiceTalk={() => {
+                setVoiceResumeSessionId(null);
+                setVoiceResumeTurns([]);
+                setConversationalVoiceOpen(true);
+                awardEngagement({ type: 'studio_or_voice' });
+              }}
+              onOpenResearch={() => {
+                setResearchOpen(true);
+                playUiSound('open');
+              }}
+              onOpenGoalWorkflow={() => {
+                setGoalWorkflowTab('goal');
+                setGoalWorkflowInitialPrompt(composerText.trim());
+                setGoalWorkflowOpen(true);
+                playUiSound('open');
+              }}
+              onOpenPluginsHub={() => {
+                setCommunityHubInitialTab('plugins');
+                setCommunityHubOpen(true);
+                playUiSound('open');
+              }}
+              onOpenCouncil={() => {
+                setCouncilInitialPrompt(composerText.trim());
+                setCouncilOpen(true);
+              }}
+              onOpenCommandCenter={() => setCommandCenterOpen(true)}
+              onOpenPlanner={() => setPlannerOpen(true)}
+              onOpenLearning={() => {
+                setLearningOpen(true);
+                playUiSound('open');
+              }}
+              onOpenProductivity={() => {
+                setProductivityOpen(true);
+                playUiSound('open');
+              }}
+              onOpenWorkspaceHub={() => {
+                setWorkspaceTab('answers');
+                setWorkspaceOpen(true);
+                playUiSound('open');
+              }}
+              onOpenPrompts={() => {
+                setPromptsOpen(true);
+                playUiSound('open');
+              }}
+              onOpenProjects={() => {
+                setProjectsOpen(true);
+                playUiSound('open');
+              }}
+              onOpenDiscover={() => {
+                setDiscoverOpen(true);
+                playUiSound('open');
+              }}
+              onOpenWaitingArcade={(game) => {
+                setArcadeInitialGame(game || 'blaster');
+                setWaitingArcadeOpen(true);
+                playUiSound('open');
+              }}
+              onToggleOffline={() => {
+                playUiSound('click');
+                if (isOffline) {
+                  showToast('Wi-Fi is disconnected — APEXNOVA Offline Edge AI is running automatically on-device!');
+                  return;
+                }
+                setManualOfflineMode((prev) => {
+                  const next = !prev;
+                  showToast(
+                    next
+                      ? 'Offline Edge AI Mode ON — answers work 100% locally with zero internet!'
+                      : 'Online Cloud AI Mode restored.'
+                  );
+                  return next;
+                });
+              }}
+              onToggleTheme={() => handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' })}
+              onOpenShop={() => handleOpenShop('store')}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+              onOpenShortcuts={() => setShortcutsModalOpen(true)}
+              onOpenSettings={() => {
+                setSettingsTab('general');
+                setSettingsOpen(true);
+              }}
+              onOpenNotifications={() => setPermissionsHubOpen(true)}
+              onOpenTrustCentre={() => setTrustCentreOpen(true)}
+              onOpenOwner2FA={() => {
+                setOwnerTwoFactorMode(ownerTwoFactorStatus?.sessionVerified ? 'manage' : 'challenge');
+                setOwnerTwoFactorOpen(true);
+              }}
+              onOpenFeedback={() => setFeedbackOpen(true)}
+              onOpenPrivacyPolicy={() => setPrivacyPolicyOpen(true)}
+              onRestartApp={() => {
                 playUiSound('click');
                 try {
                   sessionStorage.removeItem('apexnova_splash_shown_v3');
@@ -6014,561 +6178,10 @@ export default function App() {
                 }
                 window.location.reload();
               }}
-              className="inline-flex min-w-[36px] min-h-[36px] px-2 sm:px-2.5 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white/90 dark:bg-[#0D1426] hover:border-[#2E7BFF] text-slate-700 dark:text-[#DCE5F5] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-              title="Restart APEXNOVA AI cleanly"
-              aria-label="Restart APEXNOVA AI"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
-              <span className="hidden lg:inline">Restart</span>
-            </button>
-
-            {/* Prominent Social Media Share Button in Header (Instagram, Facebook, X/Twitter + Persuasive Post) */}
-            <button
-              type="button"
-              onClick={() => {
-                setShareModalOpen(true);
-                playUiSound('open');
-              }}
-              className="inline-flex min-w-[36px] min-h-[36px] px-2 sm:px-2.5 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#7C3AED] to-[#EC4899] hover:brightness-110 text-white text-xs font-semibold shadow-sm transition-all whitespace-nowrap shrink-0"
-              title="Share this chat or creation to Instagram, Facebook, X / Twitter & WhatsApp"
-              aria-label="Share to social media"
-            >
-              <Share2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Share</span>
-            </button>
-
-            {/* Theme Quick Toggle (xl+ inline; inside More menu on phones/tablets) */}
-            <button
-              type="button"
-              onClick={() => handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' })}
-              className="hidden xl:inline-flex min-w-[36px] min-h-[36px] items-center justify-center rounded-xl text-slate-500 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#131C33] transition-colors shrink-0"
-              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label="Toggle theme"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            {/* Clean More (...) Overflow Menu — cleanly organizes all tools with zero overlap */}
-            <div className="relative" ref={headerMoreRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  setHeaderMoreOpen((v) => !v);
-                  setStudioMenuOpen(false);
-                }}
-                className={`relative w-10 h-10 inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                  headerMoreOpen
-                    ? 'border-[#2E7BFF] bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#7EB0FF]'
-                    : 'border-slate-200/80 dark:border-[#1E2B4A] text-slate-600 dark:text-[#A5B4CF] hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#131C33]'
-                }`}
-                title="More tools, Studios, Hub, Share & Settings"
-                aria-label="More workspace tools"
-                aria-expanded={headerMoreOpen}
-              >
-                <MoreHorizontal className="w-4.5 h-4.5" />
-                {activeBuildStatus.busy && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2E7BFF] animate-pulse" />
-                )}
-              </button>
-
-              {headerMoreOpen && (
-                <div className="absolute right-0 mt-2 w-[min(272px,calc(100vw-24px))] rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1426] shadow-2xl p-1.5 z-50 space-y-0.5 max-h-[80dvh] overflow-y-auto">
-                  {messages.length > 0 && (
-                    <>
-                      <div className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#6E80A3]">
-                        This Chat
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHeaderMoreOpen(false);
-                          setShareModalOpen(true);
-                          playUiSound('open');
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-purple-700 dark:text-pink-300 bg-purple-500/8 hover:bg-purple-500/15 transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <Share2 className="w-4 h-4 text-pink-500" />
-                          <span>Share to Social Media</span>
-                        </span>
-                        <span className="text-[10px] font-semibold opacity-75">IG · FB · X</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHeaderMoreOpen(false);
-                          setChatSearchOpen((v) => !v);
-                        }}
-                        className="lg:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <Search className="w-4 h-4 text-[#2E7BFF]" />
-                          <span>Find in Conversation</span>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={copyingSummary}
-                        onClick={() => {
-                          setHeaderMoreOpen(false);
-                          void handleCopyConversationSummary();
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors disabled:opacity-50"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          {copiedSummary ? (
-                            <ClipboardCheck className="w-4 h-4 text-emerald-500" />
-                          ) : (
-                            <FileText className="w-4 h-4 text-[#2E7BFF]" />
-                          )}
-                          <span>{copiedSummary ? 'Summary Copied' : 'Copy Summary'}</span>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHeaderMoreOpen(false);
-                          void handleExportConversationPdf();
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          <Download className="w-4 h-4 text-emerald-500" />
-                          <span>Export Chat as PDF</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400">.PDF</span>
-                      </button>
-                      <div className="my-1 border-t border-slate-200/80 dark:border-[#1B2742]" />
-                    </>
-                  )}
-
-                  <div className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#6E80A3]">
-                    Studios, Channels &amp; Offline AI
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setCreatorHubOpen(true);
-                      playUiSound('open');
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Tv className="w-4 h-4 text-fuchsia-500" />
-                      <span>Creator Channels &amp; Publishing</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-fuchsia-500">NEW</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setManualOfflineMode((prev) => {
-                        const next = !prev;
-                        playUiSound('click');
-                        showToast(
-                          next
-                            ? 'Offline Edge AI Mode ON — answers work 100% locally with zero internet!'
-                            : 'Online Cloud AI Mode restored.'
-                        );
-                        return next;
-                      });
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      {effectiveOffline ? (
-                        <WifiOff className="w-4 h-4 text-amber-500" />
-                      ) : (
-                        <Wifi className="w-4 h-4 text-emerald-500" />
-                      )}
-                      <span>{manualOfflineMode ? 'Switch Back to Online AI' : 'Use Offline Edge AI Mode'}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setHeaderMoreOpen(false);
-                      try {
-                        let urlToCopy = window.location.href;
-                        if (messages.length > 0 && !effectiveOffline) {
-                          const created = await createPublicConversationShare({
-                            title:
-                              conversations.find((c) => c.id === activeConversationId)?.title ||
-                              'APEXNOVA AI Conversation',
-                            mode,
-                            model: selectedModel,
-                            messages,
-                          });
-                          urlToCopy = created.shareUrl;
-                        }
-                        await navigator.clipboard.writeText(urlToCopy);
-                        playUiSound('copy');
-                        showToast('Share link copied to clipboard!');
-                      } catch {
-                        showToast('Unable to copy link automatically.');
-                      }
-                    }}
-                    className="sm:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Link2 className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Copy Share Link</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setCommunityHubInitialTab('plugins');
-                      setCommunityHubOpen(true);
-                      playUiSound('open');
-                    }}
-                    className="xl:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Puzzle className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Plugins &amp; Assistants Hub</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setStudioInitialPrompt('');
-                      setStudioOpen(true);
-                      awardEngagement({ type: 'studio_or_voice' });
-                    }}
-                    className="md:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Sparkles className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Studio IDE &amp; Creator Lab</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setVoiceResumeSessionId(null);
-                      setVoiceResumeTurns([]);
-                      setConversationalVoiceOpen(true);
-                      awardEngagement({ type: 'studio_or_voice' });
-                    }}
-                    className="xl:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <AudioLines className="w-4 h-4 text-emerald-500" />
-                      <span>Voice Talk Mode</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setCommandCenterOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <LayoutDashboard className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Command Center</span>
-                    </span>
-                    <span className="hidden sm:inline text-[10px] font-mono text-slate-400">⌃⇧C</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setCouncilInitialPrompt(composerText.trim());
-                      setCouncilOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Users className="w-4 h-4 text-violet-500" />
-                      <span>APEX COUNCIL (3 Minds)</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setWaitingArcadeOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Gamepad2 className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Waiting Lounge Arcade</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setPlannerOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Calendar className="w-4 h-4 text-emerald-500" />
-                      <span>Calm Planner</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      handleOpenShop('store');
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <ShoppingBag className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>{effectiveUserTier === 'free' ? 'Upgrade / APEXNOVA Shop' : 'APEXNOVA Shop'}</span>
-                    </span>
-                  </button>
-
-                  <div className="my-1 border-t border-slate-200/80 dark:border-[#1B2742]" />
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' });
-                    }}
-                    className="lg:hidden w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-[#2E7BFF]" />}
-                      <span>{isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setCommandPaletteOpen(true);
-                    }}
-                    className="hidden sm:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Command className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Command Palette</span>
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">⌘K</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setShortcutsModalOpen(true);
-                    }}
-                    className="hidden sm:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Keyboard className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Keyboard Shortcuts</span>
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">⌃/</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setPermissionsHubOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Bell className="w-4 h-4 text-amber-500" />
-                      <span>Notifications &amp; Access</span>
-                    </span>
-                    {!notificationsGranted && <span className="w-2 h-2 rounded-full bg-amber-500" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setTrustCentreOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                      <span>Trust Centre &amp; Privacy</span>
-                    </span>
-                  </button>
-
-                  {isOwnerAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHeaderMoreOpen(false);
-                        setOwnerTwoFactorMode(
-                          ownerTwoFactorStatus?.sessionVerified ? 'manage' : 'challenge'
-                        );
-                        setOwnerTwoFactorOpen(true);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                    >
-                      <span className="inline-flex items-center gap-2.5">
-                        <Lock className="w-4 h-4 text-emerald-500" />
-                        <span>
-                          {ownerTwoFactorStatus?.sessionVerified
-                            ? 'Founder 2FA (Verified)'
-                            : 'Founder 2FA Security'}
-                        </span>
-                      </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setFeedbackOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <MessageSquarePlus className="w-4 h-4 text-slate-500 dark:text-[#94A3C2]" />
-                      <span>{isOwnerAdmin ? 'Owner Feedback Inbox' : 'Send Feedback'}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setSettingsTab('general');
-                      setSettingsOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Settings className="w-4 h-4 text-slate-500 dark:text-[#94A3C2]" />
-                      <span>Settings &amp; Personalization</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setPrivacyPolicyOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#16213D] transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Shield className="w-4 h-4 shrink-0" />
-                      <span>Privacy Policy &amp; Terms</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      playUiSound('click');
-                      try {
-                        sessionStorage.removeItem('apexnova_splash_shown_v3');
-                      } catch {
-                        // ignore
-                      }
-                      window.location.reload();
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#1D64E8] dark:text-[#7EB0FF] hover:bg-[#2E7BFF]/10 transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <RotateCcw className="w-4 h-4 shrink-0" />
-                      <span>Restart APEXNOVA AI</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setDeleteMyDataOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Trash2 className="w-4 h-4 shrink-0" />
-                      <span>Delete My Data</span>
-                    </span>
-                  </button>
-
-                  <div className="my-1 border-t border-slate-200 dark:border-[#1E2B4A]" />
-
-                  {user ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHeaderMoreOpen(false);
-                        void handleSignOut();
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-red-600 dark:text-red-300 hover:bg-red-500/10 transition-colors"
-                    >
-                      <span className="inline-flex items-center gap-2.5 min-w-0">
-                        <LogOut className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Log Out ({user.email || 'Account'})</span>
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHeaderMoreOpen(false);
-                        handleOpenSignInModal();
-                      }}
-                      disabled={authLoading}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#1D64E8] dark:text-[#7EB0FF] hover:bg-[#2E7BFF]/10 transition-colors"
-                    >
-                      <span className="inline-flex items-center gap-2.5">
-                        <LogIn className="w-4 h-4 shrink-0" />
-                        <span>Log In with Account</span>
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {!user ? (
-              <button
-                type="button"
-                onClick={handleOpenSignInModal}
-                disabled={authLoading}
-                className="min-h-[40px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1426] hover:border-[#2E7BFF] text-xs font-semibold text-slate-800 dark:text-[#E8EEF9] transition-colors whitespace-nowrap shrink-0"
-              >
-                <LogIn className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                <span>Log In</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                className="w-10 h-10 sm:w-auto sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1426] hover:border-red-500/50 hover:text-red-600 dark:hover:text-red-300 text-xs font-semibold text-slate-700 dark:text-[#DCE5F5] transition-colors whitespace-nowrap shrink-0"
-                title="Log Out"
-                aria-label="Log Out"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Log Out</span>
-              </button>
-            )}
-
-            {!showWelcome && (
-              <button
-                type="button"
-                onClick={handleNewChat}
-                className="w-10 h-10 sm:w-auto sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                title="New chat"
-                aria-label="New chat"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">New Chat</span>
-              </button>
-            )}
+              onOpenDeleteData={() => setDeleteMyDataOpen(true)}
+              onSignIn={handleOpenSignInModal}
+              onSignOut={() => void handleSignOut()}
+            />
           </div>
         </header>
 
@@ -6657,6 +6270,18 @@ export default function App() {
                   return <Bug className={cls} />;
                 case 'Lightbulb':
                   return <Lightbulb className={cls} />;
+                case 'Film':
+                  return <Film className="w-4 h-4 text-purple-500 shrink-0" />;
+                case 'Gamepad2':
+                  return <Gamepad2 className="w-4 h-4 text-amber-500 shrink-0" />;
+                case 'Layers':
+                  return <Layers className="w-4 h-4 text-fuchsia-500 shrink-0" />;
+                case 'Users':
+                  return <Users className="w-4 h-4 text-violet-500 shrink-0" />;
+                case 'Presentation':
+                  return <Presentation className="w-4 h-4 text-indigo-500 shrink-0" />;
+                case 'Music':
+                  return <Music className="w-4 h-4 text-pink-500 shrink-0" />;
               }
             };
 
@@ -6671,6 +6296,45 @@ export default function App() {
               if (card.id === 'build-website') {
                 setStudioInitialPrompt('');
                 setStudioOpen(true);
+                return;
+              }
+              if (card.id === 'flow-video') {
+                setMediaStudioTab('video');
+                setMediaStudioInitialPrompt(composerText.trim());
+                setMediaStudioOpen(true);
+                playUiSound('open');
+                return;
+              }
+              if (card.id === 'visual-studio') {
+                setMediaStudioTab('image');
+                setMediaStudioInitialPrompt(composerText.trim());
+                setMediaStudioOpen(true);
+                playUiSound('open');
+                return;
+              }
+              if (card.id === 'multi-output-pack') {
+                setGoalWorkflowTab('multi');
+                setGoalWorkflowInitialPrompt(composerText.trim());
+                setGoalWorkflowOpen(true);
+                playUiSound('open');
+                return;
+              }
+              if (card.id === 'apex-council') {
+                setCouncilInitialPrompt(composerText.trim());
+                setCouncilOpen(true);
+                playUiSound('open');
+                return;
+              }
+              if (card.id === 'excel-studio') {
+                openCreateStudio('spreadsheets');
+                return;
+              }
+              if (card.id === 'slides-docs-studio') {
+                openCreateStudio('presentations');
+                return;
+              }
+              if (card.id === 'music-studio') {
+                openCreateStudio('music');
                 return;
               }
               if (card.id === 'research-topic') {
@@ -6702,7 +6366,7 @@ export default function App() {
             return (
               <main
                 ref={welcomeScrollRef}
-                className={`relative flex-1 overflow-y-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-8 pb-safe`}
+                className="relative flex-1 overflow-y-auto apex-scroll px-3.5 sm:px-6 pt-5 sm:pt-7 pb-8 pb-safe"
               >
                 {/* Subtle signature ApexNova ambient midnight radial glow in dark mode */}
                 <div
@@ -6714,8 +6378,8 @@ export default function App() {
                   aria-hidden="true"
                 />
 
-                <div className="relative w-full max-w-4xl mx-auto flex flex-col items-center space-y-5 sm:space-y-6">
-                  {/* 1. Compact Zero-Shift Header — Keeps Chat Composer Immediately Visible & Focused on First Frame */}
+                <div className="relative w-full max-w-4xl mx-auto flex flex-col items-center space-y-4 sm:space-y-6">
+                  {/* 1. Clean Chat-First Header — Purposeful, Calm, and Immediately Focused on Mobile & Desktop */}
                   {(() => {
                     const streakDays = computeStreakDays(activityStats.activeDays);
                     const progression = computeCreatorProgression({
@@ -6742,8 +6406,8 @@ export default function App() {
                             {greeting.headline}
                           </h1>
                         </div>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-[#96A6C4]">
-                          {greeting.subtitle}
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-[#96A6C4] max-w-xl">
+                          Turn questions, ideas and goals into useful results.
                           {activeProject ? ` · Project: ${activeProject.name}` : ''}
                         </p>
 
@@ -6807,70 +6471,44 @@ export default function App() {
                         </button>
                       </div>
                     )}
-                    {/* BYOK / Founder / Guest Mode Status Strip */}
-                    <div className="rounded-xl border border-slate-200/90 dark:border-[#1E2B4A] bg-white/85 dark:bg-[#0B1222] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      {aiAccessMode === 'personal_key' ? (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                            <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                            <span>Using Your Gemini API Key</span>
-                          </span>
-                          <span className="text-slate-500 dark:text-[#8E9FBE]">
-                            · Your chats use your Gemini API quota. Google’s limits apply.
-                          </span>
-                        </div>
-                      ) : isFounderSession ? (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                            <span>Founder Mode — Server Gemini &amp; OpenAI Active</span>
-                          </span>
-                          <span className="text-slate-500 dark:text-[#8E9FBE]">
-                            · Server keys connected automatically
-                          </span>
-                        </div>
-                      ) : (
+                    {/* Clean ApexNova AI Access Strip (guest allowance only — zero third-party or API-key nag clutter) */}
+                    {!isFounderSession && aiAccessMode === 'guest' && (
+                      <div className="rounded-xl border border-slate-200/80 dark:border-[#1C2A48] bg-white/85 dark:bg-[#0B1222]/90 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 tabular-nums">
                           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                             <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
                             <span>
-                              Guest Mode — {guestQuota ? guestQuota.remaining : 5} of{' '}
-                              {guestQuota ? guestQuota.limit : 5} questions remaining today
+                              ApexNova AI · {guestQuota ? guestQuota.remaining : 100} of{' '}
+                              {guestQuota ? guestQuota.limit : 100} free chats remaining today
                             </span>
                           </span>
                           {guestQuota && guestQuota.remaining <= 0 && (
                             <span className="text-amber-600 dark:text-amber-300 font-medium">
-                              · You’ve used your 5 guest questions for today.
+                              · Daily free limit reached.
                             </span>
                           )}
                         </div>
-                      )}
-                      {(!isFounderSession || aiAccessMode === 'personal_key') && (
                         <div className="flex items-center gap-3 shrink-0">
-                          {Boolean(user) && !isFounderSession && (
+                          {!user ? (
                             <button
                               type="button"
-                              onClick={() => handleOpenAddOrChangeKeyModal('founder', false)}
-                              className="text-xs font-semibold text-amber-600 dark:text-amber-300 hover:underline whitespace-nowrap"
+                              onClick={handleOpenSignInModal}
+                              className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
                             >
-                              Founder Code
+                              Sign In
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenShop('store')}
+                              className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
+                            >
+                              Upgrade Plan
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOpenAddOrChangeKeyModal(
-                                'enter',
-                                aiAccessMode === 'personal_key'
-                              )
-                            }
-                            className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
-                          >
-                            {aiAccessMode === 'personal_key' ? 'Change Key' : 'Add My Gemini Key'}
-                          </button>
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                     {aiAccessMode === 'guest' && !isFounderSession && guestReminderText && (
                       <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/8 dark:bg-[#0D1833] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-[#C5D2E8]">
                         <span className="tabular-nums">{guestReminderText}</span>
@@ -6972,6 +6610,53 @@ export default function App() {
                       }}
                     />
 
+                    {/* Contextual Smart Task Intent Suggestion (appears only when user types a matching task) */}
+                    {(() => {
+                      const detected = detectTaskIntent(composerText);
+                      if (!detected) return null;
+                      return (
+                        <div className="rounded-xl border border-[#2E7BFF]/35 bg-[#2E7BFF]/8 dark:bg-[#0E1935] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-700 dark:text-[#C8D6F0] min-w-0">
+                            <strong className="text-slate-950 dark:text-white">{detected.label}:</strong>{' '}
+                            {detected.hint}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const promptVal = composerText.trim();
+                              if (detected.kind === 'image') {
+                                setMediaStudioTab('image');
+                                setMediaStudioInitialPrompt(promptVal);
+                                setMediaStudioOpen(true);
+                              } else if (detected.kind === 'video') {
+                                setMediaStudioTab('video');
+                                setMediaStudioInitialPrompt(promptVal);
+                                setMediaStudioOpen(true);
+                              } else if (detected.kind === 'goal_workflow') {
+                                setGoalWorkflowTab('goal');
+                                setGoalWorkflowInitialPrompt(promptVal);
+                                setGoalWorkflowOpen(true);
+                              } else if (detected.kind === 'multi_output') {
+                                setGoalWorkflowTab('multi');
+                                setGoalWorkflowInitialPrompt(promptVal);
+                                setGoalWorkflowOpen(true);
+                              } else if (detected.kind === 'research') {
+                                setWebSearchEnabled(true);
+                                handleSelectMode('research');
+                                showToast('Deep Research mode enabled with live web grounding.');
+                              } else if (detected.kind === 'coding') {
+                                setStudioInitialPrompt(promptVal);
+                                setStudioOpen(true);
+                              }
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white font-semibold whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            {detected.actionLabel}
+                          </button>
+                        </div>
+                      );
+                    })()}
+
                     {/* Intelligent Mode Selector directly under the composer (sm+ inline; phones pick AI Mode inside Tools) */}
                     <div className="hidden sm:flex flex-col items-center gap-1.5">
                       <ModeSelector activeMode={mode} onSelect={handleSelectMode} compact />
@@ -7059,9 +6744,9 @@ export default function App() {
                     );
                   })()}
 
-                  {/* Tasteful, Dismissible Free-Plan Upgrade Ribbon */}
+                  {/* Tasteful, Dismissible Free-Plan Upgrade Ribbon (desktop/tablet only to keep mobile home uncluttered) */}
                   {effectiveUserTier === 'free' && !freeHomeBannerDismissed && (
-                    <div className="w-full max-w-3xl rounded-2xl border border-[#2E7BFF]/30 bg-white/95 dark:bg-[#0B1328]/95 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="hidden sm:flex w-full max-w-3xl rounded-2xl border border-[#2E7BFF]/30 bg-white/95 dark:bg-[#0B1328]/95 px-3.5 py-3 flex-wrap items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <Crown className="w-4 h-4 text-[#2E7BFF] shrink-0" />
                         <div className="text-xs text-slate-700 dark:text-[#CBD6EC] leading-snug">
@@ -7093,8 +6778,83 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Organized Tabbed Explore Workspace — keeps phone & desktop calm, scannable, and overlap-free */}
-                  <section className="w-full pt-2 space-y-4 border-t border-slate-200/70 dark:border-[#141E36]">
+                  {/* Mobile 1-Tap Creation Bar — instant access to ApexNova's creation studios on phones */}
+                  <section className="md:hidden w-full pt-1">
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar">
+                      {[
+                        {
+                          label: 'Flow Video',
+                          icon: Film,
+                          color: 'text-purple-500',
+                          onClick: () => {
+                            setMediaStudioTab('video');
+                            setMediaStudioInitialPrompt(composerText.trim());
+                            setMediaStudioOpen(true);
+                          },
+                        },
+                        {
+                          label: 'Free Image',
+                          icon: ImageIcon,
+                          color: 'text-sky-500',
+                          onClick: () => {
+                            setMediaStudioTab('image');
+                            setMediaStudioInitialPrompt(composerText.trim());
+                            setMediaStudioOpen(true);
+                          },
+                        },
+                        {
+                          label: 'Build App',
+                          icon: Code2,
+                          color: 'text-[#2E7BFF]',
+                          onClick: () => {
+                            setStudioInitialPrompt('');
+                            setStudioOpen(true);
+                          },
+                        },
+                        {
+                          label: 'Multi-Pack',
+                          icon: Layers,
+                          color: 'text-fuchsia-500',
+                          onClick: () => {
+                            setGoalWorkflowTab('multi');
+                            setGoalWorkflowInitialPrompt(composerText.trim());
+                            setGoalWorkflowOpen(true);
+                          },
+                        },
+                        {
+                          label: 'AI Council',
+                          icon: Users,
+                          color: 'text-violet-500',
+                          onClick: () => {
+                            setCouncilInitialPrompt(composerText.trim());
+                            setCouncilOpen(true);
+                          },
+                        },
+                        {
+                          label: 'Excel .xlsx',
+                          icon: FileSpreadsheet,
+                          color: 'text-emerald-500',
+                          onClick: () => openCreateStudio('spreadsheets'),
+                        },
+                      ].map((chip) => {
+                        const Icon = chip.icon;
+                        return (
+                          <button
+                            key={chip.label}
+                            type="button"
+                            onClick={chip.onClick}
+                            className="shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-[#1B2744] bg-white/95 dark:bg-[#0B1224]/95 text-xs font-semibold text-slate-800 dark:text-white active:scale-[0.98]"
+                          >
+                            <Icon className={`w-3.5 h-3.5 ${chip.color}`} />
+                            <span>{chip.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Organized Tabbed Explore Workspace — desktop/tablet inline; on phones use the clean 3-line menu drawer */}
+                  <section className="hidden md:block w-full pt-2 space-y-4 border-t border-slate-200/70 dark:border-[#141E36]">
                     <div className="flex items-center justify-center">
                       <div
                         role="tablist"
@@ -7315,17 +7075,47 @@ export default function App() {
                             },
                             {
                               label: 'Image Studio',
-                              sub: 'Zero watermarks',
+                              sub: 'Free HD + Pro photoreal',
                               icon: ImageIcon,
                               color: 'text-sky-500',
-                              onClick: () => openCreateStudio('visual'),
+                              onClick: () => {
+                                setMediaStudioTab('image');
+                                setMediaStudioInitialPrompt(composerText.trim());
+                                setMediaStudioOpen(true);
+                              },
                             },
                             {
-                              label: 'Video Studio',
-                              sub: 'Export .webm clip',
+                              label: 'ApexNova Flow',
+                              sub: 'Free .webm + Pro MP4',
                               icon: Film,
                               color: 'text-purple-500',
-                              onClick: () => openCreateStudio('video'),
+                              onClick: () => {
+                                setMediaStudioTab('video');
+                                setMediaStudioInitialPrompt(composerText.trim());
+                                setMediaStudioOpen(true);
+                              },
+                            },
+                            {
+                              label: 'Multi-Output Pack',
+                              sub: '5 deliverables, 1 prompt',
+                              icon: Layers,
+                              color: 'text-fuchsia-500',
+                              onClick: () => {
+                                setGoalWorkflowTab('multi');
+                                setGoalWorkflowInitialPrompt(composerText.trim());
+                                setGoalWorkflowOpen(true);
+                              },
+                            },
+                            {
+                              label: 'Goal-to-Result',
+                              sub: 'Trackable AI action plan',
+                              icon: Target,
+                              color: 'text-cyan-500',
+                              onClick: () => {
+                                setGoalWorkflowTab('goal');
+                                setGoalWorkflowInitialPrompt(composerText.trim());
+                                setGoalWorkflowOpen(true);
+                              },
                             },
                             {
                               label: 'Spreadsheet',
@@ -7361,6 +7151,22 @@ export default function App() {
                               icon: Music,
                               color: 'text-pink-500',
                               onClick: () => openCreateStudio('music'),
+                            },
+                            {
+                              label: 'Live Maps AI',
+                              sub: 'Places, pins & routes',
+                              icon: MapPin,
+                              color: 'text-rose-500',
+                              onClick: () => setMapsExplorerOpen(true),
+                            },
+                            {
+                              label: 'Offline Edge AI',
+                              sub: 'Works with zero Wi-Fi',
+                              icon: WifiOff,
+                              color: 'text-amber-500',
+                              onClick: () => {
+                                setManualOfflineMode((prev) => !prev);
+                              },
                             },
                           ].map((tile) => {
                             const Icon = tile.icon;
@@ -7807,7 +7613,7 @@ export default function App() {
             <main
               ref={scrollContainerRef}
               onScroll={handleMessagesScroll}
-              className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-7"
+              className="flex-1 overflow-y-auto apex-scroll px-3.5 sm:px-6 py-5 sm:py-7"
             >
               <div
                 className={`max-w-3xl mx-auto pb-14 ${
@@ -7893,6 +7699,7 @@ export default function App() {
                           setComposerText(mediaPrompt);
                           openCreateStudio(tab);
                         }}
+                        onOpenPaidKeyUpgrade={() => handleOpenAddOrChangeKeyModal('enter')}
                         onOpenMapsExplorer={() => setMapsExplorerOpen(true)}
                         onNotify={showToast}
                       />
@@ -7973,64 +7780,44 @@ export default function App() {
                 <div className="hidden sm:block">
                   <ModeSelector activeMode={mode} onSelect={handleSelectMode} compact />
                 </div>
-                {/* BYOK / Founder / Guest Mode Status Strip */}
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
-                  {aiAccessMode === 'personal_key' ? (
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                        <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                        <span>Using Your Gemini API Key</span>
-                      </span>
-                      <span className="text-slate-500 dark:text-[#8E9FBE]">
-                        · Your chats use your Gemini API quota. Google’s limits apply.
-                      </span>
-                    </div>
-                  ) : isFounderSession ? (
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span>Founder Mode — Server Gemini &amp; OpenAI Active</span>
-                      </span>
-                    </div>
-                  ) : (
+                {/* Clean ApexNova AI Access Strip (only when on free guest allowance — zero Gemini/API-key clutter) */}
+                {!isFounderSession && aiAccessMode === 'guest' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 tabular-nums">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-[#E2EAF8]">
                         <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
                         <span>
-                          Guest Mode — {guestQuota ? guestQuota.remaining : 5} of{' '}
-                          {guestQuota ? guestQuota.limit : 5} questions remaining today
+                          ApexNova AI · {guestQuota ? guestQuota.remaining : 100} of{' '}
+                          {guestQuota ? guestQuota.limit : 100} free chats remaining today
                         </span>
                       </span>
                       {guestQuota && guestQuota.remaining <= 0 && (
                         <span className="text-amber-600 dark:text-amber-300 font-medium">
-                          · You’ve used your 5 guest questions for today.
+                          · Daily free limit reached.
                         </span>
                       )}
                     </div>
-                  )}
-                  {(!isFounderSession || aiAccessMode === 'personal_key') && (
                     <div className="flex items-center gap-3 shrink-0">
-                      {Boolean(user) && !isFounderSession && (
+                      {!user ? (
                         <button
                           type="button"
-                          onClick={() => handleOpenAddOrChangeKeyModal('founder', false)}
-                          className="text-xs font-semibold text-amber-600 dark:text-amber-300 hover:underline whitespace-nowrap"
+                          onClick={handleOpenSignInModal}
+                          className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
                         >
-                          Founder Code
+                          Sign In
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenShop('store')}
+                          className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
+                        >
+                          Upgrade Plan
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenAddOrChangeKeyModal('enter', aiAccessMode === 'personal_key')
-                        }
-                        className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
-                      >
-                        {aiAccessMode === 'personal_key' ? 'Change Key' : 'Add My Gemini Key'}
-                      </button>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
                 {aiAccessMode === 'guest' && !isFounderSession && guestReminderText && (
                   <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/8 dark:bg-[#0D1833] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-[#C5D2E8]">
                     <span className="tabular-nums">{guestReminderText}</span>
@@ -8106,7 +7893,7 @@ export default function App() {
                   isStreaming={isStreaming}
                   fileTriggerSignal={fileTriggerSignal}
                   focusTriggerSignal={focusTriggerSignal}
-                  placeholder={`Message APEXNOVA AI (${MODE_MAP[mode].label})...`}
+                  placeholder={`Message ApexNova AI (${MODE_MAP[mode].label})...`}
                   onNotify={showToast}
                   piiShieldEnabled={Boolean(experiencePrefs.piiShieldEnabled)}
                   onTogglePiiShield={() => {
@@ -8136,83 +7923,42 @@ export default function App() {
           </div>
         )}
 
-        {/* Clean 4-Tab Mobile Bottom Bar on Home (hidden inside active chat like ChatGPT so messages & composer have maximum space) */}
-        {showWelcome && (
-          <nav
-            aria-label="Mobile navigation"
-            className="md:hidden shrink-0 border-t border-slate-200/80 dark:border-[#141E36] bg-white/95 dark:bg-[#080E1E]/95 backdrop-blur-md pb-safe"
-          >
-            <div className="grid grid-cols-4 h-[56px] items-center px-1 gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerAndroidHaptic();
-                  setSidebarOpen(true);
-                }}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-colors ${
-                  sidebarOpen ? 'text-[#2E7BFF] font-semibold' : 'text-slate-600 dark:text-[#9AA9C6]'
-                }`}
-              >
-                <MessageSquare className="w-4.5 h-4.5" />
-                <span className="text-[11px] font-medium leading-none">Chats</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerAndroidHaptic();
-                  setCommunityHubInitialTab('plugins');
-                  setCommunityHubOpen(true);
-                }}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-colors ${
-                  communityHubOpen ? 'text-[#2E7BFF] font-semibold' : 'text-slate-600 dark:text-[#9AA9C6]'
-                }`}
-              >
-                <Puzzle className="w-4.5 h-4.5" />
-                <span className="text-[11px] font-medium leading-none">Hub</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerAndroidHaptic();
-                  recordFeatureUse('command');
-                  setCommandCenterOpen(true);
-                }}
-                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-colors ${
-                  commandCenterOpen || activeBuildStatus.busy
-                    ? 'text-[#2E7BFF] font-semibold'
-                    : 'text-slate-600 dark:text-[#9AA9C6]'
-                }`}
-              >
-                <Sparkles className="w-4.5 h-4.5" />
-                <span className="text-[11px] font-medium leading-none">Studios</span>
-                {activeBuildStatus.busy && (
-                  <span
-                    aria-label="Build in progress"
-                    className="absolute top-1.5 right-4 w-1.5 h-1.5 rounded-full bg-[#2E7BFF]"
-                  />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerAndroidHaptic();
-                  setProfileIsOnboarding(false);
-                  setProfileModalOpen(true);
-                }}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-colors ${
-                  profileModalOpen ? 'text-[#2E7BFF] font-semibold' : 'text-slate-600 dark:text-[#9AA9C6]'
-                }`}
-              >
-                <UserIcon className="w-4.5 h-4.5" />
-                <span className="text-[11px] font-medium leading-none">Profile</span>
-              </button>
-            </div>
-          </nav>
-        )}
       </div>
 
       {/* Lazy-Loaded Modals (fetched on demand to keep initial bundle ultra-fast) */}
       <Suspense fallback={null}>
+        {mediaStudioOpen && (
+          <MediaCreationStudioModal
+            open={mediaStudioOpen}
+            initialTab={mediaStudioTab}
+            initialPrompt={mediaStudioInitialPrompt}
+            onClose={() => setMediaStudioOpen(false)}
+            onOpenApiKeySettings={() => {
+              handleOpenAddOrChangeKeyModal('enter');
+            }}
+            onNotify={showToast}
+          />
+        )}
+        {goalWorkflowOpen && (
+          <GoalWorkflowModal
+            open={goalWorkflowOpen}
+            initialTab={goalWorkflowTab}
+            initialPrompt={goalWorkflowInitialPrompt}
+            activeProjectId={activeProjectId}
+            activeModel={selectedModel}
+            onClose={() => setGoalWorkflowOpen(false)}
+            onRunPromptInChat={(promptText) => {
+              setComposerText(promptText);
+              void handleSubmitComposer(promptText);
+            }}
+            onOpenImageStudioWithPrompt={(promptText) => {
+              setMediaStudioTab('image');
+              setMediaStudioInitialPrompt(promptText);
+              setMediaStudioOpen(true);
+            }}
+            onNotify={showToast}
+          />
+        )}
         {visualStudioOpen && (
           <VisualStudioModal
             open={visualStudioOpen}
@@ -8521,6 +8267,7 @@ export default function App() {
             loadingGuestQuota={loadingGuestQuota}
             isChangingExistingKey={keyModalChanging}
             isSignedIn={Boolean(user)}
+            isOwnerAdmin={isOwnerAdmin}
             onKeyConnected={handlePersonalKeyConnected}
             onOpenFounderSignIn={() => {
               setKeyModalOpen(false);
@@ -8887,14 +8634,25 @@ export default function App() {
         {waitingArcadeOpen && (
           <WaitingArcadeModal
             open={waitingArcadeOpen}
+            initialGame={arcadeInitialGame}
             onClose={() => setWaitingArcadeOpen(false)}
-            buildBusy={activeBuildStatus.busy}
-            buildLabel={activeBuildStatus.label}
+            buildBusy={isStreaming || activeBuildStatus.busy}
+            buildLabel={
+              activeBuildStatus.busy
+                ? activeBuildStatus.label
+                : isStreaming
+                ? 'ApexNova AI is generating your answer…'
+                : activeBuildStatus.label
+            }
             buildCompletedMessage={activeBuildStatus.completedNotice}
             onReturnToBuild={() => {
               setWaitingArcadeOpen(false);
               setStudioBuildStatus((prev) => ({ ...prev, completedNotice: null }));
               setChatCompletedNotice(null);
+            }}
+            onOpenShootingStar3D={() => {
+              setShootingStar3DOpen(true);
+              playUiSound('open');
             }}
             onEarnXp={(xp, reason) => {
               awardEngagement({ type: 'arcade', bonusXp: xp });
@@ -8998,7 +8756,7 @@ export default function App() {
                 .map((m) => ({ role: m.role, content: m.content }));
               if (transcript.length === 0) return '';
               const activeTitle =
-                conversations.find((c) => c.id === activeConversationId)?.title || 'APEXNOVA AI Chat';
+                conversations.find((c) => c.id === activeConversationId)?.title || 'ApexNova AI Chat';
               const md = await requestConversationSummary({
                 title: activeTitle,
                 messages: transcript,
@@ -9080,7 +8838,7 @@ export default function App() {
             title={
               conversations.find((c) => c.id === activeConversationId)?.title ||
               messages.find((m) => m.role === 'user')?.content.slice(0, 80) ||
-              'APEXNOVA AI Conversation'
+              'ApexNova AI Conversation'
             }
             mode={mode}
             model={selectedModel}
@@ -9231,7 +8989,7 @@ export default function App() {
               showToast(
                 assistant
                   ? `Active assistant: ${assistant.name} (${assistant.isOfficial ? 'Official' : 'Community'})`
-                  : 'Switched back to default APEXNOVA AI'
+                  : 'Switched back to default ApexNova AI'
               );
             }}
             onSendToolOutputToChat={(plugin: CommunityPlugin, toolInput: string, toolOutput: string) => {
@@ -9245,6 +9003,58 @@ export default function App() {
             onNotify={showToast}
             initialTab={communityHubInitialTab}
           />
+        )}
+        {/* Shooting Star 3D Waiting Lounge Experience with dedicated 0-100% loading screen */}
+        {shootingStar3DOpen && (
+          <Suspense
+            fallback={
+              <ShootingStarLoadingScreen
+                fullScreen
+                aiWorking={isStreaming || activeBuildStatus.busy}
+                aiStatusLabel={
+                  activeBuildStatus.busy
+                    ? activeBuildStatus.label
+                    : 'ApexNova AI is generating your answer in the background…'
+                }
+                onClose={() => setShootingStar3DOpen(false)}
+                onOpenArcade={() => {
+                  setShootingStar3DOpen(false);
+                  setWaitingArcadeOpen(true);
+                }}
+              />
+            }
+          >
+            <Website3DShowcase
+              isDark={isDark}
+              fullScreen
+              autoPlayCutscene
+              aiWorking={isStreaming || activeBuildStatus.busy}
+              aiStatusLabel={
+                activeBuildStatus.busy
+                  ? activeBuildStatus.label
+                  : 'ApexNova AI is generating your answer in the background…'
+              }
+              onCloseFullScreen={() => setShootingStar3DOpen(false)}
+              onOpenArcade={() => {
+                setShootingStar3DOpen(false);
+                setWaitingArcadeOpen(true);
+              }}
+              onLaunchFeature={(opts) => {
+                setShootingStar3DOpen(false);
+                if (opts.action === 'creator') {
+                  setCreatorHubOpen(true);
+                } else if (opts.action === 'multiplayer') {
+                  setMultiplayerInitialTab('servers');
+                  setMultiplayerHubOpen(true);
+                } else if (opts.action === 'contact') {
+                  navigateTo('/contact');
+                } else {
+                  if (opts.mode) setMode(opts.mode);
+                  if (opts.prompt) setComposerText(opts.prompt);
+                }
+              }}
+            />
+          </Suspense>
         )}
         {multiplayerHubOpen && (
           <MultiplayerHubModal

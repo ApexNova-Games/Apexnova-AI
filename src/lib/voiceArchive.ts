@@ -131,7 +131,7 @@ export function deleteVoiceSessionArchive(scopeKey: string, sessionId: string): 
 export function formatVoiceTranscriptText(session: VoiceSessionArchiveItem): string {
   const header = `APEXNOVA Voice Session: ${session.title}\nRecorded: ${new Date(session.createdAt).toLocaleString()} · Voice: ${session.voiceName} · Mood: ${session.mood}\n`;
   const body = session.turns
-    .map((t) => `${t.role === 'user' ? 'You' : 'APEXNOVA AI'}: ${t.content}`)
+    .map((t) => `${t.role === 'user' ? 'You' : 'ApexNova AI'}: ${t.content}`)
     .join('\n\n');
   return `${header}\n${body}`;
 }

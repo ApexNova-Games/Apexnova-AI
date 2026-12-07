@@ -1,7 +1,7 @@
-# APEXNOVA AI — Apple App Store (iOS) Submission Guide
+# ApexNova AI — Apple App Store (iOS) Submission Guide
 
 ## App Identifiers & Metadata
-- **App Name**: APEXNOVA AI — Intelligence Beyond Limits
+- **App Name**: ApexNova AI — Intelligence Beyond Limits
 - **Bundle ID**: `ai.apexnova.app`
 - **Primary Category**: Productivity
 - **Secondary Category**: Utilities / Education
@@ -14,13 +14,13 @@ Add these keys inside `ios/App/App/Info.plist` after running `bash scripts/build
 
 ```xml
 <key>NSMicrophoneUsageDescription</key>
-<string>APEXNOVA AI uses your microphone for real-time voice conversations and voice-to-text prompts.</string>
+<string>ApexNova AI uses your microphone for real-time voice conversations and voice-to-text prompts.</string>
 <key>NSCameraUsageDescription</key>
-<string>APEXNOVA AI uses your camera so you can capture photos and documents for AI analysis.</string>
+<string>ApexNova AI uses your camera so you can capture photos and documents for AI analysis.</string>
 <key>NSPhotoLibraryUsageDescription</key>
-<string>APEXNOVA AI accesses your photo library when you choose images to attach to a conversation or Creative Lab project.</string>
+<string>ApexNova AI accesses your photo library when you choose images to attach to a conversation or Creative Lab project.</string>
 <key>NSPhotoLibraryAddUsageDescription</key>
-<string>APEXNOVA AI saves generated artwork, charts, and exported files to your photo library when you tap Save.</string>
+<string>ApexNova AI saves generated artwork, charts, and exported files to your photo library when you tap Save.</string>
 ```
 
 ## Sign in with Apple & Account Deletion Compliance

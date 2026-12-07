@@ -894,7 +894,7 @@ export async function createChatServer(params: {
     senderUid: 'system',
     senderName: 'APEXNOVA Server',
     senderKind: 'system',
-    content: `Welcome to ${server.name}! Share invite code ${server.inviteCode} with friends to chat live. Mention @apex anytime to summon APEXNOVA AI into the conversation.`,
+    content: `Welcome to ${server.name}! Share invite code ${server.inviteCode} with friends to chat live. Mention @apex anytime to summon ApexNova AI into the conversation.`,
   });
 
   return server;
@@ -1457,7 +1457,7 @@ export async function ensureOfficialCreatorChannel() {
       ownerEmail: OFFICIAL_FOUNDER_EMAIL,
       name: 'APEXNOVA Creator',
       handle: OFFICIAL_CHANNEL_HANDLE,
-      bio: 'Official Founder Channel of APEXNOVA AI — publishing launches, AI breakthroughs, tutorials, playable games, cinematic videos, and community spotlights.',
+      bio: 'Official Founder Channel of ApexNova AI — publishing launches, AI breakthroughs, tutorials, playable games, cinematic videos, and community spotlights.',
       avatarEmoji: '⚡',
       bannerGradient: 'from-blue-600 via-cyan-500 to-violet-600',
       category: 'Official & AI Launches',
@@ -2994,5 +2994,48 @@ export async function listPushSubscriptionsForUsers(userUids: string[]) {
 export async function listAllPushSubscriptions() {
   return db.select().from(pushSubscriptions).limit(2000);
 }
+
+// ============================================================================
+// Owner-Only Backend User Directory & Subscription Ledger Queries
+// ============================================================================
+export async function listAllUsersForOwnerDirectory(limit = 500) {
+  const safeLimit = Math.max(1, Math.min(1000, Math.round(limit)));
+  return db
+    .select({
+      id: users.id,
+      email: users.email,
+      displayName: users.displayName,
+      username: users.username,
+      photoUrl: users.photoUrl,
+      totalOnlineSeconds: users.totalOnlineSeconds,
+      lastSeenAt: users.lastSeenAt,
+      createdAt: users.createdAt,
+      rewardClaimedAt: users.rewardClaimedAt,
+      rewardExpiresAt: users.rewardExpiresAt,
+    })
+    .from(users)
+    .orderBy(desc(users.lastSeenAt))
+    .limit(safeLimit);
+}
+
+export async function listRecentTransactionsForOwner(limit = 100) {
+  const safeLimit = Math.max(1, Math.min(500, Math.round(limit)));
+  return db
+    .select({
+      id: transactions.id,
+      transactionId: transactions.transactionId,
+      buyerUid: transactions.buyerUid,
+      buyerEmail: transactions.buyerEmail,
+      itemName: transactions.itemName,
+      amountInrPaise: transactions.amountInrPaise,
+      paymentMethod: transactions.paymentMethod,
+      status: transactions.status,
+      createdAt: transactions.createdAt,
+    })
+    .from(transactions)
+    .orderBy(desc(transactions.createdAt))
+    .limit(safeLimit);
+}
+
 
 

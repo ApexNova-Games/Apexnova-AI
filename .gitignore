@@ -33,8 +33,21 @@ desktop/windows/dist/
 # Server runtime operational state, guest quotas, 2FA, encrypted vaults & user uploads
 data/
 
-# Packaged store & itch.io release bundles
-release/
+# Packaged release staging/backups (keep curated store metadata, itch.io & Teams ZIPs, and standalone sites)
+release/*
+!release/STORE_METADATA.json
+!release/RELEASE_GUIDE.md
+!release/RELEASE_NOTES_v1.0.0.md
+!release/microsoft-store/
+!release/microsoft-store/**
+!release/assets/
+!release/assets/**
+!release/apexnova-itch-web.zip
+!release/apexnova-microsoft-teams.zip
+!release/standalone-terms-site/
+!release/standalone-terms-site/**
+!release/standalone-landing-site/
+!release/standalone-landing-site/**
 
 # iOS native build artifacts
 ios/App/App/public/

@@ -1,4 +1,4 @@
-# APEXNOVA AI — Intelligence Beyond Limits
+# ApexNova AI — Intelligence Beyond Limits
 
 Full-stack multimodal AI assistant platform built with **React 19**, **TypeScript**, **Tailwind CSS v4**, **Express**, **Google Gemini API (`@google/genai`)**, and **Firebase Auth + Firestore**.
 
@@ -64,4 +64,4 @@ You can upload this project folder directly to **GitHub**, **Render**, **Railway
 
 ---
 
-© 2026 APEXNOVA AI. All rights reserved.
+© 2026 ApexNova AI. All rights reserved.

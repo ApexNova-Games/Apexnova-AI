@@ -3,6 +3,7 @@ import {
   Download,
   Film,
   Image as ImageIcon,
+  KeyRound,
   Loader2,
   Maximize2,
   Pause,
@@ -25,14 +26,16 @@ import {
 interface InlineChatMediaCardProps {
   media: GeneratedChatMedia;
   onOpenInCreatorLab?: (tab: 'visual' | 'video', prompt: string) => void;
+  onOpenPaidKeyUpgrade?: () => void;
   onNotify?: (msg: string) => void;
 }
 
 const InlinePhotoCard: React.FC<{
   media: GeneratedChatPhotoMedia;
   onOpenInCreatorLab?: (tab: 'visual' | 'video', prompt: string) => void;
+  onOpenPaidKeyUpgrade?: () => void;
   onNotify?: (msg: string) => void;
-}> = ({ media, onOpenInCreatorLab, onNotify }) => {
+}> = ({ media, onOpenInCreatorLab, onOpenPaidKeyUpgrade, onNotify }) => {
   const prefersArtDefault = /\b(draw|sketch|illustrat|anime|cartoon|logo|icon|poster|banner|cyberpunk|neon|dragon|alien|fantasy|futuristic|sci-fi|3d|pixel|minimalist|vector|art|painting|watercolor)\b/i.test(
     media.prompt
   );
@@ -207,6 +210,16 @@ const InlinePhotoCard: React.FC<{
               <span>Edit in Creator Lab</span>
             </button>
           )}
+          {onOpenPaidKeyUpgrade && (
+            <button
+              type="button"
+              onClick={onOpenPaidKeyUpgrade}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/18 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+              <span>Photorealistic (Enter Paid Key)</span>
+            </button>
+          )}
         </div>
         <p className="text-[11px] text-slate-500 dark:text-[#7E90B0] line-clamp-1 max-w-xs">
           {media.description}
@@ -246,8 +259,9 @@ const InlinePhotoCard: React.FC<{
 const InlineVideoCard: React.FC<{
   media: GeneratedChatVideoMedia;
   onOpenInCreatorLab?: (tab: 'visual' | 'video', prompt: string) => void;
+  onOpenPaidKeyUpgrade?: () => void;
   onNotify?: (msg: string) => void;
-}> = ({ media, onOpenInCreatorLab, onNotify }) => {
+}> = ({ media, onOpenInCreatorLab, onOpenPaidKeyUpgrade, onNotify }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -614,7 +628,17 @@ const InlineVideoCard: React.FC<{
                 className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#22335A] px-3 text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] hover:border-[#2E7BFF]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-violet-400" />
-                <span>Customize in Creator Lab</span>
+                <span>Customize in Flow Studio</span>
+              </button>
+            )}
+            {onOpenPaidKeyUpgrade && (
+              <button
+                type="button"
+                onClick={onOpenPaidKeyUpgrade}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/18 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+                <span>Native MP4 (Enter Paid Key)</span>
               </button>
             )}
           </div>
@@ -630,6 +654,7 @@ const InlineVideoCard: React.FC<{
 export const InlineChatMediaCard: React.FC<InlineChatMediaCardProps> = ({
   media,
   onOpenInCreatorLab,
+  onOpenPaidKeyUpgrade,
   onNotify,
 }) => {
   if (media.kind === 'photo') {
@@ -637,6 +662,7 @@ export const InlineChatMediaCard: React.FC<InlineChatMediaCardProps> = ({
       <InlinePhotoCard
         media={media}
         onOpenInCreatorLab={onOpenInCreatorLab}
+        onOpenPaidKeyUpgrade={onOpenPaidKeyUpgrade}
         onNotify={onNotify}
       />
     );
@@ -645,6 +671,7 @@ export const InlineChatMediaCard: React.FC<InlineChatMediaCardProps> = ({
     <InlineVideoCard
       media={media}
       onOpenInCreatorLab={onOpenInCreatorLab}
+      onOpenPaidKeyUpgrade={onOpenPaidKeyUpgrade}
       onNotify={onNotify}
     />
   );

@@ -12,6 +12,10 @@ import {
   type ResponseStyleId,
   type SourceCitation,
 } from '../src/types/apex.ts';
+import {
+  analyzeQueryIntelligence,
+  compactConversationHistory,
+} from './providers/queryIntelligence.ts';
 
 export const PERSONAL_QUOTA_ERROR_MESSAGE =
   'Google has reported that this key has reached its current usage limit. Check your Gemini quota or try again later.';
@@ -296,7 +300,7 @@ function buildPersonalSystemInstruction(payload: ByokStreamChatPayload): string 
     payload.responseLength && LENGTH_PROMPTS[payload.responseLength] ? payload.responseLength : 'balanced';
 
   const nowStr = new Date().toISOString().split('T')[0];
-  const personaLabel = payload.companionName?.trim() || 'APEXNOVA AI';
+  const personaLabel = payload.companionName?.trim() || 'ApexNova AI';
   const perfBoost =
     perfMode === 'quick'
       ? 'HYPER SPEED & ACCURACY MODE: Deliver the exact, verified answer immediately with zero filler openers. Silently double-check calculations, syntax, and facts.'
@@ -307,7 +311,7 @@ function buildPersonalSystemInstruction(payload: ByokStreamChatPayload): string 
       : 'DEFAULT SMART MODE: Combine crisp speed with verified accuracy. When asked to build a website, interactive app, or game, deliver a complete zero-stub runnable ```html artifact ready for instant Live Preview.';
 
   const sections: string[] = [
-    `You are ${personaLabel} inside APEXNOVA AI (Date: ${nowStr}). Give accurate, clear, directly useful answers with zero robotic filler. Format cleanly with Markdown, runnable code blocks, and LaTeX when helpful. Match the user's language.`,
+    `You are ${personaLabel} inside ApexNova AI (Date: ${nowStr}). Give accurate, clear, directly useful answers with zero robotic filler. Format cleanly with Markdown, runnable code blocks, and LaTeX when helpful. Match the user's language.`,
     perfBoost,
     modeDef.systemPrompt,
     `Tone: ${PERSONALITY_PROMPTS[personality]} | Length: ${LENGTH_PROMPTS[responseLength]}`,
@@ -352,17 +356,16 @@ function buildPersonalSystemInstruction(payload: ByokStreamChatPayload): string 
 }
 
 function buildPersonalContents(payload: ByokStreamChatPayload): Content[] {
-  const contents: Content[] = [];
   const limit = payload.performanceMode === 'quick' ? 6 : 14;
-  const recentHistory = Array.isArray(payload.history) ? payload.history.slice(-limit) : [];
-  for (const turn of recentHistory) {
-    const text = typeof turn?.content === 'string' ? turn.content.trim() : '';
-    if (!text) continue;
-    contents.push({
-      role: turn.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: text.slice(0, 4000) }],
-    });
-  }
+  const maxChars = payload.performanceMode === 'quick' ? 1400 : 4000;
+  const contents: Content[] = compactConversationHistory(
+    Array.isArray(payload.history) ? payload.history : [],
+    limit,
+    maxChars
+  ).map((turn) => ({
+    role: turn.role,
+    parts: [{ text: turn.text }],
+  }));
 
   const userParts: Part[] = [];
   const attachments = Array.isArray(payload.attachments) ? payload.attachments.slice(0, 5) : [];
@@ -441,10 +444,19 @@ export async function streamPersonalKeyChatOnServer(
 
   const ai = createEphemeralPersonalClient(apiKey);
   const perfMode: PerformanceMode = payload.performanceMode || 'balanced';
-  const orderedModels: string[] =
-    perfMode === 'quick'
-      ? ['gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']
-      : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  const modeId: AIModeId = payload.mode && MODE_MAP[payload.mode] ? payload.mode : 'instant';
+  const intelligence = analyzeQueryIntelligence({
+    message: payload.message || '',
+    mode: modeId,
+    performanceMode: perfMode,
+    hasAttachments: Array.isArray(payload.attachments) && payload.attachments.length > 0,
+    webSearchEnabled: Boolean(payload.webSearchEnabled),
+  });
+
+  const primaryModel = intelligence.recommendedModel;
+  const secondaryModel =
+    primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+  const orderedModels: string[] = [primaryModel, secondaryModel, primaryModel];
   if (
     perfMode !== 'quick' &&
     typeof payload.preferredModel === 'string' &&
@@ -454,19 +466,37 @@ export async function streamPersonalKeyChatOnServer(
     orderedModels.splice(0, orderedModels.length, payload.preferredModel, alt, payload.preferredModel);
   }
 
-  const systemInstruction = buildPersonalSystemInstruction(payload);
+  let systemInstruction = buildPersonalSystemInstruction(payload);
+  if (intelligence.exactVerificationHint) {
+    systemInstruction = `${systemInstruction}\n\nPRE-VERIFIED GROUND TRUTH (use this exact computed result and never contradict it):\n${intelligence.exactVerificationHint}`;
+  }
+  if (intelligence.needsMathOrLogicVerify && perfMode !== 'quick') {
+    systemInstruction = `${systemInstruction}\n\nPRECISION CHECK: Silently verify every numeric step, unit, and logical edge case via an independent check before writing your final answer.`;
+  }
   const contents = buildPersonalContents(payload);
+
+  const tools: Array<Record<string, unknown>> = [];
+  if (intelligence.needsLiveWeb) {
+    tools.push({ googleSearch: {} });
+  }
+  if (intelligence.hasUrls) {
+    tools.push({ urlContext: {} });
+  }
 
   callbacks.onStatus({
     label:
-      perfMode === 'quick'
-        ? 'Hyper Speed Gemini Lane'
+      intelligence.needsLiveWeb
+        ? 'Searching live web sources'
+        : perfMode === 'quick'
+        ? 'Hyper Speed ApexNova lane'
         : perfMode === 'plan'
-        ? 'Planning Architecture (Your Gemini Key)'
+        ? 'Designing architecture & plan'
         : perfMode === 'deep'
-        ? 'Max Accuracy Engine (Your Gemini Key)'
-        : 'Connecting to Google Gemini API',
-    detail: 'Using your personal Gemini API key',
+        ? intelligence.recommendedThinking === 'XHIGH'
+          ? 'Max Frontier XHIGH reasoning'
+          : 'Max Accuracy reasoning engine'
+        : intelligence.reasonLabel,
+    detail: 'ApexNova AI active',
   });
 
   for (let idx = 0; idx < orderedModels.length; idx++) {
@@ -474,30 +504,38 @@ export async function streamPersonalKeyChatOnServer(
     const collectedSources: SourceCitation[] = [];
     let receivedAnyText = false;
 
+    const reqThinking = intelligence.recommendedThinking;
     const thinkingLevel: ThinkingLevel =
       model === 'gemini-3.1-flash-lite'
-        ? perfMode === 'quick'
+        ? reqThinking === 'MINIMAL'
           ? ThinkingLevel.MINIMAL
-          : perfMode === 'deep'
-          ? ThinkingLevel.HIGH
-          : ThinkingLevel.LOW
-        : perfMode === 'quick'
-        ? ThinkingLevel.LOW
-        : perfMode === 'plan'
-        ? ThinkingLevel.MEDIUM
-        : perfMode === 'deep'
+          : reqThinking === 'LOW'
+          ? ThinkingLevel.LOW
+          : reqThinking === 'MEDIUM'
+          ? ThinkingLevel.MEDIUM
+          : ThinkingLevel.HIGH
+        : reqThinking === 'XHIGH'
+        ? ThinkingLevel.XHIGH
+        : reqThinking === 'HIGH'
         ? ThinkingLevel.HIGH
+        : reqThinking === 'MEDIUM'
+        ? ThinkingLevel.MEDIUM
         : ThinkingLevel.LOW;
 
     try {
+      // Never pass deprecated sampling params (temperature, topP, topK, candidateCount) or thinkingBudget to Gemini 4
+      const streamConfig: Record<string, unknown> = {
+        systemInstruction,
+        thinkingConfig: { thinkingLevel },
+      };
+      if (tools.length > 0 && idx < 2) {
+        streamConfig.tools = tools;
+      }
+
       const stream = await ai.models.generateContentStream({
         model,
         contents,
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel },
-          ...(payload.webSearchEnabled ? { tools: [{ googleSearch: {} }] } : {}),
-        },
+        config: streamConfig,
       });
 
       for await (const chunk of stream) {

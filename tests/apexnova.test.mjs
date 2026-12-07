@@ -576,7 +576,7 @@ test('Stage 7 [Regression]: Core APEXNOVA endpoints, white-label hygiene, 2FA ha
 
   const privacy = await fetchJson('/privacy');
   assert.equal(privacy.status, 200);
-  assert.ok(privacy.text.includes('APEXNOVA AI Privacy Policy'));
+  assert.ok(privacy.text.includes('ApexNova AI Privacy Policy'));
 
   const assetLinks = await fetchJson('/.well-known/assetlinks.json');
   assert.equal(assetLinks.status, 200);
@@ -696,7 +696,7 @@ test('Stage 9 [Payments & Security]: UPI endpoints enforce auth, encrypt at rest
   try {
     const saved = saveEncryptedOwnerPayoutConfig({
       upiId: syntheticUpi,
-      payeeName: 'APEXNOVA AI',
+      payeeName: 'ApexNova AI',
       enforceUpiOnly: true,
       updatedBy: 'khamesravansh@gmail.com',
     });
@@ -1184,7 +1184,7 @@ test('Stage 15 [BYOK]: First-use screen gating, save/change/remove flows, and br
       screenSrc.includes('I Don’t Have a Key — Continue with 5 Guest Questions')
   );
   assert.ok(screenSrc.includes('How do I get a key?'));
-  assert.ok(screenSrc.includes('You’ve used your 5 guest questions for today.'));
+  assert.ok(screenSrc.includes('You’ve used your 100 guest questions for today.'));
   assert.equal(/unlimited/i.test(screenSrc), false, 'BYOK screen must NOT claim unlimited usage');
 
   // 2. Save in memory-only mode -> available in memory, NOT written to localStorage
@@ -1379,10 +1379,10 @@ test('Stage 15 [Guest Mode Quota Engine]: 5/day limit, 6th rejected, persistence
   try {
     const manager = new GuestQuotaManager({
       storePath: tmpFile,
-      dailyLimit: DAILY_GUEST_LIMIT,
+      dailyLimit: 5,
       nowFn: () => currentNowMs,
     });
-    assert.equal(DAILY_GUEST_LIMIT, 5);
+    assert.equal(DAILY_GUEST_LIMIT, 100);
 
     // 1. Failed request reservation + release does NOT consume quota
     const failedRes = manager.reserveQuestion(actor);
@@ -1392,7 +1392,7 @@ test('Stage 15 [Guest Mode Quota Engine]: 5/day limit, 6th rejected, persistence
     assert.equal(statusAfterFail.used, 0);
     assert.equal(statusAfterFail.remaining, 5);
 
-    // 2. Concurrent requests CANNOT exceed 5/day limit (8 parallel reservations -> only 5 succeed, 3 rejected)
+    // 2. Concurrent requests CANNOT exceed dailyLimit (8 parallel reservations -> only 5 succeed, 3 rejected)
     const parallelAttempts = await Promise.all(
       Array.from({ length: 8 }, () => Promise.resolve(manager.reserveQuestion(actor)))
     );
@@ -1414,7 +1414,7 @@ test('Stage 15 [Guest Mode Quota Engine]: 5/day limit, 6th rejected, persistence
     // 3. Reloading a fresh manager instance (simulating page refresh / server reload) preserves exact server count
     const reloadedManager = new GuestQuotaManager({
       storePath: tmpFile,
-      dailyLimit: DAILY_GUEST_LIMIT,
+      dailyLimit: 5,
       nowFn: () => currentNowMs,
     });
     const reloadedStatus = reloadedManager.getStatus(actor);
@@ -1485,9 +1485,9 @@ test('Stage 15 [Guest Mode Live HTTP]: Signed HttpOnly cookie persistence, perso
   const status1 = await fetchJson('/api/guest/status');
   assert.equal(status1.status, 200);
   assert.equal(status1.json?.ok, true);
-  assert.equal(status1.json?.limit, 5);
+  assert.equal(status1.json?.limit, DAILY_GUEST_LIMIT);
   assert.equal(status1.json?.used, 0);
-  assert.equal(status1.json?.remaining, 5);
+  assert.equal(status1.json?.remaining, DAILY_GUEST_LIMIT);
   assert.equal(status1.json?.identityType, 'guest');
 
   const setCookie = status1.headers.get('set-cookie') || '';
@@ -1500,7 +1500,7 @@ test('Stage 15 [Guest Mode Live HTTP]: Signed HttpOnly cookie persistence, perso
     headers: { Cookie: cookiePair },
   });
   assert.equal(status2.status, 200);
-  assert.equal(status2.json?.remaining, 5);
+  assert.equal(status2.json?.remaining, DAILY_GUEST_LIMIT);
   assert.equal(status2.headers.get('set-cookie'), null, 'Existing valid guest cookie must be reused across refreshes');
 
   // 4. Backend strictly rejects any personal API key header or body field sent to /api/guest/chat/stream
@@ -2263,9 +2263,10 @@ test('Stage 21 [Multi-Platform Publishing, PWA Privacy & Free/Paid Key Guides]: 
     'Sidebar must NOT render Install APEXNOVA App button since users run the installed app'
   );
 
+  const headerMenuSrc = fs.readFileSync(path.join(ROOT, 'src/components/HeaderOverflowMenu.tsx'), 'utf8');
   assert.ok(
-    appSrc.includes("aria-label={effectiveOffline ? 'Offline AI Active' : 'Toggle Offline AI Mode'}"),
-    'App header must render an always-visible Offline AI toggle button'
+    appSrc.includes('onToggleOffline') && headerMenuSrc.includes('Offline Edge AI Mode'),
+    'App header Workspace Menu must expose the Offline Edge AI toggle cleanly'
   );
   assert.ok(
     appSrc.includes('Wi-Fi disconnected — APEXNOVA Offline Edge AI activated automatically!'),
@@ -2328,12 +2329,31 @@ test('Stage 22 [Google Play Store Readiness]: Delete My Data, Privacy Policy, Gu
   assert.ok(privacyModalSrc.includes('Data We Collect'));
   assert.ok(privacyModalSrc.includes('How to Delete Your Data'));
   assert.ok(
-    complianceMod.PLAY_STORE_PRIVACY_SECTIONS.dataWeCollect.includes(
-      'We collect only your chat questions to generate AI answers via Google Gemini API. Your API Key is stored ONLY on your device, we never see or store it.'
-    )
+    complianceMod.PLAY_STORE_PRIVACY_SECTIONS.dataWeCollect.includes('Google Gemini') &&
+      complianceMod.PLAY_STORE_PRIVACY_SECTIONS.dataWeCollect.includes('Firebase Firestore'),
+    'Privacy summary must accurately describe Gemini AI and Firestore sync'
   );
   assert.ok(
-    complianceMod.PLAY_STORE_PRIVACY_SECTIONS.howToDelete.includes('Go to Settings > Delete My Data.')
+    complianceMod.PLAY_STORE_PRIVACY_SECTIONS.byokApiKeys.includes('AES-256-GCM'),
+    'Privacy summary must accurately disclose encrypted server-side BYOK key vault'
+  );
+  assert.equal(
+    complianceMod.PLAY_STORE_PRIVACY_SECTIONS.dataWeCollect.includes('we never see or store it'),
+    false,
+    'Privacy summary must not contain inaccurate local-only API key claims'
+  );
+  assert.ok(
+    complianceMod.PLAY_STORE_PRIVACY_SECTIONS.howToDelete.includes('Go to Settings > Delete My Data')
+  );
+  assert.notEqual(
+    complianceMod.getTermsOfServiceUrl(),
+    complianceMod.getPrivacyPolicyUrl(),
+    'Terms of Service URL must be separate from Privacy Policy URL'
+  );
+  assert.notEqual(
+    complianceMod.getAccountDeletionUrl(),
+    complianceMod.getPrivacyPolicyUrl(),
+    'Account Deletion URL must be separate from Privacy Policy URL'
   );
 
   const privacyRes = await fetch(`${BASE_URL}/privacy`);
@@ -2341,6 +2361,11 @@ test('Stage 22 [Google Play Store Readiness]: Delete My Data, Privacy Policy, Gu
   const privacyHtml = await privacyRes.text();
   assert.ok(privacyHtml.includes('Data We Collect'));
   assert.ok(privacyHtml.includes('Settings &gt; Delete My Data'));
+  assert.equal(
+    privacyHtml.includes('we never see or store it'),
+    false,
+    'Public /privacy page must not contain outdated inaccurate BYOK claims'
+  );
 
   // 3. Guest Mode BIG & ABOVE Login on Login screen (ConnectGeminiKeyScreen & AuthTermsModal)
   const connectSrc = fs.readFileSync(path.join(ROOT, 'src/components/ConnectGeminiKeyScreen.tsx'), 'utf8');
@@ -2352,7 +2377,7 @@ test('Stage 22 [Google Play Store Readiness]: Delete My Data, Privacy Policy, Gu
 
   const authModalSrc = fs.readFileSync(path.join(ROOT, 'src/components/AuthTermsModal.tsx'), 'utf8');
   assert.ok(
-    authModalSrc.indexOf('Continue as Guest') < authModalSrc.indexOf('Log In with APEXNOVA AI'),
+    authModalSrc.indexOf('Continue as Guest') < authModalSrc.indexOf('Log In with ApexNova AI'),
     'AuthTermsModal must place Continue as Guest above Log In'
   );
   assert.ok(authModalSrc.includes('By continuing, you agree to our'));
@@ -2459,7 +2484,7 @@ test('Stage 23 [Security Audit Hardening]: Image proxy blocks SSRF/redirects/SVG
 // ============================================================================
 test('Stage 24 [Direct Launch & Loading Screen]: Root opens /app directly, official Neon Robot logo renders, and 0-100% loading screen shows website AI highlights', async () => {
   const { normalizeWebsiteRoute } = await import(path.join(ROOT, 'src/config/brand.ts'));
-  assert.equal(normalizeWebsiteRoute('/'), '/app', 'Opening root / must go directly to APEXNOVA AI (/app)');
+  assert.equal(normalizeWebsiteRoute('/'), '/app', 'Opening root / must go directly to ApexNova AI (/app)');
   assert.equal(normalizeWebsiteRoute('/app'), '/app');
   assert.equal(normalizeWebsiteRoute('/home'), '/', 'Explicit /home route keeps website accessible');
   assert.equal(normalizeWebsiteRoute('/privacy'), '/privacy');
@@ -2543,7 +2568,11 @@ test('Stage 25 [Studio UX, Offline Workspace, Universal Localhost/Static, Restar
     appSrc.includes("aiAccessMode === 'unset' && !isFounderSession && !effectiveOffline"),
     'Offline users must bypass login/key gate and enter Offline Edge AI workspace immediately'
   );
-  assert.ok(appSrc.includes('Restart APEXNOVA AI'), 'App must include an always-accessible Restart button');
+  const overflowMenuSrc = fs.readFileSync(path.join(ROOT, 'src/components/HeaderOverflowMenu.tsx'), 'utf8');
+  assert.ok(
+    appSrc.includes('Restart ApexNova AI') || overflowMenuSrc.includes('Restart ApexNova AI'),
+    'App must include an always-accessible Restart button'
+  );
 
   const swSrc = fs.readFileSync(path.join(ROOT, 'public/sw-chat-cache.js'), 'utf8');
   assert.ok(swSrc.includes('APP_SHELL_CACHE_NAME'), 'SW must cache app shell for offline workspace launch');
@@ -2577,7 +2606,7 @@ test('Stage 26 [Universal 10-Platform Distribution]: Teams manifest/ZIP, CSP fra
   const termsRes = await fetch(`${BASE_URL}/terms`);
   assert.equal(termsRes.status, 200, 'Public /terms route must return HTTP 200');
   const termsHtml = await termsRes.text();
-  assert.ok(termsHtml.includes('APEXNOVA AI Terms of Service'));
+  assert.ok(termsHtml.includes('ApexNova AI Terms of Service'));
 
   // 2. CSP frame-ancestors allows Microsoft Teams, itch.io & Google AI Studio without X-Frame-Options blocking
   const csp = termsRes.headers.get('content-security-policy') || '';
@@ -2694,8 +2723,8 @@ test('Stage 28 [Account-First Founder Code, Official Email, Upgraded Website & V
   const keyScreenSrc = fs.readFileSync(path.join(ROOT, 'src/components/ConnectGeminiKeyScreen.tsx'), 'utf8');
   assert.ok(keyScreenSrc.includes('isSignedIn?: boolean'), 'ConnectGeminiKeyScreen must accept isSignedIn prop');
   assert.ok(
-    keyScreenSrc.includes('isSignedIn && onFounderCodeUnlocked'),
-    'Founder Code button on choice screen must be gated behind isSignedIn'
+    keyScreenSrc.includes('isSignedIn && isOwnerAdmin && onFounderCodeUnlocked'),
+    'Founder Code button on choice screen must be strictly gated behind isSignedIn && isOwnerAdmin'
   );
   assert.ok(
     keyScreenSrc.includes('!isSignedIn'),
@@ -2704,8 +2733,8 @@ test('Stage 28 [Account-First Founder Code, Official Email, Upgraded Website & V
 
   const settingsSrc = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.tsx'), 'utf8');
   assert.ok(
-    settingsSrc.includes('isSignedIn && !isOwnerAdmin && onOpenFounderCodeModal'),
-    'Settings Founder Code buttons must be gated behind isSignedIn'
+    settingsSrc.includes('isSignedIn && isOwnerAdmin && onOpenFounderCodeModal'),
+    'Settings Founder Code buttons must be strictly gated behind isSignedIn && isOwnerAdmin'
   );
 
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
@@ -2772,6 +2801,749 @@ test('Stage 28 [Account-First Founder Code, Official Email, Upgraded Website & V
     'vercel.json must include SPA fallback rewrite to /index.html'
   );
 });
+
+// ============================================================================
+// STAGE 29: GALACTIC STAR GENESIS, 3D VOLUMETRIC BLACKBODY FIRE, DUAL-LAYER
+//           ATMOSPHERE, INSIDE-EARTH -> COSMIC VOID HOLE & SS-01..07 SWITCHER
+// ============================================================================
+test('Stage 29 [Galactic Star Genesis, Volumetric Fire, Dual Atmosphere, Inside-Earth Void Hole & SS-01..07]: All 3D cinema contracts pass', () => {
+  const showcaseSrc = fs.readFileSync(path.join(ROOT, 'src/components/Website3DShowcase.tsx'), 'utf8');
+  const audioSrc = fs.readFileSync(path.join(ROOT, 'src/lib/deathRayAudio.ts'), 'utf8');
+
+  // 1. Galactic Star Genesis: 6 stars erupting from the Spiral Galaxy along QuadraticBezierCurve3 comet trails + star-wake particles
+  assert.ok(showcaseSrc.includes('galaxyOriginPos'), 'SS-02..SS-07 stars must originate inside the Spiral Galaxy arms');
+  assert.ok(showcaseSrc.includes('QuadraticBezierCurve3'), 'Galactic Star Launch must curve through 3D space via QuadraticBezierCurve3');
+  assert.ok(showcaseSrc.includes('createCometTrailMaterial'), 'Galactic Star Launch must render volumetric GLSL comet plasma trails');
+  assert.ok(showcaseSrc.includes('galacticWakePoints'), 'Galactic Star Launch must stream sparkling star-wake particles');
+  assert.ok(showcaseSrc.includes('6 STARS ERUPTING FROM THE GALAXY'), 'Act 1 HUD must announce the 6 stars erupting from the Galaxy');
+
+  // 2. True 3D Volumetric GLSL Blackbody Fireball, Mushroom Stem/Cap, Pyroclastic Ground Fire-Wave & Firestorm Embers
+  assert.ok(showcaseSrc.includes('createVolumetricFireMaterial'), '3D Showcase must implement procedural 3D GLSL blackbody fire shader');
+  assert.ok(showcaseSrc.includes('spaceFireballMesh'), 'Orbital Space impact must render 3D volumetric fireball mesh');
+  assert.ok(showcaseSrc.includes('spaceFirePlumeMesh'), 'Orbital Space impact must render 3D rising volcanic plasma plume');
+  assert.ok(showcaseSrc.includes('surfFireballMesh'), 'Inside Earth impact must render 3D boiling Ground-Zero fireball dome');
+  assert.ok(showcaseSrc.includes('surfMushroomStem'), 'Inside Earth impact must render sculpted 3D mushroom stem');
+  assert.ok(showcaseSrc.includes('surfMushroomCap'), 'Inside Earth impact must render billowing 3D toroidal mushroom cap');
+  assert.ok(showcaseSrc.includes('surfFireWaveMesh'), 'Inside Earth impact must render expanding 3D pyroclastic ground fire-wave');
+  assert.ok(showcaseSrc.includes('surfEmberPoints'), 'Inside Earth impact must swirl incandescent firestorm embers');
+
+  // 3. Dual-Layer Multi-Scattering Atmosphere (Orbital Rayleigh+Mie+Aurora+Fire-Wave & Inside-Earth Dual Cloud Decks + Storm Lightning + 6 Overhead Stars)
+  assert.ok(showcaseSrc.includes('atmoInnerMat'), 'Orbital Earth must include FrontSide Rayleigh+Mie inner atmosphere shell');
+  assert.ok(showcaseSrc.includes('polarBand'), 'Orbital outer thermosphere must render animated polar aurora curtains');
+  assert.ok(showcaseSrc.includes('uFireWave'), 'Earth surface, clouds & atmosphere must react to expanding global fire-wave');
+  assert.ok(showcaseSrc.includes('surfCirrusDeck'), 'Inside Earth must feature dual-layer cumulonimbus + high cirrus cloud decks');
+  assert.ok(showcaseSrc.includes('uLightning'), 'Inside Earth storm clouds must crackle with procedural lightning flashes');
+  assert.ok(showcaseSrc.includes('surfaceSkyStars'), 'Inside Earth sky must show the 6 Galactic Constellation stars overhead');
+
+  // 4. True Inside-Earth -> Bottomless Molten Chasm into Cosmic Void + Punch-Through Space Void Hole
+  assert.ok(showcaseSrc.includes('surfaceWorld'), '3D Showcase must maintain a dedicated Inside-Earth surface realm');
+  assert.ok(showcaseSrc.includes('surfaceVoidShaft'), 'Inside Earth must open a deep jagged molten shaft down to the Cosmic Void');
+  assert.ok(showcaseSrc.includes('voidAbyssPoints'), 'Inside Earth bottomless hole must reveal starry Cosmic Void abyss below');
+  assert.ok(showcaseSrc.includes('spaceVoidShaft'), 'Orbital Earth must display glowing punch-through Void bore-shaft from space');
+  assert.ok(showcaseSrc.includes('if (uVoidHole > 0.05 && vDist < holeR)'), 'Surface terrain shader must discard fragments to punch real Void hole');
+
+  // 5. Full SS-01 through SS-07 Station Switcher
+  for (const code of ['SS-01', 'SS-02', 'SS-03', 'SS-04', 'SS-05', 'SS-06', 'SS-07']) {
+    assert.ok(showcaseSrc.includes(`'${code}'`), `Fleet station switcher must include ${code}`);
+  }
+  assert.ok(showcaseSrc.includes('selectFleetStation'), '3D Showcase must wire interactive SS-01..SS-07 station switching');
+
+  // 6. Exact 28-Second Audio-Visual Synchronization
+  assert.ok(audioSrc.includes('playGalacticStarLaunch'), 'Audio score must include 6 Galactic Star-Launch cosmic whooshes');
+  assert.ok(audioSrc.includes('16.25'), 'Audio detonation must trigger precisely at 16.25s');
+  assert.ok(showcaseSrc.includes('16.25 - ct'), 'HUD impact countdown must sync precisely to 16.25s detonation');
+  assert.ok(showcaseSrc.includes('IMPACT T-16.25'), 'Initial HUD countdown label must match 16.25s detonation');
+});
+
+// ============================================================================
+// STAGE 30: SHOOTING STAR 3D BUTTONS EVERYWHERE, 8K IMAX ARTWORK &
+//           ZERO WEBGL 60FPS LAG ANTI-PATTERNS
+// ============================================================================
+test('Stage 30 [Shooting Star Buttons Everywhere, 8K IMAX Art & Zero 60FPS Lag Anti-Patterns]: Verified', () => {
+  const splashSrc = fs.readFileSync(path.join(ROOT, 'src/components/SplashIntro.tsx'), 'utf8');
+  const siteSrc = fs.readFileSync(path.join(ROOT, 'src/components/OfficialWebsite.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  const showcaseSrc = fs.readFileSync(path.join(ROOT, 'src/components/Website3DShowcase.tsx'), 'utf8');
+
+  // 1. 8K IMAX Artwork asset present
+  const artPath = path.join(ROOT, 'src/assets/images/shooting_star_imax_1796394569197.jpg');
+  assert.ok(fs.existsSync(artPath), '8K IMAX Shooting Star artwork asset must exist');
+  assert.ok(fs.statSync(artPath).size > 20_000, '8K IMAX Shooting Star artwork must be a real high-res image');
+
+  // 2. Loading Screen offers instant Shooting Star 3D Cutscene launch while preserving Stage 24 contracts
+  assert.ok(splashSrc.includes('data-testid="apexnova-loading-screen"'), 'SplashIntro must preserve loading screen testid');
+  assert.ok(splashSrc.includes('shooting_star_imax_1796394569197.jpg'), 'SplashIntro must display 8K Shooting Star artwork');
+  assert.ok(splashSrc.includes('Website3DShowcase'), 'SplashIntro must allow launching the live 3D Shooting Star cutscene');
+  assert.ok(splashSrc.includes('Watch SS-01'), 'SplashIntro must feature prominent Watch SS-01..SS-07 cutscene CTA');
+
+  // 3. Official Website Hero & 3D Stage offer instant Shooting Star 3D launch
+  assert.ok(siteSrc.includes('Fire Shooting Star 3D'), 'OfficialWebsite Hero must include Fire Shooting Star 3D button');
+  assert.ok(siteSrc.includes('fullScreenAutoPlay'), 'OfficialWebsite must pass autoPlayCutscene to full-screen 3D Showcase');
+
+  // 4. Main /app Top Header Bar offers instant Shooting Star 3D launch
+  assert.ok(appSrc.includes('shootingStar3DOpen'), 'App.tsx must include full-screen Shooting Star 3D modal state');
+  assert.ok(appSrc.includes('Shooting Star 3D'), 'App.tsx header must display Shooting Star 3D button');
+
+  // 5. Strict 60FPS WebGL Performance Discipline (zero heavy post-processing, zero transmission, zero backdrop-blur over WebGL)
+  assert.equal(showcaseSrc.includes('EffectComposer'), false, 'Website3DShowcase must not use laggy EffectComposer');
+  assert.equal(showcaseSrc.includes('UnrealBloomPass'), false, 'Website3DShowcase must not use laggy UnrealBloomPass');
+  assert.equal(showcaseSrc.includes('transmission:'), false, 'Website3DShowcase must not use double-pass glass transmission');
+  assert.equal(showcaseSrc.includes('backdrop-blur'), false, 'Website3DShowcase must not layer backdrop-blur over WebGL canvas');
+  assert.equal(showcaseSrc.includes('animate-pulse'), false, 'Website3DShowcase must not use distracting animate-pulse dots');
+});
+
+// ============================================================================
+// STAGE 31: LIVE ROUTES HEALTH + FRESH NETLIFY & ITCH.IO RELEASE INTEGRITY
+// ============================================================================
+test('Stage 31 [Live Routes Health & Fresh Production Bundles Integrity]: All endpoints & release bundles verified', async () => {
+  // 1. Live dev server serves all primary routes with HTTP 200
+  for (const routePath of ['/', '/app', '/privacy', '/terms', '/delete-account']) {
+    const res = await fetch(`${BASE_URL}${routePath}`);
+    assert.equal(res.status, 200, `Live route ${routePath} must return HTTP 200`);
+    const body = await res.text();
+    assert.ok(/apexnova/i.test(body), `Live route ${routePath} must render ApexNova AI content`);
+  }
+
+  // 2. Production dist/ bundle contains Shooting Star 3D assets and zero leaked API keys
+  const distAssetsDir = path.join(ROOT, 'dist/assets');
+  assert.ok(fs.existsSync(distAssetsDir), 'dist/assets must exist after production build');
+  const distFiles = fs.readdirSync(distAssetsDir);
+  assert.ok(
+    distFiles.some((f) => f.includes('shooting_star_imax') && f.endsWith('.jpg')),
+    'dist/assets must bundle the 8K Shooting Star IMAX artwork'
+  );
+  const jsBundles = distFiles.filter((f) => f.endsWith('.js'));
+  assert.ok(jsBundles.length > 0, 'dist/assets must contain compiled JS bundles');
+  let foundGalacticCode = false;
+  const serverGeminiKey = process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.length > 10 ? process.env.GEMINI_API_KEY : null;
+  for (const jf of jsBundles) {
+    const content = fs.readFileSync(path.join(distAssetsDir, jf), 'utf8');
+    if (content.includes('6 STARS ERUPTING FROM THE GALAXY') || content.includes('BREACHED TO VOID')) {
+      foundGalacticCode = true;
+    }
+    if (serverGeminiKey) {
+      assert.equal(content.includes(serverGeminiKey), false, `Bundle ${jf} must never leak server GEMINI_API_KEY`);
+    }
+    assert.equal(/sk-(?:proj|live|ant)-[A-Za-z0-9_-]{20,}/.test(content), false, `Bundle ${jf} must never leak a server-side AI secret key`);
+  }
+  assert.ok(foundGalacticCode, 'Fresh dist/ bundle must include the upgraded Galactic Star Genesis 3D cutscene');
+
+  // 3. Fresh itch.io ZIP release exists and is valid
+  const itchZipPath = path.join(ROOT, 'release/apexnova-itch-web.zip');
+  assert.ok(fs.existsSync(itchZipPath), 'release/apexnova-itch-web.zip must exist');
+  assert.ok(fs.statSync(itchZipPath).size > 200_000, 'release/apexnova-itch-web.zip must contain full upgraded production bundle');
+});
+
+// ============================================================================
+// STAGE 32: NEXT-GEN AI SPEED, ACCURACY & USER-FRIENDLY UX ENGINE
+// ============================================================================
+test('Stage 32 [Next-Gen AI Speed, Accuracy & UX]: Adaptive Query Intelligence, exact math/unit/letter pre-verifier, XHIGH reasoning, zero-buffer BYOK & 1-click UX verified', async () => {
+  const qi = await import(path.join(ROOT, 'server/providers/queryIntelligence.ts'));
+
+  // 1. Exact programmatic pre-verifier (zero-eval) nails math, percentages, units & letter-count traps
+  const mulHint = qi.buildExactVerificationHint('What is 472 * 89?');
+  assert.ok(mulHint && mulHint.includes('42,008'), `Expected 42,008 in hint, got: ${mulHint}`);
+
+  const pctHint = qi.buildExactVerificationHint('Calculate 18% of 450');
+  assert.ok(pctHint && pctHint.includes('81'), `Expected 81 in percentage hint, got: ${pctHint}`);
+
+  const tempHint = qi.buildExactVerificationHint('Convert 72 F to C');
+  assert.ok(tempHint && tempHint.includes('22.2222'), `Expected 22.2222°C in temp hint, got: ${tempHint}`);
+
+  const lenHint = qi.buildExactVerificationHint('100 km to miles');
+  assert.ok(lenHint && lenHint.includes('62.137'), `Expected ~62.137 miles in length hint, got: ${lenHint}`);
+
+  const letterHint = qi.buildExactVerificationHint("How many r's are in strawberry?");
+  assert.ok(letterHint && letterHint.includes('exactly 3 time(s)'), `Expected exact count 3 in strawberry hint, got: ${letterHint}`);
+
+  assert.equal(qi.buildExactVerificationHint('2025-2026'), null, 'Bare date ranges must not be evaluated as arithmetic');
+
+  // 2. Adaptive routing balances sub-second flash-lite speed with XHIGH frontier accuracy & auto live-web
+  const instantRoute = qi.analyzeQueryIntelligence({
+    message: 'Hi, what is the capital of Japan?',
+    mode: 'instant',
+    performanceMode: 'balanced',
+    hasAttachments: false,
+  });
+  assert.equal(instantRoute.recommendedModel, 'gemini-3.1-flash-lite', 'Simple everyday queries must route to ultra-fast flash-lite');
+  assert.equal(instantRoute.recommendedThinking, 'MINIMAL', 'Simple instant queries must use MINIMAL thinking for sub-second TTFT');
+  assert.equal(instantRoute.needsLiveWeb, false);
+
+  const liveWebRoute = qi.analyzeQueryIntelligence({
+    message: 'What is the latest news about SpaceX today?',
+    mode: 'instant',
+    performanceMode: 'balanced',
+    hasAttachments: false,
+  });
+  assert.equal(liveWebRoute.needsLiveWeb, true, 'Real-time current-events queries must auto-activate live web grounding');
+  assert.equal(liveWebRoute.recommendedModel, 'gemini-4-hydrogen');
+
+  const frontierRoute = qi.analyzeQueryIntelligence({
+    message: 'Give a rigorous mathematical proof of the convergence rate of gradient descent for L-smooth convex functions with step size 1/L and analyze edge cases.',
+    mode: 'thinking',
+    performanceMode: 'deep',
+    hasAttachments: false,
+  });
+  assert.equal(frontierRoute.recommendedModel, 'gemini-4-hydrogen');
+  assert.equal(frontierRoute.recommendedThinking, 'XHIGH', 'Frontier proofs in Max (deep) mode must unlock ThinkingLevel.XHIGH on gemini-4-hydrogen');
+
+  const urlRoute = qi.analyzeQueryIntelligence({
+    message: 'Summarize https://example.com/article for me',
+    mode: 'instant',
+    performanceMode: 'balanced',
+    hasAttachments: false,
+  });
+  assert.equal(urlRoute.hasUrls, true, 'URLs in user message must trigger urlContext grounding');
+
+  // 3. Recency-weighted history compaction keeps recent turns full while condensing older huge code blocks
+  const hugeCode = '```html\n' + '<div>'.repeat(300) + '\n```';
+  const compacted = qi.compactConversationHistory(
+    [
+      { role: 'user', content: 'Build a page' },
+      { role: 'assistant', content: `Here it is:\n${hugeCode}` },
+      { role: 'user', content: 'Turn 2' },
+      { role: 'assistant', content: 'Answer 2' },
+      { role: 'user', content: 'Turn 3' },
+    ],
+    10,
+    3600
+  );
+  assert.equal(compacted.length, 5);
+  assert.ok(compacted[1].text.includes('code block omitted from older turn'), 'Older huge code blocks must be compacted for fast TTFT');
+  assert.equal(compacted[4].text, 'Turn 3', 'Recent turns must stay intact');
+
+  // 4. Server & provider wiring checks (GeminiProvider, BYOK Proxy, Truth Shield, SSE TCP_NODELAY)
+  const gemSrc = fs.readFileSync(path.join(ROOT, 'server/providers/geminiProvider.ts'), 'utf8');
+  const byokSrc = fs.readFileSync(path.join(ROOT, 'server/byokGeminiProxy.ts'), 'utf8');
+  const shieldSrc = fs.readFileSync(path.join(ROOT, 'server/providers/truthShieldEngine.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+
+  assert.ok(gemSrc.includes('analyzeQueryIntelligence'), 'GeminiProvider must wire analyzeQueryIntelligence');
+  assert.ok(gemSrc.includes('compactConversationHistory'), 'GeminiProvider must wire compactConversationHistory');
+  assert.ok(gemSrc.includes('PRE-VERIFIED GROUND TRUTH'), 'GeminiProvider must inject exact verification ground truth');
+  assert.ok(byokSrc.includes('analyzeQueryIntelligence'), 'BYOK Gemini proxy must wire analyzeQueryIntelligence');
+  assert.ok(byokSrc.includes('ThinkingLevel.XHIGH'), 'BYOK Gemini proxy must support ThinkingLevel.XHIGH on gemini-4-hydrogen');
+  assert.ok(byokSrc.includes('urlContext'), 'BYOK Gemini proxy must auto-enable urlContext when URLs are present');
+  assert.ok(shieldSrc.includes('buildExactVerificationHint'), 'Truth Shield must include programmatic ground-truth verification');
+  assert.ok(shieldSrc.includes('ThinkingLevel.MEDIUM'), 'Truth Shield must elevate gemini-4-hydrogen verification to MEDIUM');
+  assert.ok(
+    serverSrc.includes("app.post('/api/ai/byok/chat/stream'") &&
+      serverSrc.slice(serverSrc.indexOf("app.post('/api/ai/byok/chat/stream'"), serverSrc.indexOf("app.post('/api/ai/byok/chat/stream'") + 1400).includes('setNoDelay(true)'),
+    'BYOK SSE stream must enable TCP_NODELAY for instant token flush'
+  );
+
+  // 5. User-Friendly Chat UX: 1-Click Refine strip, topic-aware follow-ups, 1-click Enhance + Undo & /verify /explain commands
+  const msgSrc = fs.readFileSync(path.join(ROOT, 'src/components/MessageItem.tsx'), 'utf8');
+  const composerSrc = fs.readFileSync(path.join(ROOT, 'src/components/ChatComposer.tsx'), 'utf8');
+
+  assert.ok(msgSrc.includes('extractTopicSnippet'), 'MessageItem must extract topic context for smart follow-ups');
+  assert.ok(msgSrc.includes('aria-label="Refine this answer"'), 'MessageItem must render 1-click Refine strip');
+  assert.ok(msgSrc.includes("label: 'Shorter'") && msgSrc.includes("label: 'Simpler'") && msgSrc.includes("label: 'Deeper'") && msgSrc.includes("label: 'Action Plan'"));
+  assert.ok(composerSrc.includes('handleQuickEnhancePrompt'), 'ChatComposer must provide 1-click Enhance prompt supercharger');
+  assert.ok(composerSrc.includes('draftBeforeEnhance'), 'ChatComposer must allow 1-click Undo after Enhance');
+  assert.ok(composerSrc.includes("cmd: '/verify'") && composerSrc.includes("cmd: '/explain'"), 'ChatComposer must include /verify and /explain slash commands');
+  assert.ok(composerSrc.includes('Live web search will activate automatically'), 'ChatComposer must show quiet auto-live-web confidence helper');
+});
+
+// ============================================================================
+// STAGE 33: 12-DAY BETA READINESS — MOBILE-FIRST 8-CATEGORY DRAWER, REAL MEDIA
+// APIs, GOOGLE SITES /privacy CSP, SMART TASK INTENT & HARDENED RELEASE PIPELINE
+// ============================================================================
+test('Stage 33 [Beta Readiness & Mobile-First QA]: 8-category drawer, scrollbars, real Media APIs, Google Sites /privacy CSP & release integrity', async () => {
+  // 1. Google Sites iframe embedding on /privacy (CSP frame-ancestors allows Google Sites; NO X-Frame-Options)
+  const privacyRes = await fetch(`${BASE_URL}/privacy`);
+  assert.equal(privacyRes.status, 200, '/privacy must return HTTP 200');
+  const csp = privacyRes.headers.get('content-security-policy') || '';
+  const xfo = privacyRes.headers.get('x-frame-options');
+  assert.ok(
+    csp.includes('frame-ancestors') &&
+      csp.includes('https://sites.google.com') &&
+      csp.includes('https://*.sites.google.com') &&
+      csp.includes('https://*.googleusercontent.com'),
+    '/privacy CSP frame-ancestors must explicitly permit Google Sites'
+  );
+  assert.equal(xfo, null, '/privacy must not send conflicting X-Frame-Options header');
+
+  // 2. Mobile-First 3-line Navigation Drawer contains all 8 exact expandable categories
+  const sidebarSrc = fs.readFileSync(path.join(ROOT, 'src/components/Sidebar.tsx'), 'utf8');
+  const requiredCategories = [
+    'AI Tools',
+    'Create',
+    'Research',
+    'Productivity',
+    'Projects and Files',
+    'Communication',
+    'Account and Settings',
+    'Privacy and Safety',
+  ];
+  for (const cat of requiredCategories) {
+    assert.ok(sidebarSrc.includes(`label: '${cat}'`), `Sidebar drawer must include exact category: ${cat}`);
+  }
+  assert.ok(sidebarSrc.includes('apex-scroll'), 'Sidebar drawer must use independent .apex-scroll container');
+  assert.ok(sidebarSrc.includes("e.key === 'Escape'"), 'Sidebar mobile drawer must close on Escape key');
+
+  // 3. Mobile-first header & chat-first home screen in App.tsx (no crowded mobile bottom bar)
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(
+    appSrc.includes('Turn questions, ideas and goals into useful results.'),
+    'Home screen must display clear ApexNova AI purpose tagline'
+  );
+  assert.equal(
+    appSrc.includes('aria-label="Mobile navigation"'),
+    false,
+    'Mobile bottom navigation bar must be removed to maximize chat space above keyboard'
+  );
+  assert.ok(appSrc.includes('MediaCreationStudioModal'), 'App must mount MediaCreationStudioModal');
+  assert.ok(appSrc.includes('GoalWorkflowModal'), 'App must mount GoalWorkflowModal');
+
+  // 4. Scrollbar, safe-area & horizontal overflow protection in index.css
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
+  assert.ok(cssSrc.includes('.apex-scroll'), 'index.css must define .apex-scroll independent scrollbar utility');
+  assert.ok(cssSrc.includes('.pb-safe') && cssSrc.includes('.pt-safe'), 'index.css must define safe-area utilities');
+  assert.ok(cssSrc.includes('overscroll-behavior-y: contain'), 'index.css must isolate vertical scroll containers');
+
+  // 5. Smart Task Intent Router unit verification
+  const routerMod = await import('../src/lib/taskIntentRouter.ts');
+  assert.equal(routerMod.detectTaskIntent('Generate an image of a cyberpunk Tokyo alley')?.kind, 'image');
+  assert.equal(routerMod.detectTaskIntent('Create a cinematic video of ocean waves at sunset')?.kind, 'video');
+  assert.equal(routerMod.detectTaskIntent('Build a step-by-step plan to launch my podcast')?.kind, 'goal_workflow');
+  assert.equal(routerMod.detectTaskIntent('Turn this topic into a study guide and presentation outline')?.kind, 'multi_output');
+  assert.equal(routerMod.detectTaskIntent('hi'), null);
+
+  // 6. Real Media API live endpoints (capabilities, prompt validation, mandatory video cost consent, 404 status)
+  const capRes = await fetchJson('/api/ai/media/capabilities');
+  assert.equal(capRes.status, 200);
+  assert.ok(Array.isArray(capRes.json?.image?.supportedProviders), 'Capabilities must expose real image providers');
+  assert.ok(Array.isArray(capRes.json?.video?.supportedProviders), 'Capabilities must expose real video providers');
+  assert.equal(
+    capRes.json?.video?.supportedProviders?.[0]?.requiresExplicitCostConsent,
+    true,
+    'Video provider must declare mandatory explicit cost consent'
+  );
+
+  const badImgRes = await fetchJson('/api/ai/image/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    body: JSON.stringify({ prompt: 'a' }),
+  });
+  assert.equal(badImgRes.status, 400);
+  assert.equal(badImgRes.json?.code, 'INVALID_PROMPT');
+
+  const noConsentVidRes = await fetchJson('/api/ai/video/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    body: JSON.stringify({
+      prompt: 'A sunrise over snow-capped mountains',
+      confirmProviderCost: false,
+    }),
+  });
+  assert.equal(noConsentVidRes.status, 400);
+  assert.equal(
+    noConsentVidRes.json?.code,
+    'COST_CONSENT_REQUIRED',
+    'Video generation must refuse submission without explicit confirmProviderCost === true'
+  );
+
+  const missingJobRes = await fetchJson('/api/ai/video/status/vid_nonexistent_test_id');
+  assert.equal(missingJobRes.status, 404);
+  assert.equal(missingJobRes.json?.code, 'JOB_NOT_FOUND');
+
+  // 7. Release pipeline integrity: crash-proof validator, vercel.json, Dockerfile, itch.io ZIP & Vercel guide
+  const validatorSrc = fs.readFileSync(path.join(ROOT, 'scripts/validate-release.mjs'), 'utf8');
+  assert.ok(validatorSrc.includes('readJsonSafe'), 'validate-release.mjs must guard missing JSON files cleanly');
+  assert.ok(fs.existsSync(path.join(ROOT, 'release/STORE_METADATA.json')), 'release/STORE_METADATA.json must exist');
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs/VERCEL_DEPLOYMENT_GUIDE.md')), 'docs/VERCEL_DEPLOYMENT_GUIDE.md must exist');
+  assert.ok(fs.existsSync(path.join(ROOT, 'release/standalone-terms-site/index.html')), 'Standalone Terms site must exist');
+  assert.ok(fs.existsSync(path.join(ROOT, 'release/standalone-landing-site/index.html')), 'Standalone Landing site must exist');
+});
+
+// ============================================================================
+// STAGE 34: 14-DAY MULTI-STORE READINESS — ZERO-OVERLAP HEADER OVERFLOW MENU,
+// WAITING LOUNGE SHOOTING STAR 3D LOADER, 403 PROXY FIX & APEXNOVA AI BRANDING
+// ============================================================================
+test('Stage 34 [14-Day Store Readiness]: Sleek header overflow menu, Shooting Star 3D Waiting Lounge loader, 403 fix & ApexNova AI branding', async () => {
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  const overflowSrc = fs.readFileSync(path.join(ROOT, 'src/components/HeaderOverflowMenu.tsx'), 'utf8');
+  const loaderSrc = fs.readFileSync(path.join(ROOT, 'src/components/ShootingStarLoadingScreen.tsx'), 'utf8');
+  const arcadeSrc = fs.readFileSync(path.join(ROOT, 'src/components/WaitingArcadeModal.tsx'), 'utf8');
+  const showcaseSrc = fs.readFileSync(path.join(ROOT, 'src/components/Website3DShowcase.tsx'), 'utf8');
+  const apiBaseSrc = fs.readFileSync(path.join(ROOT, 'src/lib/apiBase.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const storageSrc = fs.readFileSync(path.join(ROOT, 'src/lib/storage.ts'), 'utf8');
+  const brandSrc = fs.readFileSync(path.join(ROOT, 'src/config/brand.ts'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const storeMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'release/STORE_METADATA.json'), 'utf8'));
+
+  // 1. Sleek zero-overlap header uses HeaderOverflowMenu and removes cluttered Shooting Star 3D main button
+  assert.ok(appSrc.includes('<HeaderOverflowMenu'), 'App header must render sleek HeaderOverflowMenu');
+  const headerStart = appSrc.indexOf('<header data-apex-shell="header"');
+  const headerEnd = appSrc.indexOf('</header>', headerStart);
+  assert.ok(headerStart > 0 && headerEnd > headerStart, 'App.tsx must contain main workspace header');
+  const headerBlock = appSrc.slice(headerStart, headerEnd);
+  assert.equal(
+    headerBlock.includes('from-red-600 via-rose-600 to-orange-500'),
+    false,
+    'Shooting Star 3D must NOT sit as a red main button inside the top header ribbon'
+  );
+  assert.ok(overflowSrc.includes('Workspace Menu'), 'HeaderOverflowMenu must render collapsible Workspace Menu');
+
+  // 2. Shooting Star 3D is integrated into Waiting Lounge Arcade + has dedicated 0-100% loading screen
+  assert.ok(arcadeSrc.includes("'shooting3d'"), 'WaitingArcadeModal must include Shooting Star 3D tab alongside 2D games');
+  assert.ok(arcadeSrc.includes('onOpenShootingStar3D'), 'WaitingArcadeModal must support launching Shooting Star 3D');
+  assert.ok(appSrc.includes('<ShootingStarLoadingScreen'), 'App.tsx must render dedicated ShootingStarLoadingScreen while lazy-loading 3D');
+  assert.ok(showcaseSrc.includes('ShootingStarLoadingScreen'), 'Website3DShowcase must show ShootingStarLoadingScreen until first WebGL frame');
+  assert.equal(loaderSrc.includes('backdrop-blur'), false, 'ShootingStarLoadingScreen must stay backdrop-blur-free for WebGL 60FPS');
+
+  // 3. Permanent 403 fix (Cloud Run Authorization header remap + stale apexnova-max-2 graceful fallback)
+  assert.ok(apiBaseSrc.includes('X-Apex-Auth-Token'), 'apiFetch must remap Authorization to X-Apex-Auth-Token to prevent Cloud Run proxy 403');
+  assert.ok(serverSrc.includes('x-apex-auth-token'), 'server.ts must accept X-Apex-Auth-Token and expose it in CORS');
+  assert.equal(
+    storageSrc.includes("|| 'apexnova-max-2'"),
+    false,
+    'storage.ts must not default cloud conversations to owner-only apexnova-max-2'
+  );
+
+  // Live probe: sending X-Apex-Auth-Token + stale model apexnova-max-2 to /api/guest/chat/stream must NEVER return HTTP 403
+  const guestProbe = await fetch(`${BASE_URL}/api/guest/chat/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-Apex-Auth-Token': 'Bearer invalid-test-token',
+    },
+    body: JSON.stringify({
+      message: 'Say hi in 3 words',
+      mode: 'instant',
+      model: 'apexnova-max-2',
+      history: [],
+    }),
+  });
+  assert.notEqual(
+    guestProbe.status,
+    403,
+    `Non-owner chat prompt with X-Apex-Auth-Token & stale apexnova-max-2 must NEVER fail with HTTP 403 (got ${guestProbe.status})`
+  );
+  // Drain/cancel stream cleanly
+  try {
+    await guestProbe.body?.cancel();
+  } catch {
+    // ignore
+  }
+
+  // 4. Official brand casing: ApexNova AI
+  assert.ok(brandSrc.includes("productName: 'ApexNova AI'"), 'BRAND_CONFIG.productName must be ApexNova AI');
+  assert.ok(indexHtml.includes('<title>ApexNova AI'), 'index.html title must use ApexNova AI');
+  assert.equal(storeMeta.appName, 'ApexNova AI', 'STORE_METADATA.json appName must be ApexNova AI');
+});
+
+// ============================================================================
+// STAGE 35: HONEST SHOP, ₹99 TRIAL SUBSCRIPTION, MODEL TIER DIFFERENTIATION,
+// FULL 3-DOTS MENU & OWNER-DIRECT PAYMENT HARDENING
+// ============================================================================
+test('Stage 35 [Honest Shop, ₹99 Trial, Model Differentiation & Payment Guards]: Zero fake packs, real tier locks, full 3-dots menu & strict payment verification', async () => {
+  const apexTypesMod = await import('../src/types/apex.ts');
+  const playBillingMod = await import('../server/playBillingService.ts');
+  const overflowSrc = fs.readFileSync(path.join(ROOT, 'src/components/HeaderOverflowMenu.tsx'), 'utf8');
+  const gemSrc = fs.readFileSync(path.join(ROOT, 'server/providers/geminiProvider.ts'), 'utf8');
+  const payoutSrc = fs.readFileSync(path.join(ROOT, 'server/payoutVault.ts'), 'utf8');
+  const shopSrc = fs.readFileSync(path.join(ROOT, 'src/components/ShopModal.tsx'), 'utf8');
+
+  // 1. 3-dots menu exposes Games, Shooting Star 3D, and Quick Search
+  assert.ok(overflowSrc.includes('Nova Blaster'), '3-dots menu must include Nova Blaster game');
+  assert.ok(overflowSrc.includes('Nova Runner'), '3-dots menu must include Nova Runner game');
+  assert.ok(overflowSrc.includes('Neon Snake'), '3-dots menu must include Neon Snake game');
+  assert.ok(overflowSrc.includes('2048 Nova'), '3-dots menu must include 2048 Nova game');
+  assert.ok(overflowSrc.includes('Shooting Star 3D'), '3-dots menu must include Shooting Star 3D cutscene');
+  assert.ok(overflowSrc.includes('Quick Search'), '3-dots menu must include Quick Search filter');
+
+  // 2. ₹99 subscription with 30-day free trial synced across Shop catalog and Google Play SKU catalog
+  const sub99 = apexTypesMod.DEFAULT_SHOP_ITEMS.find((item) => item.id === 'sub_value_99');
+  assert.ok(sub99, 'DEFAULT_SHOP_ITEMS must include sub_value_99 (₹99 subscription)');
+  assert.equal(sub99.fixedInrPaise, 9900, 'sub_value_99 must cost exact ₹99 (9900 paise)');
+  assert.equal(sub99.grantTier, 'plus', 'sub_value_99 must unlock plus tier');
+  assert.equal(sub99.grantPassDays, 30, 'sub_value_99 must grant 30 days per billing period');
+  assert.ok(sub99.tagline.includes('30-Day Free Trial'), 'sub_value_99 must include a 30-day free trial');
+
+  const playSub99 = playBillingMod.PLAY_SKU_CATALOG.apexnova_lite_99_sub;
+  assert.ok(playSub99, 'PLAY_SKU_CATALOG must include apexnova_lite_99_sub');
+  assert.equal(playSub99.grantTier, 'plus', 'apexnova_lite_99_sub must match plus tier grant');
+  assert.equal(playSub99.freeTrialDays, 30, 'apexnova_lite_99_sub must include 30-day free trial');
+
+  // 3. ZERO false advertisement: no fake credit-only packs with grantTier === 'none'
+  const fakeCreditPacks = apexTypesMod.DEFAULT_SHOP_ITEMS.filter((item) => item.grantTier === 'none');
+  assert.equal(
+    fakeCreditPacks.length,
+    0,
+    `Every Shop item must grant a real enforced tier/pass — found fake grantTier==='none' items: ${fakeCreditPacks.map((i) => i.id).join(', ')}`
+  );
+  assert.ok(shopSrc.includes('Unlocked · ∞ Infinite Usage (Owner)'), 'Owner must see every Shop item unlocked with infinite usage');
+  assert.ok(shopSrc.includes('Checkout Paused — Owner Payout Account Setup Required'), 'Checkout must block payment if owner payout channel is unconfigured');
+
+  // 4. Real model differentiation & zero Gemini/API-key chat leakage
+  assert.ok(gemSrc.includes('lockBackendModel'), 'GeminiProvider must lock backend engine per paid model profile');
+  assert.ok(gemSrc.includes('historyWindow'), 'GeminiProvider must differentiate conversation memory window per tier');
+  assert.ok(gemSrc.includes('PAID_GEMINI_API_KEY'), 'GeminiProvider must support PAID_GEMINI_API_KEY pinnacle routing');
+  assert.ok(gemSrc.includes('NEVER mention Gemini'), 'System instruction must forbid leaking provider/API-key chatter in user answers');
+
+  // 5. Every Shop item maps 1-to-1 to an honest Google Play SKU with exact matching tier (zero fake credits pack)
+  const playAdsSrc = fs.readFileSync(path.join(ROOT, 'src/lib/playBillingAndAds.ts'), 'utf8');
+  const regionalMod = await import('../src/lib/regionalPricing.ts');
+  assert.equal(
+    Boolean(playBillingMod.PLAY_SKU_CATALOG.apexnova_credits_pack),
+    false,
+    'Fake apexnova_credits_pack must be removed from PLAY_SKU_CATALOG'
+  );
+  assert.equal(
+    playAdsSrc.includes('apexnova_credits_pack'),
+    false,
+    'Client Play SKU resolver must not reference removed apexnova_credits_pack'
+  );
+  const expectedSkuPairs = [
+    ['sub_mini_50', 'apexnova_mini_50_sub', 'starter'],
+    ['sub_value_99', 'apexnova_lite_99_sub', 'plus'],
+    ['sub_starter', 'apexnova_starter_sub', 'starter'],
+    ['sub_plus', 'apexnova_plus_sub', 'plus'],
+    ['sub_pro', 'apexnova_pro_sub', 'pro'],
+    ['sub_ultra', 'apexnova_ultra_sub', 'ultra'],
+    ['sub_sovereign', 'apexnova_sovereign_sub', 'sovereign'],
+    ['unlock_studio_pro', 'apexnova_studio_pro_unlock', 'pro'],
+    ['pass_24h', 'apexnova_pass_24h', 'pro'],
+    ['pass_7d', 'apexnova_pass_7d', 'pro'],
+    ['pass_student_semester', 'apexnova_pass_semester_120d', 'plus'],
+    ['pass_founder', 'apexnova_founder_annual', 'founder'],
+    ['pack_studio_templates', 'apexnova_pack_plus_30d', 'plus'],
+    ['pack_team_5', 'apexnova_pack_pro_30d', 'pro'],
+    ['pack_sovereign_30d', 'apexnova_pack_sovereign_30d', 'sovereign'],
+  ];
+  for (const [shopId, skuId, expectedTier] of expectedSkuPairs) {
+    const shopItem = apexTypesMod.DEFAULT_SHOP_ITEMS.find((i) => i.id === shopId);
+    const serverSku = playBillingMod.PLAY_SKU_CATALOG[skuId];
+    assert.ok(shopItem, `Missing Shop item ${shopId}`);
+    assert.ok(serverSku, `Missing Play SKU ${skuId}`);
+    assert.ok(playAdsSrc.includes(skuId), `Client resolver must map ${shopId} to ${skuId}`);
+    assert.equal(shopItem.grantTier, expectedTier, `Shop item ${shopId} tier mismatch`);
+    assert.equal(serverSku.grantTier, expectedTier, `Play SKU ${skuId} tier mismatch`);
+  }
+  const comparisonJson = JSON.stringify(regionalMod.PLAN_COMPARISON_ROWS);
+  assert.equal(comparisonJson.includes('500 videos'), false, 'PLAN_COMPARISON_ROWS must not advertise fabricated video counts');
+  assert.equal(comparisonJson.includes('1,000 tracks'), false, 'PLAN_COMPARISON_ROWS must not advertise fabricated music counts');
+
+  // 6. Real Media Video client uses v1beta for Gemini Omni Flash Interactions API
+  const mediaSrc = fs.readFileSync(path.join(ROOT, 'server/mediaProviders.ts'), 'utf8');
+  assert.ok(mediaSrc.includes("createGeminiClient(apiKey, 'v1beta')"), 'Gemini Omni Flash video adapter must use v1beta API version');
+
+  // 7. Payment & API route hardening
+  assert.ok(
+    payoutSrc.includes('if (!expected || !isValidEvmAddress(expected))') &&
+      payoutSrc.includes('if (!actualTo || actualTo !== expected)'),
+    'verifyCryptoTxOnChain must strictly require configured owner wallet matching receipt.to before confirming any tx'
+  );
+  const notFoundRes = await fetch(`${BASE_URL}/api/nonexistent-probe`);
+  assert.equal(notFoundRes.status, 404, 'Unknown /api/* routes must return HTTP 404 JSON');
+  const notFoundCt = notFoundRes.headers.get('content-type') || '';
+  assert.ok(notFoundCt.includes('application/json'), 'Unknown /api/* routes must return JSON content-type, not SPA HTML');
+
+  // 8. ApexNova Flow Free Images & Videos (no paid key needed) + User Paid API Key Pro Mode & BYOK Pinnacle Routing
+  const mediaModalSrc = fs.readFileSync(path.join(ROOT, 'src/components/MediaCreationStudioModal.tsx'), 'utf8');
+  assert.ok(mediaModalSrc.includes('Free Instant Studio'), 'MediaCreationStudioModal must include Free Instant Studio for images without paid API key');
+  assert.ok(mediaModalSrc.includes('ApexNova Flow — Free Cinema'), 'MediaCreationStudioModal must include ApexNova Flow Free Cinema video studio without paid API key');
+  assert.ok(mediaModalSrc.includes('Flow Scene Timeline'), 'ApexNova Flow must expose interactive Google Flow-style scene timeline');
+  assert.ok(mediaModalSrc.includes('Enter Paid API Key'), 'MediaCreationStudioModal must ask users to enter their own Paid API Key for better photorealistic & MP4 output');
+  const geminiSrc = fs.readFileSync(path.join(ROOT, 'server/providers/geminiProvider.ts'), 'utf8');
+  assert.ok(geminiSrc.includes('personalNeonCooldownUntil'), 'geminiProvider must allow user-supplied paid API keys to unlock gemini-4-neon with automatic free-key fallback cooldown');
+
+  // 9. Strict Owner Privacy Isolation & Expanded Public Creation Studios
+  const publicModelsRes = await fetchJson('/api/models');
+  assert.equal(publicModelsRes.status, 200);
+  assert.equal(
+    publicModelsRes.text.includes('apexnova-max-2'),
+    false,
+    '/api/models must NEVER expose owner-only apexnova-max-2 to unauthenticated/non-owner callers'
+  );
+  const publicProvidersRes = await fetchJson('/api/providers');
+  assert.equal(publicProvidersRes.status, 200);
+  assert.equal(
+    publicProvidersRes.text.includes('apexnova-max-2'),
+    false,
+    '/api/providers must NEVER expose owner-only apexnova-max-2 to unauthenticated/non-owner callers'
+  );
+
+  const sidebarPrivacySrc = fs.readFileSync(path.join(ROOT, 'src/components/Sidebar.tsx'), 'utf8');
+  assert.ok(
+    sidebarPrivacySrc.includes('...(isOwnerAdmin && onOpenFinancials'),
+    'Sidebar must strictly hide Financials & Billing from non-owners'
+  );
+  const settingsPrivacySrc = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(
+    settingsPrivacySrc.includes("...(isOwnerAdmin ? [{ id: 'financials'"),
+    'SettingsModal must strictly hide Financials tab from non-owners'
+  );
+  assert.ok(
+    settingsPrivacySrc.includes("tab === 'financials' && isOwnerAdmin"),
+    'SettingsModal must strictly hide FinancialsPanel from non-owners'
+  );
+  assert.ok(
+    settingsPrivacySrc.includes('models.filter((m) => !m.ownerOnly || isOwnerAdmin)'),
+    'SettingsModal must strictly filter out ownerOnly models from non-owners'
+  );
+  const mpPrivacySrc = fs.readFileSync(path.join(ROOT, 'src/components/MultiplayerHubModal.tsx'), 'utf8');
+  assert.ok(
+    mpPrivacySrc.includes("isOwnerAdmin ? ` · ${onlinePlatformCount} online` : ''"),
+    'MultiplayerHubModal must hide platform online users count from non-owners'
+  );
+  const expEngineSrc = fs.readFileSync(path.join(ROOT, 'src/data/experienceEngine.ts'), 'utf8');
+  for (const label of [
+    'ApexNova Flow Video',
+    'Instant Image Studio',
+    'Build Playable Game',
+    'Multi-Output Pack',
+    'AI Council Debate',
+    'Excel & Charts Studio',
+    'Slide Decks & Docs',
+    'AI Music Composer',
+  ]) {
+    assert.ok(expEngineSrc.includes(label), `HOME_ACTION_CARDS must feature ${label}`);
+  }
+});
+
+// ============================================================================
+// STAGE 36: OWNER-ONLY BACKEND DIRECTORY, LIVE PRESENCE & SUBSCRIPTION ENGINE
+// ============================================================================
+test('Stage 36 [Owner Backend — Live Presence, Subscribers & User Directory]: Strict auth isolation, real presence tracking & subscription fulfillment', async () => {
+  // 1. Live HTTP security guards: owner backend routes MUST reject unauthenticated callers
+  const dashUnauth = await fetchJson('/api/owner/dashboard');
+  assert.equal(dashUnauth.status, 401, 'GET /api/owner/dashboard must return 401 unauthenticated');
+  assert.equal(dashUnauth.text.includes('onlineUsers'), false, 'Unauthenticated dashboard response must not leak onlineUsers');
+
+  const grantUnauth = await fetchJson('/api/owner/subscriptions/grant', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'victim@example.com', tier: 'sovereign', durationDays: 30 }),
+  });
+  assert.equal(grantUnauth.status, 401, 'POST /api/owner/subscriptions/grant must return 401 unauthenticated');
+
+  const revokeUnauth = await fetchJson('/api/owner/subscriptions/uid:fake_test', {
+    method: 'DELETE',
+  });
+  assert.equal(revokeUnauth.status, 401, 'DELETE /api/owner/subscriptions/:key must return 401 unauthenticated');
+
+  const mySubUnauth = await fetchJson('/api/me/subscription');
+  assert.equal(mySubUnauth.status, 401, 'GET /api/me/subscription must return 401 unauthenticated');
+
+  // 2. Public presence heartbeat succeeds silently WITHOUT leaking online counts or user info
+  const hbRes = await fetchJson('/api/presence/heartbeat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentView: 'workspace', guestSessionId: 'gst_stage36_probe' }),
+  });
+  assert.equal(hbRes.status, 200, 'POST /api/presence/heartbeat must succeed for guests');
+  assert.equal(hbRes.json?.ok, true);
+  assert.equal('onlineUsersCount' in (hbRes.json || {}), false, 'Presence heartbeat must NEVER return onlineUsersCount');
+
+  // 3. Public announcements endpoint MUST NOT leak onlineUsersCount to non-owners
+  const annPublic = await fetchJson('/api/announcements');
+  assert.equal(annPublic.status, 200);
+  assert.equal(
+    'onlineUsersCount' in (annPublic.json || {}),
+    false,
+    'GET /api/announcements must NOT expose onlineUsersCount to non-owner callers'
+  );
+
+  // 4. Unit test ownerBackendStore: presence tracking, pre-grant by email -> UID auto-link, effective tier & revoke
+  const storeMod = await import('../server/ownerBackendStore.ts');
+  storeMod.__resetPresenceForTests();
+
+  const testEmail = `stage36_sub_${Date.now()}@example.com`;
+  const testUid = `uid_stage36_${Date.now()}`;
+
+  // Pre-grant subscription by email before user signs in
+  const granted = storeMod.grantOrUpdateUserSubscription({
+    email: testEmail,
+    tier: 'pro',
+    durationDays: 30,
+    grantedBy: 'khamesravansh@gmail.com',
+    note: 'Stage 36 test grant',
+  });
+  assert.equal(granted.tier, 'pro');
+  assert.equal(granted.status, 'active');
+  assert.ok(granted.expiresAt, '30-day grant must have an expiresAt timestamp');
+
+  // User signs in & sends heartbeat -> auto-links UID + appears online alongside a guest
+  storeMod.recordPresenceHeartbeat({
+    uid: testUid,
+    email: testEmail,
+    displayName: 'Stage 36 Tester',
+    currentView: 'coding',
+    userAgent: 'Mozilla/5.0 (Android 14)',
+  });
+  storeMod.recordPresenceHeartbeat({
+    guestSessionId: 'gst_stage36_unit',
+    currentView: 'instant',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0)',
+  });
+
+  const presence = storeMod.getLivePresenceSnapshot();
+  assert.equal(presence.onlineSignedInCount, 1);
+  assert.equal(presence.onlineGuestsCount, 1);
+  assert.equal(presence.onlineUsersCount, 2);
+  assert.equal(presence.onlineUsers[0].device, 'Android');
+
+  // Effective subscription resolves by UID after auto-link
+  const eff = storeMod.getEffectiveUserSubscription({ uid: testUid, email: testEmail });
+  assert.equal(eff.tier, 'pro');
+  assert.equal(eff.isActive, true);
+
+  // Dashboard snapshot accurately aggregates KPIs, onlineUsers, subscribers, and users
+  const snapshot = storeMod.buildOwnerDashboardSnapshot({
+    dbUsers: [],
+    dbTransactions: [
+      {
+        id: 'tx_36',
+        transactionId: '123456789012',
+        buyerUid: testUid,
+        buyerName: 'Stage 36 Tester',
+        itemName: 'ApexNova Pro Monthly',
+        amountInrPaise: 79900,
+        paymentMethod: 'upi',
+        status: 'completed',
+        createdAt: new Date(),
+      },
+    ],
+  });
+  assert.equal(snapshot.overview.onlineUsersCount, 2);
+  assert.ok(snapshot.overview.activeSubscribersCount >= 1);
+  assert.equal(snapshot.overview.confirmedRevenueInrPaise, 79900);
+  const foundUser = snapshot.users.find((u) => u.uid === testUid);
+  assert.ok(foundUser, 'Directory must contain signed-in user');
+  assert.equal(foundUser.subscriptionTier, 'pro');
+  assert.equal(foundUser.isOnline, true);
+  assert.equal(foundUser.totalSpentInrPaise, 79900);
+
+  // Revoke cleans up test record back to free
+  const revoked = storeMod.revokeUserSubscription({
+    keyOrUidOrEmail: testUid,
+    revokedBy: 'khamesravansh@gmail.com',
+  });
+  assert.ok(revoked);
+  assert.equal(revoked.tier, 'free');
+  const effAfter = storeMod.getEffectiveUserSubscription({ uid: testUid, email: testEmail });
+  assert.equal(effAfter.tier, 'free');
+  assert.equal(effAfter.isActive, false);
+
+  // 5. Verify UI wiring & strict Owner-only gating
+  const financialsSrc = fs.readFileSync(path.join(ROOT, 'src/components/FinancialsPanel.tsx'), 'utf8');
+  assert.ok(
+    financialsSrc.includes("activeRail === 'backend' && isOwnerAdmin") &&
+      financialsSrc.includes('<OwnerBackendPanel'),
+    'FinancialsPanel must strictly gate OwnerBackendPanel behind isOwnerAdmin'
+  );
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('sendPresenceHeartbeat'), 'App.tsx must send live presence heartbeats');
+  assert.ok(appSrc.includes('fetchMyServerSubscription'), 'App.tsx must sync server-side user subscriptions on sign-in');
+});
+
+
+
 
 
 

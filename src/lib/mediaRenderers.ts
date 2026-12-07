@@ -1411,7 +1411,7 @@ export function buildStandaloneReportHtml(report: ExecutiveReportResult): string
 </head>
 <body>
 <main>
-  <div class="meta">APEXNOVA AI · ${escapeHtml(report.reportType)} Report · ${escapeHtml(report.generatedAt)}</div>
+  <div class="meta">ApexNova AI · ${escapeHtml(report.reportType)} Report · ${escapeHtml(report.generatedAt)}</div>
   <p>${htmlBody}</p>
   ${sourcesHtml}
 </main>
@@ -1488,7 +1488,7 @@ export function buildStandaloneDocumentHtml(doc: RichDocumentResult): string {
 </head>
 <body>
 <main>
-  <div class="kicker">APEXNOVA AI DOCUMENT · ${escapeHtml(doc.docType.replace('_', ' '))} · ${escapeHtml(doc.generatedAt)}</div>
+  <div class="kicker">ApexNova AI DOCUMENT · ${escapeHtml(doc.docType.replace('_', ' '))} · ${escapeHtml(doc.generatedAt)}</div>
   <h1>${escapeHtml(doc.title)}</h1>
   ${doc.subtitle ? `<p class="subtitle">${escapeHtml(doc.subtitle)}</p>` : ''}
   ${sectionsHtml}

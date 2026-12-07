@@ -141,7 +141,7 @@ function resolveActivePayoutConfigInternal(): DecryptedPayoutConfig | null {
   if (envUpi && isValidUpiId(envUpi)) {
     return {
       upiId: envUpi,
-      payeeName: envPayee || 'APEXNOVA AI',
+      payeeName: envPayee || 'ApexNova AI',
       enforceUpiOnly: true,
       source: 'env',
       updatedAt: Date.now(),
@@ -162,7 +162,7 @@ function resolveActivePayoutConfigInternal(): DecryptedPayoutConfig | null {
     if (!isValidUpiId(plaintext)) return null;
     return {
       upiId: plaintext,
-      payeeName: record.payeeName || 'APEXNOVA AI',
+      payeeName: record.payeeName || 'ApexNova AI',
       enforceUpiOnly: record.enforceUpiOnly !== false,
       source: 'vault',
       updatedAt: record.updatedAt || Date.now(),
@@ -182,7 +182,7 @@ export function saveEncryptedOwnerPayoutConfig(params: {
   if (!isValidUpiId(cleanedUpi)) {
     throw new Error('Please enter a valid UPI ID (for example: name@bankhandle).');
   }
-  const payeeName = (params.payeeName || 'APEXNOVA AI').trim().slice(0, 80) || 'APEXNOVA AI';
+  const payeeName = (params.payeeName || 'ApexNova AI').trim().slice(0, 80) || 'ApexNova AI';
   const enforceUpiOnly = params.enforceUpiOnly !== false;
 
   ensureDataDir();
@@ -226,7 +226,7 @@ export function getPublicUpiStatus(): PublicUpiStatus {
   return {
     upiConfigured: Boolean(active),
     payoutMode: 'upi_direct_100',
-    payeeDisplayName: active?.payeeName || 'APEXNOVA AI',
+    payeeDisplayName: active?.payeeName || 'ApexNova AI',
     feePercent: 0,
     enforceUpiOnly: active?.enforceUpiOnly !== false,
   };
@@ -238,7 +238,7 @@ export function getOwnerPayoutSummary(): OwnerPayoutSummary {
     return {
       configured: false,
       maskedUpi: '',
-      payeeName: 'APEXNOVA AI',
+      payeeName: 'ApexNova AI',
       enforceUpiOnly: true,
       source: 'none',
       updatedAt: null,
@@ -884,9 +884,9 @@ export async function verifyCryptoTxOnChain(params: {
     }
 
     if (statusHex === '0x1') {
-      const expected = params.expectedRecipient?.trim().toLowerCase();
+      const expected = params.expectedRecipient?.trim().toLowerCase() || '';
       const actualTo = String(receipt.to || '').trim().toLowerCase();
-      if (expected && actualTo && actualTo !== expected) {
+      if (!expected || !isValidEvmAddress(expected)) {
         return {
           checked: true,
           confirmed: false,
@@ -894,7 +894,18 @@ export async function verifyCryptoTxOnChain(params: {
           blockNumber,
           explorerUrl,
           chainName: chain.name,
-          note: `Confirmed on ${chain.name} (block #${blockNumber || '?'}), but recipient (${maskWalletAddress(actualTo)}) differs from Owner receiving wallet. Pending manual review.`,
+          note: `Confirmed on ${chain.name} (block #${blockNumber || '?'}), but Owner receiving wallet is not configured yet. Pending Owner verification.`,
+        };
+      }
+      if (!actualTo || actualTo !== expected) {
+        return {
+          checked: true,
+          confirmed: false,
+          reverted: false,
+          blockNumber,
+          explorerUrl,
+          chainName: chain.name,
+          note: `Confirmed on ${chain.name} (block #${blockNumber || '?'}), but recipient (${actualTo ? maskWalletAddress(actualTo) : 'unknown'}) does NOT match Owner receiving wallet (${maskWalletAddress(expected)}). Blocked from auto-settlement.`,
         };
       }
       return {
@@ -904,7 +915,7 @@ export async function verifyCryptoTxOnChain(params: {
         blockNumber,
         explorerUrl,
         chainName: chain.name,
-        note: `Verified on-chain on ${chain.name} (block #${blockNumber || 'confirmed'}). Direct Web3 settlement complete.`,
+        note: `Verified on-chain on ${chain.name} (block #${blockNumber || 'confirmed'}) directly to Owner wallet (${maskWalletAddress(expected)}). Direct Web3 settlement complete.`,
       };
     }
 

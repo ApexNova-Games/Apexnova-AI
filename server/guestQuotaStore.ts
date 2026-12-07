@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 
-export const DAILY_GUEST_LIMIT = 5;
+const parsedEnvGuestLimit = Number(process.env.GUEST_DAILY_LIMIT);
+export const DAILY_GUEST_LIMIT =
+  Number.isFinite(parsedEnvGuestLimit) && parsedEnvGuestLimit >= 5 && parsedEnvGuestLimit <= 5000
+    ? Math.floor(parsedEnvGuestLimit)
+    : 100;
 export const GUEST_SESSION_COOKIE_NAME = 'apexnova_guest_session';
 export const MAX_GUEST_PAYLOAD_BYTES = 128 * 1024; // 128 KB max JSON payload for guest mode
 export const MAX_GUEST_MESSAGE_CHARS = 8_000;
@@ -519,7 +523,7 @@ export class GuestQuotaManager {
       return {
         ok: false,
         code: 'GUEST_LIMIT_REACHED',
-        error: 'You’ve used your 5 guest questions for today.',
+        error: `You’ve used your ${this.dailyLimit} guest questions for today.`,
         status: { ...status, remaining: 0 },
       };
     }

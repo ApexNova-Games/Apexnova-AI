@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WIN_DIR="$ROOT_DIR/desktop/windows"
 
-echo "=== APEXNOVA AI — Windows Desktop Release Builder ==="
+echo "=== ApexNova AI — Windows Desktop Release Builder ==="
 echo ""
 
 if [ ! -f "$WIN_DIR/package.json" ]; then

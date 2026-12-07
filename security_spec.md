@@ -1,4 +1,4 @@
-# APEXNOVA AI — Firestore Security Specification
+# ApexNova AI — Firestore Security Specification
 
 ## 1. Data Invariants
 1. Every document across `/users/{userId}` and all subcollections (`projects`, `conversations`, `messages`, `memories`, `prompts`) is strictly owned by `{userId}` and requires `request.auth.uid == userId`, `request.auth.token.email_verified == true`, and `data.ownerId == request.auth.uid`.

@@ -7,7 +7,7 @@ import {
   type ResponseStyleId,
   type SourceCitation,
 } from '../types/apex.ts';
-import { apiUrl } from './apiBase.ts';
+import { apiUrl, resolveFetchCredentials } from './apiBase.ts';
 
 export const USER_API_KEY_STORAGE_KEY = 'apexnova_user_api_key';
 export const ACCESS_MODE_SESSION_KEY = 'apexnova_ai_access_mode_v1';
@@ -286,7 +286,7 @@ function isStaticMissingBackendResponse(res: Response): boolean {
 }
 
 const STATIC_BACKEND_GUIDANCE =
-  'This static host is running without the APEXNOVA AI server. Run `npm start` locally (http://localhost:3000), set VITE_API_BASE_URL to your deployed APEXNOVA server, or switch to Offline Edge AI Mode.';
+  'This static host is running without the ApexNova AI server. Run `npm start` locally (http://localhost:3000), set VITE_API_BASE_URL to your deployed APEXNOVA server, or switch to Offline Edge AI Mode.';
 
 /**
  * Validates a user's personal Gemini API key via ApexNova's server-side validation proxy
@@ -317,7 +317,7 @@ export async function validatePersonalGeminiApiKey(
   try {
     res = await fetchImpl(apiUrl('/api/ai/byok/validate'), {
       method: 'POST',
-      credentials: 'include',
+      credentials: resolveFetchCredentials('include'),
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
@@ -397,7 +397,7 @@ export async function streamPersonalKeyChat(req: PersonalKeyChatRequest): Promis
   try {
     res = await fetchImpl(apiUrl('/api/ai/byok/chat/stream'), {
       method: 'POST',
-      credentials: 'include',
+      credentials: resolveFetchCredentials('include'),
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',

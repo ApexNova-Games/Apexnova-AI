@@ -1,4 +1,4 @@
-# APEXNOVA AI — Priority 1 Release Guide: itch.io & Netlify
+# ApexNova AI — Priority 1 Release Guide: itch.io & Netlify
 
 ## 1. itch.io HTML5 Release (`release/apexnova-itch-web.zip`)
 - **Artifact**: `release/apexnova-itch-web.zip`

@@ -1,4 +1,4 @@
-# Google Play Store Listing — APEXNOVA AI
+# Google Play Store Listing — ApexNova AI
 
 > **Package / Application ID**: `ai.apexnova.app`
 > **Version**: `1.0.0` (`versionCode: 1`)
@@ -9,9 +9,9 @@
 ---
 
 ## 1. App Title (30 chars max)
-**`APEXNOVA AI`** *(11 characters)*
+**`ApexNova AI`** *(11 characters)*
 
-*(Alternative 30-char option: `APEXNOVA AI: Chat, Code & Game` — 30 characters)*
+*(Alternative 30-char option: `ApexNova AI: Chat, Code & Game` — 30 characters)*
 
 ---
 
@@ -25,7 +25,7 @@ AI chat, verified research, game studio, voice & coding in one workspace.
 
 ## 3. Full Description (4,000 chars max)
 ```text
-APEXNOVA AI — Intelligence Beyond Limits brings advanced reasoning, fact-checked web research, interactive app & game building, creative visual generation, voice conversations, and project organization together in one fast Android workspace.
+ApexNova AI — Intelligence Beyond Limits brings advanced reasoning, fact-checked web research, interactive app & game building, creative visual generation, voice conversations, and project organization together in one fast Android workspace.
 
 BUILT FOR ACCURACY, CREATION & DAILY PRODUCTIVITY
 
@@ -67,7 +67,7 @@ Need help or have feedback? Reach our team at apexnovagames.offic@gmail.com.
 
 ## 4. What's New in v1.0.0 (500 chars max)
 ```text
-Welcome to APEXNOVA AI v1.0.0 for Android!
+Welcome to ApexNova AI v1.0.0 for Android!
 • Complete AI workspace: Genius Reasoning, FactCheck Research, GameForge Studio, Creator Lab, Command Center, and Voice Mode.
 • Native Android 16 (API 36) experience with edge-to-edge layout, predictive back navigation, and dark/light themes.
 • New Discover Hub with daily curated workflows and on-device personalization.

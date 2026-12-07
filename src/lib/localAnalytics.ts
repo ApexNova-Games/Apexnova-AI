@@ -1,5 +1,5 @@
 /**
- * Privacy-First, 100% On-Device Analytics for APEXNOVA AI
+ * Privacy-First, 100% On-Device Analytics for ApexNova AI
  * - Zero third-party trackers, zero ad SDKs, zero PII transmission.
  * - Opt-outable anytime from Profile -> Privacy Controls.
  * - Powers on-device personalized recommendations in the Discover Hub.

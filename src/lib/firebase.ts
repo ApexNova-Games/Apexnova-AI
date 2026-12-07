@@ -164,7 +164,7 @@ export function formatFirebaseAuthError(err: unknown): { message: string; sugges
   if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
     return {
       message:
-        'Your browser blocked the APEXNOVA AI sign-in window inside this preview frame. Click "Open in Full Tab" below or allow popups for this site.',
+        'Your browser blocked the ApexNova AI sign-in window inside this preview frame. Click "Open in Full Tab" below or allow popups for this site.',
       suggestNewTab: true,
     };
   }
@@ -175,14 +175,14 @@ export function formatFirebaseAuthError(err: unknown): { message: string; sugges
   ) {
     return {
       message:
-        'The APEXNOVA AI sign-in window closed before finishing. Try again, or open the app in a full browser tab if your browser blocks popups inside embedded previews.',
+        'The ApexNova AI sign-in window closed before finishing. Try again, or open the app in a full browser tab if your browser blocks popups inside embedded previews.',
       suggestNewTab: true,
     };
   }
   if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
     const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
     return {
-      message: `APEXNOVA AI Sign-In is not authorized yet for "${host}". Add this domain under Authentication → Settings → Authorized domains.`,
+      message: `ApexNova AI Sign-In is not authorized yet for "${host}". Add this domain under Authentication → Settings → Authorized domains.`,
       suggestNewTab: false,
     };
   }
@@ -192,7 +192,7 @@ export function formatFirebaseAuthError(err: unknown): { message: string; sugges
   ) {
     return {
       message:
-        'Embedded browser cookies/storage are restricted here. Open the app in a full browser tab to continue with APEXNOVA AI.',
+        'Embedded browser cookies/storage are restricted here. Open the app in a full browser tab to continue with ApexNova AI.',
       suggestNewTab: true,
     };
   }

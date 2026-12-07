@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# APEXNOVA AI — Final Verified Multi-Platform Release Archive Builder
+# ApexNova AI — Final Verified Multi-Platform Release Archive Builder
 # Produces: release/apexnova-ai-final-release-v<version>.zip
 #
 # Includes:
@@ -68,6 +68,8 @@ function isAllowedReleaseFile(norm) {
   if (norm === 'release/RELEASE_NOTES_v1.0.0.md') return true;
   if (norm.startsWith('release/microsoft-store/')) return true;
   if (norm.startsWith('release/assets/')) return true;
+  if (norm.startsWith('release/standalone-terms-site/')) return true;
+  if (norm.startsWith('release/standalone-landing-site/')) return true;
   return false;
 }
 

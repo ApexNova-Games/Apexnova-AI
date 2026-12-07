@@ -168,10 +168,12 @@ interface SlashCommandItem {
   cmd: string;
   title: string;
   description: string;
-  icon: 'photo' | 'video' | 'game' | 'research' | 'code' | 'pdf' | 'boost' | 'map' | 'studio' | 'snap';
+  icon: 'photo' | 'video' | 'game' | 'research' | 'code' | 'pdf' | 'boost' | 'map' | 'studio' | 'snap' | 'verify' | 'explain';
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
+  { cmd: '/verify', title: 'Fact-Check with Live Web', description: 'Verify claims, numbers, or news against live sources', icon: 'verify' },
+  { cmd: '/explain', title: 'Explain Simply', description: 'Clear plain-language breakdown with an everyday analogy', icon: 'explain' },
   { cmd: '/map', title: 'Google Maps Live in Chat', description: 'Find places, restaurants, hotels & routes on a live map', icon: 'map' },
   { cmd: '/studio', title: 'Open ApexNova Studio', description: 'Upload anything, watch & advanced-search safe creator uploads', icon: 'studio' },
   { cmd: '/snap', title: 'Click Live Camera Photo', description: 'Snap a photo right from your camera and ask APEXNOVA', icon: 'snap' },
@@ -206,7 +208,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onSubmit,
   onStop,
   isStreaming,
-  placeholder = 'Ask APEXNOVA AI anything...',
+  placeholder = 'Ask ApexNova AI anything...',
   autoFocus = false,
   fileTriggerSignal = 0,
   focusTriggerSignal = 0,
@@ -242,13 +244,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [pickerInitialTab, setPickerInitialTab] = useState<'emojis' | 'gifs'>('emojis');
   const [pendingGif, setPendingGif] = useState<StickerPayloadData | null>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
-  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
-  const quickActionsRef = useRef<HTMLDivElement>(null);
   const [thinkingSeconds, setThinkingSeconds] = useState(0);
   const [assistOpen, setAssistOpen] = useState(false);
   const [assistLoading, setAssistLoading] = useState(false);
   const [assistResult, setAssistResult] = useState<PromptAssistResult | null>(null);
   const [assistError, setAssistError] = useState<string | null>(null);
+  const [quickEnhancing, setQuickEnhancing] = useState(false);
+  const [draftBeforeEnhance, setDraftBeforeEnhance] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
@@ -288,7 +290,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const executeSlashCommand = (item: SlashCommandItem) => {
     setSlashDismissed(false);
-    if (item.cmd === '/map') {
+    if (item.cmd === '/verify') {
+      onModeChange('research');
+      if (!webSearchEnabled) onToggleWebSearch();
+      onChange('Fact-check and verify with reliable live sources: ');
+    } else if (item.cmd === '/explain') {
+      onModeChange('study');
+      onChange('Explain clearly in plain everyday language with an intuitive analogy: ');
+    } else if (item.cmd === '/map') {
       if (!mapsEnabled && onToggleMaps) onToggleMaps();
       onChange('Show on Google Maps: ');
     } else if (item.cmd === '/studio') {
@@ -416,7 +425,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   // Close popovers on outside click
   useEffect(() => {
-    if (!toolsOpen && !styleOpen && !emojiOpen && !quickActionsOpen) return;
+    if (!toolsOpen && !styleOpen && !emojiOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (toolsOpen && toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
         setToolsOpen(false);
@@ -427,17 +436,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       if (emojiOpen && emojiRef.current && !emojiRef.current.contains(e.target as Node)) {
         setEmojiOpen(false);
       }
-      if (
-        quickActionsOpen &&
-        quickActionsRef.current &&
-        !quickActionsRef.current.contains(e.target as Node)
-      ) {
-        setQuickActionsOpen(false);
-      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && quickActionsOpen) {
-        setQuickActionsOpen(false);
+      if (e.key === 'Escape') {
+        setToolsOpen(false);
+        setStyleOpen(false);
+        setEmojiOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -446,7 +450,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [toolsOpen, styleOpen, emojiOpen, quickActionsOpen]);
+  }, [toolsOpen, styleOpen, emojiOpen]);
 
   const handleCameraCapture = (snap: CameraSnapResult) => {
     const commaIdx = snap.dataUrl.indexOf(',');
@@ -489,6 +493,35 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setAssistError(err instanceof Error ? err.message : 'Prompt Assistant is temporarily unavailable.');
     } finally {
       setAssistLoading(false);
+    }
+  };
+
+  // Instant 1-Click Prompt Supercharger directly in the composer toolbar (with 1-click Undo)
+  const handleQuickEnhancePrompt = async () => {
+    const trimmed = value.trim();
+    if (trimmed.length < 4 || quickEnhancing || isStreaming) return;
+    setQuickEnhancing(true);
+    setComposerError(null);
+    const original = value;
+    try {
+      const result = await requestPromptAssist({
+        prompt: trimmed,
+        action: 'improve',
+        mode,
+      });
+      if (result.improvedPrompt && result.improvedPrompt.trim()) {
+        setDraftBeforeEnhance(original);
+        onChange(result.improvedPrompt.trim());
+        playUiSound('click');
+        onNotify?.('Prompt enhanced for higher accuracy — tap Undo anytime to revert.');
+        textareaRef.current?.focus();
+      }
+    } catch (err) {
+      setComposerError(
+        err instanceof Error ? err.message : 'Could not enhance prompt right now.'
+      );
+    } finally {
+      setQuickEnhancing(false);
     }
   };
 
@@ -788,6 +821,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       isTranscribing,
       isDictating,
     });
+    setDraftBeforeEnhance(null);
     if (isDictating) {
       stopLiveDictation();
     }
@@ -837,6 +871,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const canSend =
     !isUploading && !isTranscribing && (value.trim().length > 0 || attachments.length > 0 || Boolean(pendingGif));
   const searchActive = webSearchEnabled || mode === 'research';
+  const willAutoSearchWeb = useMemo(() => {
+    if (searchActive || performanceMode === 'quick' || mode === 'coding') return false;
+    const trimmed = value.trim();
+    if (trimmed.length < 10) return false;
+    return /\b(today|tonight|yesterday|latest news|breaking news|right now|live score|weather in|stock price|crypto price|bitcoin price|exchange rate|who won|current (president|ceo|price|version)|released in 202[567]|in 2026|fact[- ]check)\b/i.test(
+      trimmed
+    );
+  }, [value, searchActive, performanceMode, mode]);
   const livePiiPreview = useMemo(() => {
     if (!value || value.length < 8) return null;
     const res = redactSensitiveInput(value, { maskContacts: false });
@@ -903,6 +945,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   }`}
                 >
                   <span className="w-8 h-8 rounded-lg bg-[#2E7BFF]/12 text-[#2E7BFF] flex items-center justify-center shrink-0">
+                    {item.icon === 'verify' && <ShieldCheck className="w-4 h-4 text-emerald-500" />}
+                    {item.icon === 'explain' && <Sparkles className="w-4 h-4 text-amber-500" />}
                     {item.icon === 'map' && <MapPin className="w-4 h-4 text-pink-500" />}
                     {item.icon === 'studio' && <Tv className="w-4 h-4 text-purple-500" />}
                     {item.icon === 'snap' && <Camera className="w-4 h-4 text-blue-500" />}
@@ -1153,12 +1197,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 </div>
                 <span className="font-semibold text-slate-800 dark:text-[#E7EEFC] truncate">
                   {searchActive
-                    ? 'APEXNOVA AI is searching & thinking'
+                    ? 'ApexNova AI is searching & thinking'
                     : mode === 'thinking'
-                      ? 'APEXNOVA AI is deeply reasoning'
+                      ? 'ApexNova AI is deeply reasoning'
                       : mode === 'coding'
-                        ? 'APEXNOVA AI is writing & verifying code'
-                        : 'APEXNOVA AI is typing a response'}
+                        ? 'ApexNova AI is writing & verifying code'
+                        : 'ApexNova AI is typing a response'}
                 </span>
                 {thinkingSeconds > 0 && (
                   <span className="text-[11px] font-medium text-slate-500 dark:text-[#8E9FBE] tabular-nums shrink-0">
@@ -1316,6 +1360,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onFocus={triggerSpeculativePrewarm}
           onChange={(e) => {
             if (!value && e.target.value) triggerSpeculativePrewarm();
+            if (draftBeforeEnhance && !e.target.value.trim()) {
+              setDraftBeforeEnhance(null);
+            }
             onChange(e.target.value);
           }}
           onKeyDown={handleKeyDown}
@@ -1323,7 +1370,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           autoFocus={autoFocus}
           placeholder={
             isStreaming
-              ? 'APEXNOVA AI is processing your request...'
+              ? 'ApexNova AI is processing your request...'
               : isDictating
                 ? `Listening live (${recordSeconds}s)... speak naturally`
                 : isRecording
@@ -1334,6 +1381,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           }
           className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-slate-900 dark:text-[#F4F7FC] placeholder:text-slate-400 dark:placeholder:text-[#66789A] focus:outline-none max-h-[180px]"
         />
+
+        {/* Quiet Auto-Live-Web Grounding Helper (unboxed, non-intrusive) */}
+        {willAutoSearchWeb && !isStreaming && (
+          <div className="px-4 pb-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#869AC0]">
+            <Globe className="w-3 h-3 text-[#2E7BFF] shrink-0" />
+            <span>Live web search will activate automatically for up-to-date facts</span>
+          </div>
+        )}
 
         {/* Live PII Privacy Shield warning if sensitive keys/card/ID detected while typing */}
         {livePiiPreview && (
@@ -1790,7 +1845,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#68A2FF]'
                     : 'text-slate-600 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#16203A]'
                 }`}
-                title="Choose how APEXNOVA AI structures its answer"
+                title="Choose how ApexNova AI structures its answer"
                 aria-expanded={styleOpen}
               >
                 <span>{activeStyleObj.label}</span>
@@ -1832,6 +1887,43 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               )}
             </div>
 
+            {/* 1-Click Prompt Supercharger (Enhance + Undo) right in the toolbar when user has typed a draft */}
+            {!isStreaming && value.trim().length >= 4 && (
+              <div className="inline-flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={quickEnhancing}
+                  onClick={() => void handleQuickEnhancePrompt()}
+                  title="Enhance your prompt in 1 click for clearer, more accurate AI answers"
+                  aria-label="Enhance prompt"
+                  className="h-8 sm:h-9 px-2 sm:px-2.5 inline-flex items-center gap-1.5 rounded-xl text-xs font-medium text-[#1D64E8] dark:text-[#7EB0FF] bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/18 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {quickEnhancing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {quickEnhancing ? 'Enhancing…' : 'Enhance'}
+                  </span>
+                </button>
+                {draftBeforeEnhance !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(draftBeforeEnhance);
+                      setDraftBeforeEnhance(null);
+                      textareaRef.current?.focus();
+                    }}
+                    className="h-8 sm:h-9 px-2 rounded-xl text-[11px] font-medium text-slate-500 dark:text-[#8E9FBE] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#16203A] transition-colors whitespace-nowrap shrink-0"
+                    title="Restore your original wording"
+                  >
+                    Undo
+                  </button>
+                )}
+              </div>
+            )}
+
           </div>
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1869,7 +1961,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={onOpenConversationalVoice}
                 className="w-8 h-8 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#7EB0FF] hover:bg-[#2E7BFF]/24 transition-colors shrink-0"
-                title="Conversational Voice Mode — talk naturally with APEXNOVA AI"
+                title="Conversational Voice Mode — talk naturally with ApexNova AI"
                 aria-label="Open Conversational Voice Mode"
               >
                 <AudioLines className="w-4 h-4" />
@@ -1907,180 +1999,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       </div>
 
-      {/* Quick Actions Launcher cleanly positioned beneath the ChatComposer (zero overlap) */}
-      <div className="mt-2 flex justify-end">
-      <div ref={quickActionsRef} className="relative z-40">
-        <AnimatePresence>
-          {quickActionsOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: 8, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.96 }}
-              transition={{ duration: 0.16 }}
-              role="menu"
-              aria-label="Quick Actions"
-              className="absolute bottom-full right-0 mb-2 w-[236px] rounded-2xl border border-slate-200 dark:border-[#223055] bg-white/98 dark:bg-[#0B1226]/98 backdrop-blur-md shadow-[0_18px_48px_rgba(15,23,42,0.28)] dark:shadow-[0_18px_48px_rgba(79,70,229,0.35)] p-1.5 space-y-0.5"
-            >
-              <div className="px-2.5 py-1 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#8E9FBE]">
-                <span>Quick Actions</span>
-                <button
-                  type="button"
-                  onClick={() => setQuickActionsOpen(false)}
-                  className="p-0.5 rounded hover:text-slate-900 dark:hover:text-white"
-                  aria-label="Close Quick Actions"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  playUiSound('click');
-                  onToggleWebSearch();
-                  setQuickActionsOpen(false);
-                  onNotify?.(
-                    searchActive
-                      ? 'Live Web Search turned off.'
-                      : 'Live Web Search enabled — ask anything current!'
-                  );
-                  textareaRef.current?.focus();
-                }}
-                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-800 dark:text-[#E7EEFC] hover:bg-slate-100 dark:hover:bg-[#141F3D] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-lg bg-[#2E7BFF]/14 text-[#2E7BFF] inline-flex items-center justify-center shrink-0">
-                    <Globe className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="truncate">Search Web</span>
-                </span>
-                <span
-                  className={`text-[10px] font-bold shrink-0 ${
-                    searchActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
-                  }`}
-                >
-                  {searchActive ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  playUiSound('open');
-                  setQuickActionsOpen(false);
-                  onOpenVisualStudio();
-                }}
-                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-800 dark:text-[#E7EEFC] hover:bg-slate-100 dark:hover:bg-[#141F3D] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-lg bg-purple-500/14 text-purple-600 dark:text-purple-400 inline-flex items-center justify-center shrink-0">
-                    <ImageIcon className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="truncate">Generate Image</span>
-                </span>
-                <Sparkles className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  playUiSound('open');
-                  setQuickActionsOpen(false);
-                  if (onOpenConversationalVoice) {
-                    onOpenConversationalVoice();
-                  } else {
-                    void handleVoiceToggle();
-                  }
-                }}
-                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-800 dark:text-[#E7EEFC] hover:bg-slate-100 dark:hover:bg-[#141F3D] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-lg bg-pink-500/14 text-pink-600 dark:text-pink-400 inline-flex items-center justify-center shrink-0">
-                    <AudioLines className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="truncate">Open Voice Mode</span>
-                </span>
-              </button>
-
-              {onToggleMaps && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    playUiSound('click');
-                    onToggleMaps();
-                    setQuickActionsOpen(false);
-                    textareaRef.current?.focus();
-                  }}
-                  className="w-full min-h-[40px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-800 dark:text-[#E7EEFC] hover:bg-slate-100 dark:hover:bg-[#141F3D] transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2.5 min-w-0">
-                    <span className="w-7 h-7 rounded-lg bg-indigo-500/14 text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center shrink-0">
-                      <MapPin className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="truncate">Google Maps in Chat</span>
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold shrink-0 ${
-                      mapsEnabled ? 'text-pink-600 dark:text-pink-400' : 'text-slate-400'
-                    }`}
-                  >
-                    {mapsEnabled ? 'ON' : 'AUTO'}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  playUiSound('open');
-                  setQuickActionsOpen(false);
-                  setCameraOpen(true);
-                }}
-                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-800 dark:text-[#E7EEFC] hover:bg-slate-100 dark:hover:bg-[#141F3D] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-lg bg-sky-500/14 text-sky-600 dark:text-sky-400 inline-flex items-center justify-center shrink-0">
-                    <Camera className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="truncate">Camera Snap Photo</span>
-                </span>
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <button
-          type="button"
-          onClick={() => {
-            playUiSound('click');
-            setQuickActionsOpen((v) => !v);
-          }}
-          aria-expanded={quickActionsOpen}
-          aria-haspopup="menu"
-          aria-label="Quick Actions"
-          title="Quick Actions — Search Web, Generate Image, Open Voice Mode"
-          className={`h-8 px-3 rounded-full border text-[11px] font-bold inline-flex items-center gap-1.5 shadow-md transition-all whitespace-nowrap ${
-            quickActionsOpen
-              ? 'border-transparent bg-gradient-to-r from-[#2E7BFF] via-[#7C3AED] to-[#EC4899] text-white shadow-[0_8px_24px_rgba(124,58,237,0.45)]'
-              : 'border-indigo-300/80 dark:border-purple-500/45 bg-white dark:bg-[#0F1733] text-slate-800 dark:text-[#E7EEFC] hover:border-purple-500 hover:shadow-lg'
-          }`}
-        >
-          <Zap className={`w-3.5 h-3.5 shrink-0 ${quickActionsOpen ? 'text-white' : 'text-purple-500'}`} />
-          <span>Quick Actions</span>
-        </button>
-      </div>
-      </div>
-
       <CameraSnapModal
         open={cameraOpen}
         onClose={() => setCameraOpen(false)}
         onCapture={handleCameraCapture}
-        title="Click Photo for APEXNOVA AI"
+        title="Click Photo for ApexNova AI"
         submitLabel="Attach Photo to AI"
       />
     </div>

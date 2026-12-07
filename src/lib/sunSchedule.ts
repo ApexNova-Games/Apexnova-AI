@@ -1,4 +1,4 @@
-// Zero-dependency NOAA solar sunrise/sunset & fixed auto-theme scheduler for APEXNOVA AI.
+// Zero-dependency NOAA solar sunrise/sunset & fixed auto-theme scheduler for ApexNova AI.
 import type { AutoThemeSchedule, ThemePresetId } from '../types/apex';
 
 const DEG2RAD = Math.PI / 180;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * APEXNOVA AI — Cross-Platform Microsoft Teams App Package Builder
+ * ApexNova AI — Cross-Platform Microsoft Teams App Package Builder
  * Works on Linux, macOS, and Windows (pure Node.js, no external zip binary required).
  * Validates teams/manifest.json, teams/color.png (192x192), and teams/outline.png (32x32),
  * then emits release/apexnova-microsoft-teams.zip.

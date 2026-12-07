@@ -119,8 +119,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const handleShareInvite = async () => {
     triggerAndroidHaptic();
     const res = await nativeShareText({
-      title: 'APEXNOVA AI — Intelligence Beyond Limits',
-      text: 'Explore APEXNOVA AI for verified research, interactive game building, coding, and voice workflows:',
+      title: 'ApexNova AI — Intelligence Beyond Limits',
+      text: 'Explore ApexNova AI for verified research, interactive game building, coding, and voice workflows:',
       url: inviteUrl,
     });
     if (res === 'copied') {
@@ -192,7 +192,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold font-display truncate">
-                {isOnboarding ? 'Welcome to APEXNOVA AI' : 'Profile, Sharing & Privacy'}
+                {isOnboarding ? 'Welcome to ApexNova AI' : 'Profile, Sharing & Privacy'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#7E90B0] truncate">
                 Personalization · Regional currency · Optional invite link
@@ -330,7 +330,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-bold text-slate-900 dark:text-white">
-                      Share APEXNOVA AI
+                      Share ApexNova AI
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-[#8697B6]">
                       Optional invite link · Zero spam or contact access

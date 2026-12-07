@@ -1,7 +1,7 @@
 {
   "_comment": "PWABuilder Windows / Microsoft Store MSIX packaging configuration. Replace all REPLACE_WITH_* placeholders with your verified Microsoft Partner Center values before generating a production Store package.",
   "packageId": "REPLACE_WITH_PARTNER_CENTER_IDENTITY_NAME",
-  "name": "APEXNOVA AI",
+  "name": "ApexNova AI",
   "version": "1.0.0.0",
   "classicPackage": {
     "generate": true,

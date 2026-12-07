@@ -115,10 +115,10 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
     msg: string;
     ctx: string;
   }) => {
-    const emailSubject = `[APEXNOVA AI Feedback - ${vals.cat}] ${vals.subj || 'User Feedback'}`;
+    const emailSubject = `[ApexNova AI Feedback - ${vals.cat}] ${vals.subj || 'User Feedback'}`;
     const senderLine = user
       ? `From: ${user.displayName || 'APEXNOVA User'} (${user.email || user.uid})`
-      : 'From: APEXNOVA AI Guest User';
+      : 'From: ApexNova AI Guest User';
     const emailBody = `${vals.msg}\n\n---\n${senderLine}\nCategory: ${vals.cat}\nRating: ${vals.stars}/5${
       vals.ctx ? `\nContext: ${vals.ctx}` : ''
     }`;
@@ -319,7 +319,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   <Inbox className="w-7 h-7 mx-auto text-slate-400 dark:text-[#55678A]" />
                   <div className="text-sm font-medium">No feedback in this view yet</div>
                   <p className="text-xs text-slate-500 dark:text-[#7E90B0]">
-                    User feedback submitted in APEXNOVA AI appears here automatically in real time.
+                    User feedback submitted in ApexNova AI appears here automatically in real time.
                   </p>
                 </div>
               ) : (
@@ -357,7 +357,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                             {item.senderEmail && (
                               <a
                                 href={`mailto:${item.senderEmail}?subject=${encodeURIComponent(
-                                  `Re: ${item.subject} (APEXNOVA AI)`
+                                  `Re: ${item.subject} (ApexNova AI)`
                                 )}`}
                                 className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-[#2E7BFF] hover:bg-slate-200/70 dark:hover:bg-[#192544]"
                                 title={`Email ${item.senderEmail}`}
@@ -443,7 +443,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             <>
               <div className="space-y-1">
                 <p className="text-sm text-slate-600 dark:text-[#A5B4CF] leading-relaxed">
-                  Share bugs, feature ideas, or suggestions. Feedback is delivered to the APEXNOVA AI Owner Inbox and{' '}
+                  Share bugs, feature ideas, or suggestions. Feedback is delivered to the ApexNova AI Owner Inbox and{' '}
                   <a
                     href={`mailto:${OFFICIAL_FEEDBACK_EMAIL}`}
                     className="font-semibold text-[#1D64E8] dark:text-[#68A2FF] hover:underline"

@@ -119,7 +119,7 @@ export async function streamPersonalOpenAIChatOnServer(req: Request, res: Respon
       : 'DEFAULT SMART MODE: Combine fast clarity with verified accuracy. When asked to build a website, interactive app, or game, deliver a complete zero-stub runnable ```html artifact ready for instant Live Preview.';
 
   const systemParts: string[] = [
-    'You are APEXNOVA AI ("Intelligence Beyond Limits"), combining crisp accuracy, honest verification, and full-stack interactive app building.',
+    'You are ApexNova AI ("Intelligence Beyond Limits"), combining crisp accuracy, honest verification, and full-stack interactive app building.',
     perfInstruction,
     `Active mode: ${body.mode || 'instant'}. Response length preference: ${body.responseLength || 'balanced'}. Style: ${body.personality || 'balanced'}.`,
   ];

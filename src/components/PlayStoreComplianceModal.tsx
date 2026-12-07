@@ -43,7 +43,7 @@ const PLAY_CONSOLE_SKUS = [
 const STORE_SHORT_DESC =
   'AI chat, verified research, game studio, voice & coding in one workspace.';
 
-const STORE_RELEASE_NOTES = `Welcome to APEXNOVA AI v1.0.0 for Android!
+const STORE_RELEASE_NOTES = `Welcome to ApexNova AI v1.0.0 for Android!
 • Complete AI workspace: Genius Reasoning, FactCheck Research, GameForge Studio, Creator Lab, Command Center, and Voice Mode.
 • Native Android 16 (API 36) experience with edge-to-edge layout, predictive back navigation, and dark/light themes.
 • New Discover Hub with daily curated workflows and on-device personalization.
@@ -81,7 +81,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
     try {
       await onDeleteAllUserData();
       setConfirmDelete(false);
-      onNotify?.('All local & synced APEXNOVA AI data has been permanently erased.');
+      onNotify?.('All local & synced ApexNova AI data has been permanently erased.');
       onClose();
     } catch {
       onNotify?.('Could not finish deleting all data. Try again or email apexnovagames.offic@gmail.com.');
@@ -414,7 +414,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                   <div className="aspect-video w-full overflow-hidden rounded-lg bg-[#060913] border border-border-subtle">
                     <img
                       src="/src/assets/images/play_store_feature_graphic_1795509559091.jpg"
-                      alt="APEXNOVA AI Google Play Feature Graphic"
+                      alt="ApexNova AI Google Play Feature Graphic"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
@@ -429,7 +429,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                   <div className="aspect-video w-full overflow-hidden rounded-lg bg-[#060913] border border-border-subtle">
                     <img
                       src="/src/assets/images/play_store_social_launch_1795509559849.jpg"
-                      alt="APEXNOVA AI Social Launch Announcement Visual"
+                      alt="ApexNova AI Social Launch Announcement Visual"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
@@ -444,7 +444,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                 <div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-[#060913] border border-border-subtle">
                   <img
                     src="/src/assets/images/play_store_app_icon_1795509559203.jpg"
-                    alt="APEXNOVA AI High-Resolution App Icon"
+                    alt="ApexNova AI High-Resolution App Icon"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
@@ -526,37 +526,48 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
           {tab === 'privacy' && (
             <div className="space-y-3">
               <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-4 space-y-2">
-                <p className="text-sm font-bold text-text-primary">Google Play Data Safety Form Answers</p>
+                <p className="text-sm font-bold text-text-primary">Google Play Data Safety Summary</p>
                 <ul className="space-y-1.5">
                   <li>
-                    <strong className="text-text-primary">Data encrypted in transit?</strong> Yes (HTTPS / TLS 1.3).
+                    <strong className="text-text-primary">Data encrypted in transit?</strong> Yes (HTTPS / TLS for web &amp; API requests).
                   </li>
                   <li>
-                    <strong className="text-text-primary">User can request data deletion?</strong> Yes — both in-app and via <code>/delete-account</code>.
+                    <strong className="text-text-primary">User can request data deletion?</strong> Yes — local/workspace controls in-app, plus full account &amp; server-side deletion via <code>/delete-account</code> or <code>apexnovagames.offic@gmail.com</code>.
                   </li>
                   <li>
-                    <strong className="text-text-primary">Personal info collected (optional login):</strong> Name, Email, User ID (used solely for account sync).
+                    <strong className="text-text-primary">Personal info processed (optional login &amp; features):</strong> Google account info (Name, Email, Firebase User ID), optional @username/profile, synced chats/projects/memories/prompts/planner tasks, and optional social, creator, community, payment, and push records when those features are used.
                   </li>
                   <li>
-                    <strong className="text-text-primary">Advertising &amp; UMP Consent (Free Tier Only):</strong> Uses Google AdMob + Google UMP Consent SDK on the free Android tier (<code>AD_ID</code> declared in manifest, <code>/app-ads.txt</code> live). Paid subscribers &amp; owner accounts are 100% ad-free.
+                    <strong className="text-text-primary">Advertising &amp; UMP Consent (Android Free Tier):</strong> The Android build integrates Google AdMob + Google UMP Consent SDK for free-tier users (<code>AD_ID</code> declared in manifest, <code>/app-ads.txt</code> live). Paid subscribers &amp; owner accounts are ad-free.
                   </li>
                   <li>
-                    <strong className="text-text-primary">In-App Purchases &amp; Subscriptions:</strong> Processed via Google Play Billing Library v7.1.1 with server-side receipt verification.
+                    <strong className="text-text-primary">In-App Purchases &amp; Subscriptions:</strong> Android digital purchases use Google Play Billing Library v7.1.1 with server-side receipt verification; web shop supports direct UPI and Web3 crypto records.
                   </li>
                   <li>
-                    <strong className="text-text-primary">Audio / Microphone:</strong> Optional, active only while user taps Dictation or Voice Mode.
+                    <strong className="text-text-primary">Audio / Camera / Location / Notifications:</strong> Optional permissions requested only when you activate voice/calls, visual capture, Maps Explorer, or push alerts.
                   </li>
                 </ul>
               </div>
-              <a
-                href="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-apex-blue/35 bg-apex-blue/10 px-4 py-2 font-semibold text-apex-blue hover:bg-apex-blue/20"
-              >
-                <span>Open Public Privacy Policy Page (/privacy)</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-apex-blue/35 bg-apex-blue/10 px-4 py-2 font-semibold text-apex-blue hover:bg-apex-blue/20"
+                >
+                  <span>Open Public Privacy Policy Page (/privacy)</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle bg-bg-primary px-4 py-2 font-semibold text-text-primary hover:border-apex-blue"
+                >
+                  <span>Terms of Service (/terms)</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
             </div>
           )}
 
@@ -564,12 +575,12 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
             <div className="space-y-3">
               <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 p-4 space-y-2">
                 <p className="text-sm font-bold text-rose-200">
-                  Permanent Account &amp; Data Deletion
+                  Workspace &amp; Account Data Deletion
                 </p>
                 <p className="text-xs text-text-secondary">
                   {userEmail
-                    ? `Signed in as ${userEmail}. Clicking below permanently wipes all your saved conversations, projects, prompts, and local preferences from this device and your synced workspace.`
-                    : 'Clicking below permanently wipes all your local APEXNOVA AI conversations, saved prompts, and preferences on this device.'}
+                    ? `Signed in as ${userEmail}. Clicking below deletes your currently synced Firestore conversations, projects, memories, saved prompts, planner tasks, and local workspace data on this device. To also delete your Firebase Authentication account, saved server API keys, or backend social/creator/billing records, email apexnovagames.offic@gmail.com.`
+                    : 'Clicking below permanently wipes all your local ApexNova AI conversations, saved prompts, and preferences on this device.'}
                 </p>
 
                 {!confirmDelete ? (
@@ -579,7 +590,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                     className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete All My Data</span>
+                    <span>Delete Workspace Data</span>
                   </button>
                 ) : (
                   <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-500/40 bg-bg-primary p-3">
@@ -623,7 +634,7 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                 Google Play AI-Generated Content Policy Compliance
               </p>
               <p>
-                Every AI-generated message in APEXNOVA AI includes a 1-tap{' '}
+                Every AI-generated message in ApexNova AI includes a 1-tap{' '}
                 <strong className="text-text-primary">Report / Flag</strong> control right beneath the response.
                 Users can flag inaccurate, harmful, offensive, or privacy-concerning outputs in one tap without sharing personal data.
               </p>

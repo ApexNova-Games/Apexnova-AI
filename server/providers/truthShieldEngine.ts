@@ -1,6 +1,7 @@
 import { ThinkingLevel, Type, type GoogleGenAI } from '@google/genai';
 import type { SourceCitation } from '../../src/types/apex.ts';
 import { createGeminiClient } from './geminiProvider.ts';
+import { buildExactVerificationHint } from './queryIntelligence.ts';
 
 export interface TruthShieldClaim {
   claim: string;
@@ -91,8 +92,10 @@ export async function runTruthShieldAudit(params: {
     '{"truthScore": 0-100, "verdict": "verified"|"mostly_accurate"|"needs_correction", "summary": "string", "claims": [{"claim": "string", "status": "verified"|"caution"|"corrected", "evidence": "string"}], "correctedAnswer": "string"}',
   ].join('\n');
 
+  const exactHint = params.question?.trim() ? buildExactVerificationHint(params.question) : null;
   const userPrompt = [
     params.question?.trim() ? `Original Question:\n${params.question.trim().slice(0, 1200)}\n` : '',
+    exactHint ? `Programmatic Ground Truth Check:\n${exactHint}\n` : '',
     `AI Answer to Audit:\n${params.answer.trim().slice(0, 6000)}`,
   ]
     .filter(Boolean)
@@ -141,7 +144,8 @@ export async function runTruthShieldAudit(params: {
       const config: Record<string, unknown> = {
         systemInstruction,
         thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
+          thinkingLevel:
+            att.model === 'gemini-4-hydrogen' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
         },
       };
       if (att.useSchema) {

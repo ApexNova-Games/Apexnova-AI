@@ -7,7 +7,7 @@ interface ApexLogoProps {
 }
 
 /**
- * Official APEXNOVA AI main app icon (Neon Robot Chatbot emblem).
+ * Official ApexNova AI main app icon (Neon Robot Chatbot emblem).
  * Uses the user's official Neon Robot logo with BASE_URL resolution and automatic
  * fallback to pwa-192x192.png across root Web/PWA, Capacitor, Electron, and itch.io builds.
  */
@@ -24,7 +24,7 @@ export const ApexLogo: React.FC<ApexLogoProps> = ({ size = 28, className = '', g
       onError={() => {
         if (imgSrc !== fallbackSrc) setImgSrc(fallbackSrc);
       }}
-      alt="APEXNOVA AI"
+      alt="ApexNova AI"
       width={size}
       height={size}
       draggable={false}

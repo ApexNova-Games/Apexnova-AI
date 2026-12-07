@@ -10,7 +10,7 @@ const DATA_DIR = path.resolve(__dirname, '../data');
 const TWO_FACTOR_FILE = path.join(DATA_DIR, 'owner-2fa.json');
 
 const OWNER_EMAIL = OWNER_ADMIN_EMAIL;
-const ISSUER_NAME = 'APEXNOVA AI';
+const ISSUER_NAME = 'ApexNova AI';
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const MAX_FAILED_ATTEMPTS = 6;

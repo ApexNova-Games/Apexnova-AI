@@ -18,7 +18,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
     if (canPromptNative) {
       const outcome = await promptInstall();
       if (outcome === 'accepted') {
-        onNotify?.('APEXNOVA AI installed on your device!');
+        onNotify?.('ApexNova AI installed on your device!');
       }
       return;
     }
@@ -30,7 +30,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={handleClick}
-        title="Install APEXNOVA AI App"
+        title="Install ApexNova AI App"
         className={
           compact
             ? 'inline-flex items-center gap-1.5 rounded-lg border border-apex-blue/30 bg-apex-blue/12 px-2.5 py-1.5 text-xs font-semibold text-apex-blue transition hover:bg-apex-blue/20 active:scale-[0.98]'
@@ -63,7 +63,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                   <Smartphone className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-text-primary">Install APEXNOVA AI</h3>
+                  <h3 className="text-sm font-bold text-text-primary">Install ApexNova AI</h3>
                   <p className="text-xs text-text-muted">Launch full-screen with instant offline access</p>
                 </div>
               </div>
@@ -101,7 +101,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                     3
                   </span>
                   <span>
-                    Tap <strong className="text-text-primary">Add</strong> in the top-right corner to install APEXNOVA AI.
+                    Tap <strong className="text-text-primary">Add</strong> in the top-right corner to install ApexNova AI.
                   </span>
                 </li>
               </ol>

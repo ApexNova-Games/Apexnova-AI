@@ -1,10 +1,10 @@
-# APEXNOVA AI — Multi-Platform Web Hosting Compatibility & Zero-Cost Audit
+# ApexNova AI — Multi-Platform Web Hosting Compatibility & Zero-Cost Audit
 
-> **Policy:** Zero paid subscriptions, zero billing activations, and zero fabricated deployment claims. Every platform below is evaluated honestly against APEXNOVA AI's real runtime architecture.
+> **Policy:** Zero paid subscriptions, zero billing activations, and zero fabricated deployment claims. Every platform below is evaluated honestly against ApexNova AI's real runtime architecture.
 
 ## 1. Architecture Summary
 
-APEXNOVA AI consists of two cooperating layers:
+ApexNova AI consists of two cooperating layers:
 1. **Static React + Vite + PWA Frontend (`dist/`)**:
    - Can deploy directly to any HTTPS static edge CDN (**Vercel**, **Netlify**, **Cloudflare Pages**).
    - Includes `manifest.webmanifest`, Workbox service worker (`sw.js`), privacy-hardened offline/push layer (`sw-chat-cache.js`), and `/offline.html`.

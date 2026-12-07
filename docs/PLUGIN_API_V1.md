@@ -1,6 +1,6 @@
 # APEXNOVA Plugin API v1.0 (`apexnova.plugin/v1`)
 
-This document specifies the declarative plugin manifest, sandbox security model, per-user encrypted credential vault, custom assistant schema, and Admin review lifecycle for **APEXNOVA AI**.
+This document specifies the declarative plugin manifest, sandbox security model, per-user encrypted credential vault, custom assistant schema, and Admin review lifecycle for **ApexNova AI**.
 
 ---
 

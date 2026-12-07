@@ -50,6 +50,7 @@ interface ConnectGeminiKeyScreenProps {
   isChangingExistingKey?: boolean;
   isOffline?: boolean;
   isSignedIn?: boolean;
+  isOwnerAdmin?: boolean;
   onKeyConnected: (info: { storedInBrowser: boolean; maskedPreview: string; verifiedModel?: string }) => void;
   onContinueAsGuest?: () => void;
   onOpenOfflineWorkspace?: () => void;
@@ -69,6 +70,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
   isChangingExistingKey = false,
   isOffline = false,
   isSignedIn = false,
+  isOwnerAdmin = false,
   onKeyConnected,
   onContinueAsGuest,
   onOpenOfflineWorkspace,
@@ -209,7 +211,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
     }
   };
 
-  const guestRemaining = guestQuota ? guestQuota.remaining : 5;
+  const guestRemaining = guestQuota ? guestQuota.remaining : 100;
   const guestUnavailable = Boolean(guestQuota?.unavailable || guestQuota?.guestConfigured === false);
 
   const cardContent = (
@@ -228,7 +230,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
           <ApexLogo size={32} glow />
           <div className="min-w-0">
             <div className="text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">
-              APEXNOVA AI
+              ApexNova AI
             </div>
             <h1
               id="connect-gemini-key-heading"
@@ -277,7 +279,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
               )}
 
               <p className="text-sm text-slate-600 dark:text-[#B4C3DF] leading-relaxed">
-                Start chatting immediately in Guest Mode (5 free chats per day, no login or API key
+                Start chatting immediately in Guest Mode (100 free chats per day, no login or API key
                 needed), log in with your account, or connect your own Google Gemini API key.
               </p>
 
@@ -350,14 +352,17 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   .
                 </p>
 
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed space-y-1">
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed space-y-1.5">
                   <div className="font-semibold text-emerald-800 dark:text-emerald-100">
-                    Google Gemini API is FREE to start (paid tiers also available)
+                    For Best Performance: Enter Your Paid Google AI Studio API Key (Free Mode Also Works!)
                   </div>
                   <p>
-                    Every personal Google account gets a <strong>free Gemini API tier</strong> with{' '}
-                    <strong>no credit card required</strong>, plus optional paid pay-as-you-go tiers.
-                    Your API key is stored <strong>only on your device</strong>.
+                    Start free right away — chat, Free Images, and{' '}
+                    <strong>ApexNova Flow Cinema Videos</strong> work with zero paid key.{' '}
+                    <strong>For best performance &amp; maximum quality</strong> — pinnacle Sovereign
+                    reasoning, Photorealistic 4K AI Images, Native 1080p MP4 AI Videos, and zero
+                    free-tier limits — please enter your own{' '}
+                    <strong>Paid Google AI Studio API Key</strong> below.
                   </p>
                 </div>
 
@@ -393,7 +398,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   <span>How do I get a key? (Free Step-by-Step Guide)</span>
                 </button>
 
-                {isSignedIn && onFounderCodeUnlocked && (
+                {isSignedIn && isOwnerAdmin && onFounderCodeUnlocked && (
                   <button
                     type="button"
                     onClick={() => {
@@ -496,13 +501,14 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                     chatting, coding, study, and web research (subject to Google’s free rate limits).
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] p-3 space-y-1">
-                  <div className="font-semibold text-slate-900 dark:text-white">
-                    Optional Paid Tier (Pay-As-You-Go)
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-1">
+                  <div className="font-semibold text-amber-900 dark:text-amber-200">
+                    Paid Google AI Studio Key (Recommended for Best Working)
                   </div>
-                  <p className="text-slate-600 dark:text-[#9BB0D4] leading-relaxed">
-                    Optional upgrade in Google Cloud Billing if you ever need higher requests per
-                    minute, larger workloads, or stricter enterprise data privacy controls.
+                  <p className="text-amber-900/90 dark:text-amber-100/85 leading-relaxed">
+                    Enable Pay-As-You-Go billing in Google AI Studio for maximum speed, full
+                    Sovereign pinnacle reasoning, real AI Image &amp; Video generation, and much
+                    higher rate limits without free-tier pauses.
                   </p>
                 </div>
               </div>
@@ -569,7 +575,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   </span>
                   <div>
                     <strong className="text-slate-950 dark:text-white">
-                      Return to APEXNOVA AI &amp; paste it:
+                      Return to ApexNova AI &amp; paste it:
                     </strong>{' '}
                     Click <strong>“I Have My Key — Enter Key”</strong> below and paste your{' '}
                     <code className="font-mono text-xs">AIza...</code> key into the box.
@@ -630,9 +636,11 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
               <form onSubmit={handleValidateAndSave} className="space-y-4">
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed flex flex-col gap-1.5">
                   <div>
-                    <strong>Free to start (optional paid tiers):</strong> Google Gemini API includes
-                    a <strong>free tier with no credit card required</strong>, plus optional paid
-                    tiers for higher limits.
+                    <strong>For best performance:</strong> Enter your own{' '}
+                    <strong>Paid Google AI Studio API Key</strong> to unlock maximum speed,
+                    pinnacle Sovereign models, Photorealistic AI Images (Nano Banana 2.1), and
+                    Native 1080p MP4 AI Videos. Free-tier keys also work for everyday chats, Free
+                    Images, and ApexNova Flow Videos.
                   </div>
                   <button
                     type="button"
@@ -1008,7 +1016,7 @@ export const GuestLimitExhaustedModal: React.FC<GuestLimitExhaustedModalProps> =
                   id="guest-limit-exhausted-title"
                   className="text-base font-bold font-display text-slate-950 dark:text-white"
                 >
-                  You’ve used your 5 guest questions for today.
+                  You’ve used your 100 guest questions for today.
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-[#9BB0D4] leading-relaxed">
                   Guest allowance resets at {formattedReset}. Connect your own Gemini API key to

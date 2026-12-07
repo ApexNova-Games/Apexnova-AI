@@ -118,14 +118,14 @@ import {
 } from '../lib/aiClient';
 
 const PERSUASIVE_LAUNCH_ANNOUNCEMENT_TITLE =
-  '🚀 APEXNOVA AI GOATED EDITION IS LIVE — Real Phone Call Ringtones, Live Google Maps in AI Chat, ApexNova Studio & Safe Creator Universe!';
+  '🚀 ApexNova AI GOATED EDITION IS LIVE — Real Phone Call Ringtones, Live Google Maps in AI Chat, ApexNova Studio & Safe Creator Universe!';
 
-const PERSUASIVE_LAUNCH_ANNOUNCEMENT_BODY = `🔥 APEXNOVA AI IS FINALLY LIVE — IN OUR SIGNATURE ELECTRIC BLUE-PURPLE-PINK EDITION — AND IT DOES EVERYTHING NO OTHER AI CAN! 💙💜💖
+const PERSUASIVE_LAUNCH_ANNOUNCEMENT_BODY = `🔥 ApexNova AI IS FINALLY LIVE — IN OUR SIGNATURE ELECTRIC BLUE-PURPLE-PINK EDITION — AND IT DOES EVERYTHING NO OTHER AI CAN! 💙💜💖
 
 Why juggle 6 separate apps when you can have Ultra-Fast Next-Gen AI, WhatsApp & Instagram-level Social Messaging/Calling with REAL Phone Ringtones, Live Google Maps inside Chat, and ApexNova Studio in ONE free platform?
 
-✨ WHAT MAKES APEXNOVA AI UNSTOPPABLE:
-🔔 NEW! Real Phone Push Alerts, Call Ringtones & AI Answer Ding — Get a crisp celebratory ding + phone alert the instant AI finishes building your game/answer! Receive REAL incoming call ringtones, live messages & Founder Broadcasts directly on your phone even when the app is closed!
+✨ WHAT MAKES ApexNova AI UNSTOPPABLE:
+🔔 NEW! Real Phone Push Alerts, Call Ringtones & AI Answer Ding — Get a crisp celebratory ding + phone alert the instant AI finishes building your game/answer! Receive REAL incoming call ringtones, live messages & Official ApexNova AI Updates directly on your phone even when the app is closed!
 🎬 NEW! ApexNova Studio (Upload Anything + Advanced Search + 8-Strike Safety Shield) — Upload Videos (with End Screens, Tags & Descriptions), Playable HTML5 Games, Images, Audio, Documents, Code & Prompts — made anywhere! Discover & watch with powerful Advanced Search while our zero-tolerance safety shield blocks nudity/NSFW/harmful uploads (8 flags = permanent Studio ban)!
 🗺️ NEW! Live Google Maps Directly Inside AI Chat — Ask for restaurants, hotels, directions, or toggle Maps / type /map right inside AI Chat to get an interactive Google Map with pins, ratings & 1-tap Directions!
 🆔 Unique @Usernames + People Search + Friends & Trusted Friends — Claim your exclusive @handle (like @apexnovacreator!), add Friends & Trusted Friends, post 24h Stories & Status Notes, and jump into private 1-on-1 Direct Chats, Voice Calls, or Video Calls!
@@ -1673,7 +1673,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
   };
 
   const handleShareMessage = async (msg: ChatServerMessageItem) => {
-    const text = `${msg.senderName}${msg.senderUsername ? ` (@${msg.senderUsername})` : ''}: ${msg.content || 'Shared media on APEXNOVA AI'}`;
+    const text = `${msg.senderName}${msg.senderUsername ? ` (@${msg.senderUsername})` : ''}: ${msg.content || 'Shared media on ApexNova AI'}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: 'APEXNOVA Chat', text, url: window.location.origin });
@@ -1693,8 +1693,8 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
     ? (() => {
         const needle = activeMentionMatch[1].toLowerCase();
         const pool: Array<{ handle: string; label: string }> = [
-          { handle: 'apex', label: 'APEXNOVA AI Co-Host' },
-          { handle: 'apexnovacreator', label: 'Official APEXNOVA Founder' },
+          { handle: 'apex', label: 'ApexNova AI Co-Host' },
+          { handle: 'apexnova', label: 'Official ApexNova AI' },
         ];
         for (const f of cachedFriends) {
           if (f.username && !pool.some((p) => p.handle === f.username)) {
@@ -1976,7 +1976,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
               )}
             </h2>
             <p className="text-xs text-slate-500 dark:text-indigo-200/75 truncate">
-              @Usernames · Friends &amp; Trusted Stories · Direct Calls · Servers · Stickers &amp; GIFs · {onlinePlatformCount} online
+              @Usernames · Friends &amp; Trusted Stories · Direct Calls · Servers · Stickers &amp; GIFs{isOwnerAdmin ? ` · ${onlinePlatformCount} online` : ''}
             </p>
           </div>
           <button
@@ -2101,7 +2101,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                 <Users className="w-10 h-10 text-[#2E7BFF]" />
                 <div className="text-base font-bold">Sign in to Create or Join Chat Servers</div>
                 <p className="text-xs text-slate-500 dark:text-[#8E9FBE] max-w-sm">
-                  Build private invite-only chat servers with friends, see who is live online, and tag <code className="font-mono">@apex</code> to bring APEXNOVA AI directly into your group chat.
+                  Build private invite-only chat servers with friends, see who is live online, and tag <code className="font-mono">@apex</code> to bring ApexNova AI directly into your group chat.
                 </p>
                 <button
                   type="button"
@@ -3232,7 +3232,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                               )
                             }
                             className="h-9 sm:h-10 px-2 rounded-xl border border-indigo-500/35 bg-indigo-500/12 text-indigo-600 dark:text-indigo-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
-                            title="Tag @apex to invite APEXNOVA AI"
+                            title="Tag @apex to invite ApexNova AI"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
                             <span className="hidden md:inline">@apex</span>
@@ -3289,7 +3289,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                     Ready-to-Post Persuasive Launch Announcement
                   </div>
                   <p className="text-xs text-slate-600 dark:text-[#9AA9C6] mt-0.5">
-                    Copy &amp; paste anywhere (WhatsApp, Discord, Instagram, YouTube) or load directly into your Founder Broadcast!
+                    Copy &amp; paste anywhere (WhatsApp, Discord, Instagram, YouTube) to share ApexNova AI with friends!
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -3407,7 +3407,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                 <Megaphone className="w-8 h-8 mx-auto text-slate-400" />
                 <div className="text-sm font-semibold">No announcements posted yet</div>
                 <p className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                  Official APEXNOVA updates and release announcements from the Founder appear here live.
+                  Official ApexNova AI updates and release announcements appear here live.
                 </p>
               </div>
             ) : (
@@ -3457,7 +3457,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                       {ann.body}
                     </p>
                     <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">
-                      Posted by {ann.authorName} · Official Founder Channel
+                      Posted by ApexNova AI Team · Official Updates
                     </div>
                   </div>
                 ))}
@@ -3903,7 +3903,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                       />
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE]">
-                      Tracked automatically via encrypted server heartbeats while you use APEXNOVA AI.
+                      Tracked automatically via encrypted server heartbeats while you use ApexNova AI.
                     </p>
                   </div>
 
@@ -3943,7 +3943,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                         required
                         value={feedbackComment}
                         onChange={(e) => setFeedbackComment(e.target.value)}
-                        placeholder="Tell us what you love about APEXNOVA AI…"
+                        placeholder="Tell us what you love about ApexNova AI…"
                         className="w-full p-2 rounded-lg border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#090F1E] text-xs"
                       />
                       <button

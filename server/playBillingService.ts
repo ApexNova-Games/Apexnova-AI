@@ -46,6 +46,28 @@ const TIER_RANK: Record<EntitlementTier, number> = {
 };
 
 export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
+  apexnova_mini_50_sub: {
+    productId: 'apexnova_mini_50_sub',
+    productType: 'subs',
+    title: 'ApexNova Mini ₹50',
+    grantTier: 'starter',
+    basePlans: { monthly: 'mini50-monthly', yearly: 'mini50-yearly' },
+    freeTrialDays: 30,
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+  },
+  apexnova_lite_99_sub: {
+    productId: 'apexnova_lite_99_sub',
+    productType: 'subs',
+    title: 'ApexNova Lite ₹99',
+    grantTier: 'plus',
+    basePlans: { monthly: 'lite99-monthly', yearly: 'lite99-yearly' },
+    freeTrialDays: 30,
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+  },
   apexnova_starter_sub: {
     productId: 'apexnova_starter_sub',
     productType: 'subs',
@@ -54,8 +76,8 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     basePlans: { monthly: 'starter-monthly', yearly: 'starter-yearly' },
     freeTrialDays: 30,
     adFree: true,
-    grantVisualCredits: 30,
-    grantResearchCredits: 30,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
   },
   apexnova_plus_sub: {
     productId: 'apexnova_plus_sub',
@@ -65,8 +87,8 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     basePlans: { monthly: 'plus-monthly', yearly: 'plus-yearly' },
     freeTrialDays: 30,
     adFree: true,
-    grantVisualCredits: 80,
-    grantResearchCredits: 80,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
   },
   apexnova_pro_sub: {
     productId: 'apexnova_pro_sub',
@@ -76,8 +98,8 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     basePlans: { monthly: 'pro-monthly', yearly: 'pro-yearly' },
     freeTrialDays: 30,
     adFree: true,
-    grantVisualCredits: 180,
-    grantResearchCredits: 180,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
   },
   apexnova_ultra_sub: {
     productId: 'apexnova_ultra_sub',
@@ -87,8 +109,8 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     basePlans: { monthly: 'ultra-monthly', yearly: 'ultra-yearly' },
     freeTrialDays: 30,
     adFree: true,
-    grantVisualCredits: 400,
-    grantResearchCredits: 400,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
   },
   apexnova_sovereign_sub: {
     productId: 'apexnova_sovereign_sub',
@@ -98,19 +120,20 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     basePlans: { monthly: 'sovereign-monthly', yearly: 'sovereign-yearly' },
     freeTrialDays: 30,
     adFree: true,
-    grantVisualCredits: 1000,
-    grantResearchCredits: 1000,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
   },
   apexnova_founder_annual: {
     productId: 'apexnova_founder_annual',
     productType: 'subs',
-    title: 'Founder Supporter Annual VIP',
+    title: 'Founder Supporter Annual VIP (365 Days)',
     grantTier: 'founder',
     basePlans: { monthly: 'founder-annual', yearly: 'founder-annual' },
     freeTrialDays: 30,
     adFree: true,
-    grantVisualCredits: 1500,
-    grantResearchCredits: 1500,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+    grantPassDays: 365,
   },
   apexnova_studio_pro_unlock: {
     productId: 'apexnova_studio_pro_unlock',
@@ -120,8 +143,19 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     title: 'Studio Pro Permanent Unlock (Lifetime Ad-Free)',
     grantTier: 'pro',
     adFree: true,
-    grantVisualCredits: 250,
-    grantResearchCredits: 250,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+  },
+  apexnova_pass_24h: {
+    productId: 'apexnova_pass_24h',
+    productType: 'inapp',
+    consumable: false,
+    title: '24-Hour Pro Sprint Pass',
+    grantTier: 'pro',
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+    grantPassDays: 1,
   },
   apexnova_pass_7d: {
     productId: 'apexnova_pass_7d',
@@ -130,19 +164,53 @@ export const PLAY_SKU_CATALOG: Record<string, PlaySkuDefinition> = {
     title: '7-Day Pro Sprint Pass',
     grantTier: 'pro',
     adFree: true,
-    grantVisualCredits: 40,
-    grantResearchCredits: 40,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
     grantPassDays: 7,
   },
-  apexnova_credits_pack: {
-    productId: 'apexnova_credits_pack',
+  apexnova_pass_semester_120d: {
+    productId: 'apexnova_pass_semester_120d',
     productType: 'inapp',
-    consumable: true,
-    title: 'Creator Studio Credits Pack',
-    grantTier: 'free',
-    adFree: false,
-    grantVisualCredits: 60,
-    grantResearchCredits: 60,
+    consumable: false,
+    title: 'Student Semester Pass (120 Days Plus)',
+    grantTier: 'plus',
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+    grantPassDays: 120,
+  },
+  apexnova_pack_plus_30d: {
+    productId: 'apexnova_pack_plus_30d',
+    productType: 'inapp',
+    consumable: false,
+    title: '30-Day Plus Builder Access Pack',
+    grantTier: 'plus',
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+    grantPassDays: 30,
+  },
+  apexnova_pack_pro_30d: {
+    productId: 'apexnova_pack_pro_30d',
+    productType: 'inapp',
+    consumable: false,
+    title: '30-Day Pro Power Access Pack',
+    grantTier: 'pro',
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+    grantPassDays: 30,
+  },
+  apexnova_pack_sovereign_30d: {
+    productId: 'apexnova_pack_sovereign_30d',
+    productType: 'inapp',
+    consumable: false,
+    title: '30-Day Sovereign Max Access Pack',
+    grantTier: 'sovereign',
+    adFree: true,
+    grantVisualCredits: 0,
+    grantResearchCredits: 0,
+    grantPassDays: 30,
   },
 };
 
@@ -626,5 +694,11 @@ export function buildAppAdsTxtContent(): string {
   if (pubId && /^pub-\d{10,20}$/.test(pubId)) {
     return `google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`;
   }
-  return `# APEXNOVA AI — Authorized Digital Sellers (IAB app-ads.txt)\n# Set ADMOB_PUBLISHER_ID=pub-XXXXXXXXXXXXXXXX in server environment secrets to publish your live AdMob seller line\ngoogle.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n`;
+  return `# ApexNova AI — Authorized Digital Sellers (IAB app-ads.txt)\n# Set ADMOB_PUBLISHER_ID=pub-XXXXXXXXXXXXXXXX in server environment secrets to publish your live AdMob seller line\ngoogle.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n`;
 }
+
+export function listAllVerifiedPlayEntitlements(): Record<string, VerifiedPlayEntitlement> {
+  const store = loadBillingStore();
+  return { ...store.entitlementsByUid };
+}
+

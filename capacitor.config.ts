@@ -1,8 +1,8 @@
-// Capacitor-compatible configuration for APEXNOVA AI Android & iOS builds
+// Capacitor-compatible configuration for ApexNova AI Android & iOS builds
 // Application ID: ai.apexnova.app | Target Android 16 (API 36)
 const config = {
   appId: 'ai.apexnova.app',
-  appName: 'APEXNOVA AI',
+  appName: 'ApexNova AI',
   webDir: 'dist',
   bundledWebRuntime: false,
   server: {
@@ -23,7 +23,7 @@ const config = {
     webContentsDebuggingEnabled: false,
   },
   ios: {
-    scheme: 'APEXNOVA AI',
+    scheme: 'ApexNova AI',
     backgroundColor: '#060913',
     contentInset: 'automatic',
     allowsLinkPreview: false,

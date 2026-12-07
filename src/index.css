@@ -53,8 +53,17 @@
   }
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -66,10 +75,69 @@
   scrollbar-width: none;
 }
 
-/* Subtle refined scrollbars on desktop */
+/* Independent scroll containers with natural touch momentum & overscroll containment */
+.apex-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
+/* Prevent horizontal page overflow on 320px-430px phones across prose, tables, links, and media */
+.prose,
+.apex-prose {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.prose pre,
+.apex-prose pre {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.prose table,
+.apex-prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.prose img,
+.prose video,
+.apex-prose img,
+.apex-prose video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* High-contrast focus ring for keyboard, PlayStation/Xbox/Nintendo D-pad & screen-reader navigation */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid #2E7BFF;
+  outline-offset: 2px;
+}
+
+/* Usable, accessible scrollbars on desktop & scrollable panels */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.45) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgba(126, 144, 176, 0.48) transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -77,12 +145,23 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.5), rgba(139, 92, 246, 0.55), rgba(236, 72, 153, 0.52));
+  background: rgba(100, 116, 139, 0.42);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.52), rgba(139, 92, 246, 0.58), rgba(236, 72, 153, 0.52));
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.8), rgba(139, 92, 246, 0.85), rgba(236, 72, 153, 0.8));
+  background: rgba(46, 123, 255, 0.72);
+  border: 1px solid transparent;
+  background-clip: content-box;
 }
 
 /* Iconic smooth sweeping shimmer for the live "Thinking" text */

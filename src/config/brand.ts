@@ -9,7 +9,7 @@ export type WebsiteRoute =
   | '/app';
 
 export const BRAND_CONFIG = {
-  productName: 'APEXNOVA AI',
+  productName: 'ApexNova AI',
   parentBrand: 'APEXNOVA',
   tagline: 'Intelligence Beyond Limits.',
   vision:
@@ -32,13 +32,13 @@ export interface RouteSeoMeta {
 
 export const ROUTE_SEO: Record<WebsiteRoute, RouteSeoMeta> = {
   '/': {
-    title: 'APEXNOVA AI — Intelligence Beyond Limits',
+    title: 'ApexNova AI — Intelligence Beyond Limits',
     description:
-      'APEXNOVA AI is a next-generation artificial intelligence platform for deep reasoning, live web research, direct website & code creation, study, data analysis, and voice.',
+      'ApexNova AI is a next-generation artificial intelligence platform for deep reasoning, live web research, direct website & code creation, study, data analysis, and voice.',
     canonicalPath: '/',
   },
   '/features': {
-    title: 'Features & AI Modes — APEXNOVA AI',
+    title: 'Features & AI Modes — ApexNova AI',
     description:
       'Explore all 7 specialized AI modes, real-time web research with citations, live website and game builder, document analysis, charts, voice, and transparent memory.',
     canonicalPath: '/features',
@@ -50,33 +50,33 @@ export const ROUTE_SEO: Record<WebsiteRoute, RouteSeoMeta> = {
     canonicalPath: '/about',
   },
   '/insights': {
-    title: 'Insights & Guides — APEXNOVA AI',
+    title: 'Insights & Guides — ApexNova AI',
     description:
-      'Practical guides, product notes, and architecture deep dives for getting exceptional results from APEXNOVA AI modes, live code studio, and user-controlled memory.',
+      'Practical guides, product notes, and architecture deep dives for getting exceptional results from ApexNova AI modes, live code studio, and user-controlled memory.',
     canonicalPath: '/insights',
   },
   '/contact': {
-    title: 'Contact APEXNOVA AI — Direct Support & Inquiries',
+    title: 'Contact ApexNova AI — Direct Support & Inquiries',
     description:
       'Reach the APEXNOVA team directly for product inquiries, partnerships, custom setups, or support via our verified contact form, phone, or email.',
     canonicalPath: '/contact',
   },
   '/privacy': {
-    title: 'Privacy Policy — APEXNOVA AI',
+    title: 'Privacy Policy — ApexNova AI',
     description:
-      'How APEXNOVA AI protects your conversations, files, optional cloud sync, transparent memory controls, and contact inquiries.',
+      'How ApexNova AI protects your conversations, files, optional cloud sync, transparent memory controls, and contact inquiries.',
     canonicalPath: '/privacy',
   },
   '/terms': {
-    title: 'Terms of Service — APEXNOVA AI',
+    title: 'Terms of Service — ApexNova AI',
     description:
-      'Master Terms of Service for APEXNOVA AI covering ApexNova Studio safety and the 8-strike ban policy, real-time phone push alerts and call ringtones, Google Maps in chat, Multiplayer Servers, Sovereign Max plans, direct UPI, Web3 crypto, and user ownership.',
+      'Master Terms of Service for ApexNova AI covering ApexNova Studio safety and the 8-strike ban policy, real-time phone push alerts and call ringtones, Google Maps in chat, Multiplayer Servers, Sovereign Max plans, direct UPI, Web3 crypto, and user ownership.',
     canonicalPath: '/terms',
   },
   '/app': {
-    title: 'Workspace — APEXNOVA AI',
+    title: 'Workspace — ApexNova AI',
     description:
-      'Start chatting, researching, coding live websites, analyzing documents, and planning your day inside the APEXNOVA AI workspace.',
+      'Start chatting, researching, coding live websites, analyzing documents, and planning your day inside the ApexNova AI workspace.',
     canonicalPath: '/app',
   },
 };
@@ -107,14 +107,14 @@ export const INSIGHT_ARTICLES: InsightArticle[] = [
     readTime: '4 min read',
     title: 'How to Choose Between Instant, Thinking, and Deep Research Modes',
     excerpt:
-      'Every mode in APEXNOVA AI changes reasoning depth, system instructions, and live web access. Here is when to switch modes for faster, sharper outcomes.',
+      'Every mode in ApexNova AI changes reasoning depth, system instructions, and live web access. Here is when to switch modes for faster, sharper outcomes.',
     sections: [
       {
         heading: 'Why one-size-fits-all AI falls short',
         paragraphs:
           [
             'Asking for a quick unit conversion and asking for a multi-step engineering trade-off analysis are fundamentally different problems. Running heavy reasoning on simple questions wastes time, while rushing complex questions leads to surface-level mistakes.',
-            'APEXNOVA AI separates these workflows into seven purposeful modes—each wired to tailored system instructions, thinking budgets, and tool permissions on the server.',
+            'ApexNova AI separates these workflows into seven purposeful modes—each wired to tailored system instructions, thinking budgets, and tool permissions on the server.',
           ],
       },
       {
@@ -151,7 +151,7 @@ export const INSIGHT_ARTICLES: InsightArticle[] = [
       {
         heading: 'From static code snippets to runnable software',
         paragraphs: [
-          'Traditional chat assistants return disconnected code fragments that still require manual setup just to see if the layout works. In APEXNOVA AI Coding & Builder Mode, web projects are authored as complete, self-contained HTML documents.',
+          'Traditional chat assistants return disconnected code fragments that still require manual setup just to see if the layout works. In ApexNova AI Coding & Builder Mode, web projects are authored as complete, self-contained HTML documents.',
           'The moment generation finishes, APEXNOVA renders an interactive sandboxed preview inside the conversation—complete with desktop and mobile viewport switching, reload controls, and fullscreen inspection.',
         ],
       },
@@ -177,12 +177,12 @@ export const INSIGHT_ARTICLES: InsightArticle[] = [
     readTime: '4 min read',
     title: 'Transparent Memory, Privacy Controls, and Honest Model Architecture',
     excerpt:
-      'Powerful AI should never feel like a black box. Learn how APEXNOVA AI handles server-side API security, user-editable memory, and honest provider transparency.',
+      'Powerful AI should never feel like a black box. Learn how ApexNova AI handles server-side API security, user-editable memory, and honest provider transparency.',
     sections: [
       {
         heading: 'Memory that you inspect and control',
         paragraphs: [
-          'APEXNOVA AI can remember durable preferences such as your programming stack or preferred writing tone across conversations—but never behind your back. You can open Settings → Memory at any time to inspect every stored memory, edit or add entries manually, delete individual items, or switch memory off completely.',
+          'ApexNova AI can remember durable preferences such as your programming stack or preferred writing tone across conversations—but never behind your back. You can open Settings → Memory at any time to inspect every stored memory, edit or add entries manually, delete individual items, or switch memory off completely.',
           'Automatic memory extraction explicitly excludes passwords, API keys, phone numbers, financial details, and sensitive personal identifiers.',
         ],
       },

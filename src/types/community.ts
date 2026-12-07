@@ -1,5 +1,5 @@
 /**
- * APEXNOVA AI — Community Plugins & Custom Assistants Type Definitions
+ * ApexNova AI — Community Plugins & Custom Assistants Type Definitions
  * Versioned Plugin API: apexnova.plugin/v1
  */
 

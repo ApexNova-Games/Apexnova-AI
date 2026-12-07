@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * APEXNOVA AI — Cross-Platform itch.io HTML5 Web Bundle Builder
+ * ApexNova AI — Cross-Platform itch.io HTML5 Web Bundle Builder
  * Builds into an isolated temp directory (dist-itch) with relative asset paths (base: './')
  * so it never overwrites the standard PWA dist/ directory, packages release/apexnova-itch-web.zip
  * using pure Node.js (works on Linux, macOS, and Windows), and cleans up dist-itch/.
@@ -101,12 +101,9 @@ function collectFiles(dir, baseDir = dir) {
   return out;
 }
 
-console.log('=== APEXNOVA AI itch.io HTML5 Bundle Builder ===');
-if (process.env.VITE_API_BASE_URL) {
-  console.log(`Configured VITE_API_BASE_URL: ${process.env.VITE_API_BASE_URL}`);
-} else {
-  console.log('Building portable itch.io bundle (configure backend via VITE_API_BASE_URL or runtime-config.js, or use Offline Edge AI).');
-}
+const ITCH_API_BASE = (process.env.VITE_API_BASE_URL || 'https://apexnova-ai.ai.studio').replace(/\/+$/, '');
+console.log('=== ApexNova AI itch.io HTML5 Bundle Builder ===');
+console.log(`Configured itch.io Production Backend API Base: ${ITCH_API_BASE}`);
 
 fs.rmSync(OUT_DIR, { recursive: true, force: true });
 
@@ -118,8 +115,17 @@ try {
     env: {
       ...process.env,
       VITE_ITCH_BUILD: 'true',
+      VITE_API_BASE_URL: ITCH_API_BASE,
     },
   });
+
+  // Write explicit production runtime-config.js inside dist-itch so itch.io NEVER sends API calls to itch.io itself
+  const runtimeCfgPath = path.join(OUT_DIR, 'runtime-config.js');
+  fs.writeFileSync(
+    runtimeCfgPath,
+    `window.__APEXNOVA_API_BASE__ = window.__APEXNOVA_API_BASE__ || ${JSON.stringify(ITCH_API_BASE)};\n`,
+    'utf8'
+  );
 
   const indexHtmlPath = path.join(OUT_DIR, 'index.html');
   if (!fs.existsSync(indexHtmlPath)) {
@@ -131,6 +137,13 @@ try {
   }
   if (/(?:src|href)="\/(?:assets|pwa-|favicon|apple-touch-icon|icon\.svg|runtime-config\.js)/i.test(indexHtml)) {
     throw new Error('itch.io index.html contains root-relative asset paths that break inside itch.io subfolders');
+  }
+  // Verify every ./relative asset referenced in index.html actually exists in dist-itch
+  for (const match of indexHtml.matchAll(/(?:src|href)="(\.\/[^"?#]+)"/gi)) {
+    const relAsset = match[1].replace(/^\.\//, '');
+    if (!fs.existsSync(path.join(OUT_DIR, relAsset))) {
+      throw new Error(`itch.io index.html references missing asset: ${relAsset}`);
+    }
   }
 
   // Scan every text file going into the itch.io ZIP for server secrets before packaging

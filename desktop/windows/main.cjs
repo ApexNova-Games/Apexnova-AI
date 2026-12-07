@@ -2,7 +2,7 @@ const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron')
 const path = require('path');
 
 /**
- * APEXNOVA AI — Hardened Windows Desktop Wrapper (Electron)
+ * ApexNova AI — Hardened Windows Desktop Wrapper (Electron)
  *
  * Security hardening:
  * - nodeIntegration: false
@@ -51,7 +51,7 @@ function createMainWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    title: 'APEXNOVA AI',
+    title: 'ApexNova AI',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#060913',
     autoHideMenuBar: false,
@@ -85,8 +85,8 @@ function createMainWindow() {
   win.webContents.on('did-fail-load', (_e, code, desc) => {
     dialog.showMessageBox(win, {
       type: 'warning',
-      title: 'Connection Issue — APEXNOVA AI',
-      message: 'Could not reach the APEXNOVA AI server.',
+      title: 'Connection Issue — ApexNova AI',
+      message: 'Could not reach the ApexNova AI server.',
       detail: `URL: ${PRODUCTION_URL}\nReason: ${desc} (code ${code})\n\nCheck your internet connection or set APEXNOVA_DESKTOP_URL to your deployed backend URL.`,
       buttons: ['Retry', 'Close'],
     }).then((res) => {
@@ -112,7 +112,7 @@ app.whenReady().then(() => {
 
   const menuTemplate = [
     {
-      label: 'APEXNOVA AI',
+      label: 'ApexNova AI',
       submenu: [
         { role: 'reload' },
         { role: 'forceReload' },

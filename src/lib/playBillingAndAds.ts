@@ -121,6 +121,22 @@ export function resolvePlaySkuForShopItem(item: ShopItem): {
   consumable: boolean;
   permanentUnlock: boolean;
 } {
+  if (item.id === 'sub_mini_50') {
+    return {
+      productId: 'apexnova_mini_50_sub',
+      productType: 'subs',
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
+  if (item.id === 'sub_value_99') {
+    return {
+      productId: 'apexnova_lite_99_sub',
+      productType: 'subs',
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
   if (item.id === 'unlock_studio_pro' || item.billingCycle === 'lifetime') {
     return {
       productId: 'apexnova_studio_pro_unlock',
@@ -129,15 +145,15 @@ export function resolvePlaySkuForShopItem(item: ShopItem): {
       permanentUnlock: true,
     };
   }
-  if (item.category === 'pass') {
-    if (item.grantTier === 'founder') {
-      return {
-        productId: 'apexnova_founder_annual',
-        productType: 'subs',
-        consumable: false,
-        permanentUnlock: false,
-      };
-    }
+  if (item.id === 'pass_24h') {
+    return {
+      productId: 'apexnova_pass_24h',
+      productType: 'inapp',
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
+  if (item.id === 'pass_7d') {
     return {
       productId: 'apexnova_pass_7d',
       productType: 'inapp',
@@ -145,11 +161,43 @@ export function resolvePlaySkuForShopItem(item: ShopItem): {
       permanentUnlock: false,
     };
   }
-  if (item.category === 'pack') {
+  if (item.id === 'pass_student_semester') {
     return {
-      productId: 'apexnova_credits_pack',
+      productId: 'apexnova_pass_semester_120d',
       productType: 'inapp',
-      consumable: true,
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
+  if (item.id === 'pass_founder' || item.grantTier === 'founder') {
+    return {
+      productId: 'apexnova_founder_annual',
+      productType: 'subs',
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
+  if (item.id === 'pack_studio_templates') {
+    return {
+      productId: 'apexnova_pack_plus_30d',
+      productType: 'inapp',
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
+  if (item.id === 'pack_team_5') {
+    return {
+      productId: 'apexnova_pack_pro_30d',
+      productType: 'inapp',
+      consumable: false,
+      permanentUnlock: false,
+    };
+  }
+  if (item.id === 'pack_sovereign_30d') {
+    return {
+      productId: 'apexnova_pack_sovereign_30d',
+      productType: 'inapp',
+      consumable: false,
       permanentUnlock: false,
     };
   }

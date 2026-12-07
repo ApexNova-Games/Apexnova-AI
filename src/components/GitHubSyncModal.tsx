@@ -328,7 +328,7 @@ export const GitHubSyncModal: React.FC<GitHubSyncModalProps> = ({
         baseBranch: createNewBranch ? branch : undefined,
         createNewBranch,
         basePath: basePath.trim() || undefined,
-        commitMessage: commitMessage.trim() || 'Sync from APEXNOVA AI',
+        commitMessage: commitMessage.trim() || 'Sync from ApexNova AI',
         files: chosenFiles,
       });
 
@@ -359,7 +359,7 @@ export const GitHubSyncModal: React.FC<GitHubSyncModalProps> = ({
         owner: selectedRepoObj.owner,
         repo: selectedRepoObj.name,
         branch: res.branch,
-        commitMessage: commitMessage.trim() || 'Sync from APEXNOVA AI',
+        commitMessage: commitMessage.trim() || 'Sync from ApexNova AI',
         commitSha: res.commitSha,
         commitUrl: res.commitUrl,
         filesCount: res.filesPushed,

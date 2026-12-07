@@ -20,6 +20,7 @@ import {
   Copy,
   Cpu,
   FileSpreadsheet,
+  Flame,
   Gamepad2,
   Globe,
   Heart,
@@ -82,19 +83,26 @@ import { ApexLogo } from './ApexLogo';
 import { APEX_EASE, MotionFadeIn } from './MotionPrimitives';
 import { WebsiteMiniGames } from './WebsiteMiniGames';
 import { TermsOfServiceView } from './TermsOfServiceView';
+import { PrivacyPolicyView } from './PrivacyPolicyView';
+import {
+  DepthStageFrame,
+  Hardware25DSpriteCard,
+  Interactive25DModeSculpture,
+  type HardwareSpriteKind,
+} from './Photorealistic25D';
 import { playUiSound } from '../lib/soundEffects';
-import heroPlatformImg from '../assets/images/apexnova_hero_platform_1795198405530.jpg';
+import heroPlatformImg from '../assets/images/hero_monolith_ultra_1796392012097.jpg';
 import studioBuilderImg from '../assets/images/apexnova_studio_builder_1795198404988.jpg';
 import researchVisionImg from '../assets/images/apexnova_research_vision_1795198405757.jpg';
-import arcadeShowcaseImg from '../assets/images/apex_arcade_showcase_1795971366082.jpg';
+import arcadeShowcaseImg from '../assets/images/arcade_hardware_photoreal_1796392016542.jpg';
 import voiceMultiplayerImg from '../assets/images/apex_voice_multiplayer_1795971366292.jpg';
 import pluginsEcosystemImg from '../assets/images/apex_plugins_ecosystem_1795971365971.jpg';
 import cryptoSecurityImg from '../assets/images/apex_crypto_security_1795971368205.jpg';
-import creatorChannelsImg from '../assets/images/apex_creator_channels_1796048437906.jpg';
-import offlineEngineImg from '../assets/images/apex_offline_engine_1796048438435.jpg';
-import socialCallsImg from '../assets/images/apex_social_calls_1796048439025.jpg';
+import creatorChannelsImg from '../assets/images/creator_studio_photoreal_1796392014185.jpg';
+import offlineEngineImg from '../assets/images/offline_silicon_photoreal_1796392017588.jpg';
+import socialCallsImg from '../assets/images/social_calls_photoreal_1796392015242.jpg';
 import innovationsAtelierImg from '../assets/images/apex_innovations_atelier_1796048438424.jpg';
-import socialMessengerImg from '../assets/images/apex_social_messenger_1796050523932.jpg';
+import socialMessengerImg from '../assets/images/social_messenger_photoreal_1796392017724.jpg';
 
 const Website3DShowcase = lazy(() =>
   import('./Website3DShowcase').then((m) => ({ default: m.Website3DShowcase }))
@@ -131,12 +139,12 @@ export interface OfficialWebsiteProps {
   onChangeRegion: (code: RegionalCode) => void;
 }
 
-const WEBSITE_LAUNCH_ANNOUNCEMENT = `🚀 APEXNOVA AI GOATED EDITION IS OFFICIALLY LIVE — ELECTRIC BLUE-PURPLE-PINK EDITION: AI + PHONE CALL RINGTONES + LIVE GOOGLE MAPS IN CHAT + APEXNOVA STUDIO! 💙💜💖
+const WEBSITE_LAUNCH_ANNOUNCEMENT = `🚀 ApexNova AI GOATED EDITION IS OFFICIALLY LIVE — ELECTRIC BLUE-PURPLE-PINK EDITION: AI + PHONE CALL RINGTONES + LIVE GOOGLE MAPS IN CHAT + APEXNOVA STUDIO! 💙💜💖
 
 Why jump between 6 different apps when ONE free, ultra-fast platform does it all?
 
-✨ WHAT MAKES APEXNOVA AI DIFFERENT FROM EVERY OTHER AI:
-• 🔔 Real Phone Push Alerts, Call Ringtones & AI Answer Ding (NEW!) — Hear a crisp celebratory ding + receive a phone notification the instant AI finishes building your game or answer! Get REAL incoming call ringtones, live chat messages & Founder Broadcasts directly on your main phone even when the app is closed!
+✨ WHAT MAKES ApexNova AI DIFFERENT FROM EVERY OTHER AI:
+• 🔔 Real Phone Push Alerts, Call Ringtones & AI Answer Ding (NEW!) — Hear a crisp celebratory ding + receive a phone notification the instant AI finishes building your game or answer! Get REAL incoming call ringtones, live chat messages & Official ApexNova AI Updates directly on your main phone even when the app is closed!
 • 🎬 ApexNova Studio — Upload Anything + Advanced Search + 8-Strike Safety Shield (NEW!) — Launch INFINITE creator channels on 1 account, follow @apexnovacreator, and upload Videos (with End Screens, Tags & Descriptions), Playable HTML5 Games, Images, Audio, Documents, Code & Prompts! Zero-tolerance safety shield blocks nudity/NSFW/harmful content (8 flags = permanent Studio ban).
 • 🗺️ Live Google Maps Inside AI Chat (NEW!) — Ask about places, restaurants, hotels, or type /map right inside AI Chat to get an interactive live Google Map with pins, ratings & Directions!
 • 🆔 Unique @Usernames, Friends, Trusted Friends & 24h Stories — Claim your @handle, post Close Friends stories, click live Camera Snap photos, drop Emojis/Slang/GIFs/Custom Stickers, and 1-Click Translate any chat message into 8+ languages!
@@ -155,7 +163,7 @@ const WEBSITE_FAQ_ITEMS: Array<{ q: string; a: string }> = [
   },
   {
     q: 'Do Multiplayer Servers force AI into every message?',
-    a: 'Not at all. Multiplayer Servers work like Instagram, Discord, or Facebook group chats first—complete with real-time WebRTC Voice & Video Calls, video/photo/file uploads, and browser notifications. APEXNOVA AI only joins the conversation when someone intentionally mentions @apex.',
+    a: 'Not at all. Multiplayer Servers work like Instagram, Discord, or Facebook group chats first—complete with real-time WebRTC Voice & Video Calls, video/photo/file uploads, and browser notifications. ApexNova AI only joins the conversation when someone intentionally mentions @apex.',
   },
   {
     q: 'What actually works in APEXNOVA Offline Mode without internet?',
@@ -229,39 +237,18 @@ const SafeFigureImage: React.FC<{
   alt: string;
   aspectClass: string;
   priority?: boolean;
-}> = ({ src, alt, aspectClass, priority = false }) => {
-  const [failed, setFailed] = useState(false);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.36, ease: APEX_EASE }}
-      className={`group relative w-full ${aspectClass} overflow-hidden rounded-2xl border border-slate-200/80 dark:border-[#1B2745] bg-slate-950 shadow-sm`}
-    >
-      {failed ? (
-        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#071024] via-[#0C1833] to-[#050914] p-8 text-center">
-          <ApexLogo size={52} glow />
-          <div className="mt-4 font-display text-sm font-semibold tracking-[0.22em] text-blue-300">
-            APEXNOVA AI
-          </div>
-          <p className="mt-1 text-xs text-slate-400 max-w-xs">{alt}</p>
-        </div>
-      ) : (
-        <img
-          src={src}
-          alt={alt}
-          referrerPolicy="no-referrer"
-          loading={priority ? 'eager' : 'lazy'}
-          decoding={priority ? 'sync' : 'async'}
-          onError={() => setFailed(true)}
-          className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.02]"
-        />
-      )}
-    </motion.div>
-  );
-};
+  caption?: string;
+  specLabel?: string;
+}> = ({ src, alt, aspectClass, priority = false, caption, specLabel }) => (
+  <DepthStageFrame
+    src={src}
+    alt={alt}
+    aspectClass={aspectClass}
+    priority={priority}
+    caption={caption}
+    specLabel={specLabel}
+  />
+);
 
 export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   route,
@@ -292,6 +279,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   const [heroPrompt, setHeroPrompt] = useState('');
   const [heroVisualMode, setHeroVisualMode] = useState<'3d' | '2d'>('3d');
   const [fullScreen3DOpen, setFullScreen3DOpen] = useState(false);
+  const [fullScreenAutoPlay, setFullScreenAutoPlay] = useState(false);
 
   const activeRegion = REGION_PROFILES[regionCode] ?? REGION_PROFILES.US;
 
@@ -429,7 +417,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   };
 
   const buildDirectMailtoUrl = (subjectVal: string, bodyVal: string) => {
-    const subject = encodeURIComponent(subjectVal || 'APEXNOVA AI Inquiry');
+    const subject = encodeURIComponent(subjectVal || 'ApexNova AI Inquiry');
     const body = encodeURIComponent(bodyVal || '');
     return `mailto:${BRAND_CONFIG.contact.email}?subject=${subject}&body=${body}`;
   };
@@ -677,7 +665,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
               {hasVisitedApp && <ArrowLeft className="w-3.5 h-3.5 shrink-0" />}
               <span className="sm:hidden">{hasVisitedApp ? 'Back to AI' : 'Open AI'}</span>
               <span className="hidden sm:inline">
-                {hasVisitedApp ? 'Back to APEXNOVA AI' : 'Open APEXNOVA AI'}
+                {hasVisitedApp ? 'Back to ApexNova AI' : 'Open ApexNova AI'}
               </span>
               {!hasVisitedApp && <ArrowRight className="w-3.5 h-3.5 hidden sm:inline shrink-0" />}
             </button>
@@ -714,7 +702,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   className="min-h-[44px] mb-2 px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold flex items-center justify-center gap-2"
                 >
                   {hasVisitedApp && <ArrowLeft className="w-4 h-4" />}
-                  <span>{hasVisitedApp ? 'Back to APEXNOVA AI Workspace' : 'Open APEXNOVA AI Workspace'}</span>
+                  <span>{hasVisitedApp ? 'Back to ApexNova AI Workspace' : 'Open ApexNova AI Workspace'}</span>
                   {!hasVisitedApp && <ArrowRight className="w-4 h-4" />}
                 </button>
                 {NAV_LINKS.map((link) => (
@@ -784,14 +772,29 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
         {/* ================= HOME PAGE (/) ================= */}
         {route === '/' && (
           <div>
-            {/* Hero Section — Balanced Editorial Architecture */}
+            {/* Hero Section — Razor-Sharp Architectural Gallery Depth */}
             <section className="relative overflow-hidden pt-14 sm:pt-20 pb-16 sm:pb-24 px-4 sm:px-6">
+              {/* Crisp 1px Architectural Studio Grid (zero blurry smog) */}
               <div
                 className="pointer-events-none absolute inset-0"
                 style={{
+                  backgroundImage: isDark
+                    ? 'linear-gradient(to right, rgba(148,176,225,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,176,225,0.06) 1px, transparent 1px)'
+                    : 'linear-gradient(to right, rgba(30,64,175,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(30,64,175,0.05) 1px, transparent 1px)',
+                  backgroundSize: '56px 56px',
+                  maskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.2) 68%, transparent 100%)',
+                  WebkitMaskImage:
+                    'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.2) 68%, transparent 100%)',
+                }}
+                aria-hidden="true"
+              />
+              {/* Clean Overhead Studio Key Spotlight */}
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-[420px]"
+                style={{
                   background: isDark
-                    ? 'radial-gradient(ellipse 72% 48% at 22% 10%, rgba(46,123,255,0.34) 0%, transparent 62%), radial-gradient(ellipse 64% 46% at 80% 16%, rgba(147,51,234,0.30) 0%, transparent 64%), radial-gradient(ellipse 56% 38% at 50% 42%, rgba(109,74,255,0.22) 0%, transparent 72%)'
-                    : 'radial-gradient(ellipse 72% 48% at 22% 10%, rgba(46,123,255,0.18) 0%, transparent 60%), radial-gradient(ellipse 64% 44% at 80% 14%, rgba(147,51,234,0.16) 0%, transparent 62%), radial-gradient(ellipse 56% 36% at 50% 38%, rgba(109,74,255,0.12) 0%, transparent 70%)',
+                    ? 'radial-gradient(ellipse 60% 70% at 50% 0%, rgba(56,118,255,0.16) 0%, transparent 72%)'
+                    : 'radial-gradient(ellipse 60% 70% at 50% 0%, rgba(46,123,255,0.09) 0%, transparent 70%)',
                 }}
                 aria-hidden="true"
               />
@@ -813,8 +816,8 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     One bold, electric blue-purple platform uniting ultra-fast AI, <strong className="text-slate-900 dark:text-white">Unique @Usernames &amp; 1-on-1 Calling</strong>, <strong className="text-slate-900 dark:text-white">Camera Snap, Stickers &amp; Trusted Friends</strong>, <strong className="text-slate-900 dark:text-white">Infinite Creator Channels</strong>, and <strong className="text-slate-900 dark:text-white">True Offline Edge AI</strong>.
                   </p>
 
-                  {/* Primary + Secondary CTAs */}
-                  <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+                  {/* Primary + Secondary + Blazing Shooting Star 3D CTAs */}
+                  <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                     <button
                       type="button"
                       onClick={() => {
@@ -827,6 +830,19 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       <ArrowRight className="w-4 h-4" />
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiSound('open');
+                        setFullScreenAutoPlay(true);
+                        setFullScreen3DOpen(true);
+                      }}
+                      className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 transition-all shadow-[0_10px_32px_rgba(239,68,68,0.5)]"
+                    >
+                      <Flame className="w-4 h-4" />
+                      <span>Fire Shooting Star 3D (SS-01..07)</span>
+                    </button>
+
                     {onOpenMultiplayerHub ? (
                       <button
                         type="button"
@@ -834,7 +850,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                           playUiSound('open');
                           onOpenMultiplayerHub('friends');
                         }}
-                        className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl border border-indigo-400/60 dark:border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-800 dark:text-indigo-100 text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-indigo-400/60 dark:border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-800 dark:text-indigo-100 text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                       >
                         <AtSign className="w-4 h-4 text-[#6D4AFF]" />
                         <span>Claim @Username &amp; Friends</span>
@@ -846,7 +862,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                           playUiSound('open');
                           onOpenCreatorHub();
                         }}
-                        className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl border border-indigo-400/50 dark:border-purple-500/40 bg-white/90 dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-indigo-400/50 dark:border-purple-500/40 bg-white/90 dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                       >
                         <Tv className="w-4 h-4 text-[#7C5CFF]" />
                         <span>Explore Creator Channels</span>
@@ -855,7 +871,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       <a
                         href="/features"
                         onClick={(e) => handleNavClick(e, '/features')}
-                        className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl border border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                       >
                         <span>Explore Features</span>
                       </a>
@@ -874,8 +890,8 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                           type="text"
                           value={heroPrompt}
                           onChange={(e) => setHeroPrompt(e.target.value)}
-                          placeholder="Ask APEXNOVA AI anything, build a game, or research live..."
-                          aria-label="Try a prompt in APEXNOVA AI"
+                          placeholder="Ask ApexNova AI anything, build a game, or research live..."
+                          aria-label="Try a prompt in ApexNova AI"
                           className="w-full h-11 pl-10 pr-3 rounded-xl bg-transparent text-sm text-slate-950 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#7D90B5] focus:outline-none"
                         />
                       </div>
@@ -977,18 +993,33 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiSound('open');
-                        setFullScreen3DOpen(true);
-                      }}
-                      className="h-9 px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <Orbit className="w-3.5 h-3.5" />
-                      <span>Launch Full-Screen 3D World</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiSound('open');
+                          setFullScreenAutoPlay(true);
+                          setFullScreen3DOpen(true);
+                        }}
+                        className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(239,68,68,0.45)] transition-all"
+                      >
+                        <Flame className="w-3.5 h-3.5" />
+                        <span>Watch SS-01..07 Cutscene</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiSound('open');
+                          setFullScreenAutoPlay(false);
+                          setFullScreen3DOpen(true);
+                        }}
+                        className="h-9 px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Orbit className="w-3.5 h-3.5" />
+                        <span>Launch Full-Screen 3D World</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {heroVisualMode === '3d' && !fullScreen3DOpen ? (
@@ -1009,9 +1040,11 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   ) : (
                     <SafeFigureImage
                       src={heroPlatformImg}
-                      alt="APEXNOVA AI dark smoked-glass architectural monolith in a midnight-navy studio gallery"
+                      alt="ApexNova AI precision CNC-milled smoked sapphire-obsidian hexagonal monolith suspended inside a dark concrete gallery"
                       aspectClass="aspect-[16/9]"
                       priority
+                      caption="APEXNOVA Architectural Core · Optical Monolith"
+                      specLabel="2.5D DEPTH STAGE"
                     />
                   )}
                 </div>
@@ -1082,6 +1115,12 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         className="flex-1 flex flex-col justify-between"
                       >
                         <div className="space-y-5">
+                          {/* Interactive 5-Layer 2.5D Optical Silicon Compute Stack */}
+                          <Interactive25DModeSculpture
+                            modeId={activeModeObj.id}
+                            modeLabel={activeModeObj.label}
+                          />
+
                           <div className="flex items-center justify-between gap-4 border-b border-slate-200/80 dark:border-[#17223E] pb-4">
                             <div className="flex items-center gap-2.5">
                               <activeModeMeta.icon className="w-5 h-5 text-[#2E7BFF]" />
@@ -1131,7 +1170,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
 
                         <div className="mt-8 pt-5 border-t border-slate-200/80 dark:border-[#17223E] flex flex-wrap items-center justify-between gap-3">
                           <span className="text-xs text-slate-500 dark:text-[#7E90B0]">
-                            Runs live inside the APEXNOVA AI workspace
+                            Runs live inside the ApexNova AI workspace
                           </span>
                           <button
                             type="button"
@@ -1163,8 +1202,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-6">
                     <SafeFigureImage
                       src={studioBuilderImg}
-                      alt="Layered smoked-glass architectural modules representing APEXNOVA AI live website and code creation"
+                      alt="Layered smoked-glass architectural modules representing ApexNova AI live website and code creation"
                       aspectClass="aspect-[4/3]"
+                      caption="Live Sandboxed Code & Web Studio"
+                      specLabel="HTML5 · TS · ZIP"
                     />
                   </div>
                   <div className="lg:col-span-6 space-y-4">
@@ -1175,7 +1216,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       Describe a website or app. Preview and download it immediately.
                     </h2>
                     <p className="text-sm sm:text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                      In Coding & Builder Mode, APEXNOVA AI writes complete, runnable single-file web applications, browser games, and interactive tools—rendering a live desktop and mobile preview directly inside your conversation with one-click download.
+                      In Coding & Builder Mode, ApexNova AI writes complete, runnable single-file web applications, browser games, and interactive tools—rendering a live desktop and mobile preview directly inside your conversation with one-click download.
                     </p>
                     <ul className="space-y-2.5 pt-2 text-sm text-slate-700 dark:text-[#C5D2E8]">
                       <li className="flex items-start gap-2.5">
@@ -1245,8 +1286,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-6 order-1 lg:order-2">
                     <SafeFigureImage
                       src={researchVisionImg}
-                      alt="Precision optical crystal prism splitting soft electric-blue light representing APEXNOVA AI research and analysis"
+                      alt="Precision optical crystal prism splitting soft electric-blue light representing ApexNova AI research and analysis"
                       aspectClass="aspect-[4/3]"
+                      caption="Optical Research & Multimodal Analysis"
+                      specLabel="PDF · XLSX · VOICE"
                     />
                   </div>
                 </div>
@@ -1267,7 +1310,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     Live multiplayer servers, community plugins, and zero-fee direct payments.
                   </h2>
                   <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                    APEXNOVA AI extends far beyond solo chat—connecting live friend rooms with @apex co-hosting, sandboxed developer plugins, custom AI assistants, and verified 0%-fee UPI &amp; Web3 wallet settlement.
+                    ApexNova AI extends far beyond solo chat—connecting live friend rooms with @apex co-hosting, sandboxed developer plugins, custom AI assistants, and verified 0%-fee UPI &amp; Web3 wallet settlement.
                   </p>
                 </MotionFadeIn>
 
@@ -1276,7 +1319,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-7">
                     <SafeFigureImage
                       src={voiceMultiplayerImg}
-                      alt="Acoustic cobalt-glass studio architecture representing APEXNOVA AI real-time voice conversations and multiplayer chat servers"
+                      alt="Acoustic cobalt-glass studio architecture representing ApexNova AI real-time voice conversations and multiplayer chat servers"
                       aspectClass="aspect-[16/9]"
                     />
                   </div>
@@ -1289,7 +1332,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       Invite friends into private AI servers or talk live in real time.
                     </h3>
                     <p className="text-sm text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                      Spin up invite-only group servers backed by PostgreSQL &amp; WebSockets, summon <strong className="text-slate-900 dark:text-white">@apex</strong> inside any room, share favorite prompts to the Community Showcase, and follow official Founder Announcements.
+                      Spin up invite-only group servers backed by PostgreSQL &amp; WebSockets, summon <strong className="text-slate-900 dark:text-white">@apex</strong> inside any room, share favorite prompts to the Community Showcase, and follow official ApexNova AI Announcements.
                     </p>
                     <p className="text-xs text-slate-500 dark:text-[#7E90B0]">
                       WebSocket Real-Time Rooms · Natural Neural Voice · Public Prompt Showcase · Pioneer Rewards
@@ -1334,7 +1377,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         Zero-platform-fee UPI &amp; MetaMask/WalletConnect ledger with instant 2FA auto-logout.
                       </h3>
                       <p className="text-sm text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                        Accept 100% direct UPI payouts and multi-chain EVM crypto transfers (Polygon, Base, Arbitrum, Ethereum, BNB) in one Cloud SQL Financials ledger—protected by Founder 2-Step Verification that auto-logs out immediately on an invalid code.
+                        Instant verified UPI &amp; Google Play checkout for Pro, Ultra, and Sovereign plans alongside encrypted local/cloud sync and full privacy controls.
                       </p>
                     </div>
                   </MotionFadeIn>
@@ -1379,8 +1422,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-7">
                     <SafeFigureImage
                       src={arcadeShowcaseImg}
-                      alt="Sculptural glass kinetic orbital rings and deep cobalt telemetry lines representing APEXNOVA Interactive Arcade and GameForge"
+                      alt="Precision CNC-milled matte obsidian game engine workstation and faceted optical polyhedron on dark brushed basalt"
                       aspectClass="aspect-[16/9]"
+                      caption="GameForge Studio & Built-In Arcade"
+                      specLabel="60FPS HTML5 ENGINE"
                     />
                   </div>
                 </div>
@@ -1408,40 +1453,36 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                 </MotionFadeIn>
 
                 <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {[
-                    {
-                      icon: Globe,
-                      title: 'Web & Installable PWA',
-                      detail: 'Instant browser access with offline caching, adaptive dark/light themes, and smooth keyboard shortcuts.',
-                    },
-                    {
-                      icon: Smartphone,
-                      title: 'Android & iOS Ready',
-                      detail: 'Mobile-first touch layouts, safe-area framing, Capacitor native packaging, and voice-first dictation.',
-                    },
-                    {
-                      icon: Cpu,
-                      title: 'Multi-Engine Routing',
-                      detail: 'Ultra-fast streaming responses, extended reasoning modes, live Google Search & Maps grounding.',
-                    },
-                    {
-                      icon: Lock,
-                      title: 'PostgreSQL Cloud Ledger',
-                      detail: 'Persistent user rewards, multiplayer servers, announcements, and unified UPI + Web3 transaction audit history.',
-                    },
-                  ].map((card, idx) => (
-                    <MotionFadeIn
-                      key={card.title}
-                      delay={idx * 0.05}
-                      className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-white dark:bg-[#0A1122] p-5"
-                    >
-                      <card.icon className="w-5 h-5 text-[#2E7BFF]" />
-                      <h3 className="mt-3 text-sm font-semibold text-slate-950 dark:text-white">
-                        {card.title}
-                      </h3>
-                      <p className="mt-1.5 text-xs text-slate-600 dark:text-[#8E9FBE] leading-relaxed">
-                        {card.detail}
-                      </p>
+                  {(
+                    [
+                      {
+                        kind: 'pwa' as HardwareSpriteKind,
+                        title: 'Web & Installable PWA',
+                        detail: 'Instant browser access with offline caching, adaptive dark/light themes, and smooth keyboard shortcuts.',
+                      },
+                      {
+                        kind: 'mobile' as HardwareSpriteKind,
+                        title: 'Android & iOS Ready',
+                        detail: 'Mobile-first touch layouts, safe-area framing, Capacitor native packaging, and voice-first dictation.',
+                      },
+                      {
+                        kind: 'silicon' as HardwareSpriteKind,
+                        title: 'Multi-Engine Routing',
+                        detail: 'Ultra-fast streaming responses, extended reasoning modes, live Google Search & Maps grounding.',
+                      },
+                      {
+                        kind: 'vault' as HardwareSpriteKind,
+                        title: 'PostgreSQL Cloud Ledger',
+                        detail: 'Persistent user rewards, multiplayer servers, announcements, and unified UPI + Web3 transaction audit history.',
+                      },
+                    ]
+                  ).map((card, idx) => (
+                    <MotionFadeIn key={card.title} delay={idx * 0.05} className="h-full">
+                      <Hardware25DSpriteCard
+                        kind={card.kind}
+                        title={card.title}
+                        detail={card.detail}
+                      />
                     </MotionFadeIn>
                   ))}
                 </div>
@@ -1507,8 +1548,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-7">
                     <SafeFigureImage
                       src={creatorChannelsImg}
-                      alt="Vibrant futuristic APEXNOVA Creator Studio showcasing infinite creator channels, uploaded videos with interactive end screens, games, and follower growth"
+                      alt="Photorealistic minimalist anodized aluminum and dark acoustic timber creator mastering studio with triple frameless OLED displays"
                       aspectClass="aspect-[16/9]"
+                      caption="ApexNova Creator Mastering Suite"
+                      specLabel="CHANNELS · VIDEO · GAMES"
                     />
                   </div>
                 </div>
@@ -1522,8 +1565,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-7 order-2 lg:order-1">
                     <SafeFigureImage
                       src={socialCallsImg}
-                      alt="Vibrant multiplayer social server lounge with live WebRTC voice and video calls, shared video clips, and optional @apex AI co-host"
+                      alt="Photorealistic architectural spatial-audio acoustic studio lounge with machined titanium speakers and fluted smoked glass partitions"
                       aspectClass="aspect-[16/9]"
+                      caption="Spatial Voice & Video Rooms"
+                      specLabel="WEBRTC · @APEX CO-HOST"
                     />
                   </div>
                   <MotionFadeIn delay={0.06} className="lg:col-span-5 order-1 lg:order-2 space-y-4">
@@ -1625,8 +1670,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-7">
                     <SafeFigureImage
                       src={socialMessengerImg}
-                      alt="Electric blue and royal purple APEXNOVA social messenger featuring unique @usernames, live camera snap lens, animated stickers, and Trusted Friends shields"
+                      alt="Photorealistic matte-black titanium smartphone and faceted optical camera lens resting on dark honed stone"
                       aspectClass="aspect-[16/9]"
+                      caption="Direct @Username Messenger & Camera Snap"
+                      specLabel="1-ON-1 CALLS · STORIES"
                     />
                   </div>
                 </div>
@@ -1691,8 +1738,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-6">
                     <SafeFigureImage
                       src={offlineEngineImg}
-                      alt="Radiant luminous crystalline edge processor representing APEXNOVA True Offline Edge AI running directly on device"
+                      alt="Photorealistic macro photograph of an exposed lithographed silicon neural processor wafer inside a brushed titanium and sapphire heatsink"
                       aspectClass="aspect-[4/3]"
+                      caption="On-Device Offline Edge Processor"
+                      specLabel="ZERO-WI-FI COMPUTE"
                     />
                   </div>
                 </div>
@@ -1706,7 +1755,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <div className="lg:col-span-5">
                     <SafeFigureImage
                       src={innovationsAtelierImg}
-                      alt="Prismatic colourful architectural studio gallery celebrating APEXNOVA AI breakthrough innovations"
+                      alt="Prismatic colourful architectural studio gallery celebrating ApexNova AI breakthrough innovations"
                       aspectClass="aspect-[4/3]"
                     />
                   </div>
@@ -1721,14 +1770,14 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       Breakthrough innovations you won’t find in ordinary AI chatbots.
                     </h2>
                     <p className="text-sm sm:text-base text-slate-600 dark:text-[#A5B4CF] leading-relaxed">
-                      We built APEXNOVA AI from the ground up to combine frontier AI intelligence with real social multiplayer, an open creator economy, offline resilience, and joyful polish.
+                      We built ApexNova AI from the ground up to combine frontier AI intelligence with real social multiplayer, an open creator economy, offline resilience, and joyful polish.
                     </p>
                     <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0A1122] overflow-hidden">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="border-b border-slate-200/80 dark:border-[#17223E] bg-slate-50 dark:bg-[#0D1529]">
                             <th className="py-3 px-4 font-semibold text-slate-700 dark:text-[#CBD6EC]">Innovation</th>
-                            <th className="py-3 px-3 font-bold text-[#1D64E8] dark:text-[#7EB0FF]">APEXNOVA AI</th>
+                            <th className="py-3 px-3 font-bold text-[#1D64E8] dark:text-[#7EB0FF]">ApexNova AI</th>
                             <th className="py-3 px-3 font-medium text-slate-400 dark:text-[#6E82A6]">Typical AI Apps</th>
                           </tr>
                         </thead>
@@ -1767,10 +1816,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     <span>Official Release Announcement</span>
                   </div>
                   <h3 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
-                    Share APEXNOVA AI anywhere in one click.
+                    Share ApexNova AI anywhere in one click.
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-600 dark:text-[#B9C6DF] leading-relaxed">
-                    Copy our ready-to-post launch announcement highlighting Creator Channels, Multiplayer Video Calls, Offline Edge AI, and 7 AI Modes—perfect for WhatsApp, Discord, Instagram, YouTube, or Founder Broadcasts.
+                    Copy our ready-to-post launch announcement highlighting Creator Channels, Multiplayer Video Calls, Offline Edge AI, and 7 AI Modes—perfect for WhatsApp, Discord, Instagram, or YouTube.
                   </p>
                   <div className="rounded-2xl border border-slate-200/80 dark:border-[#243459] bg-white/85 dark:bg-[#070D1B]/90 p-4 max-h-56 overflow-y-auto text-xs text-slate-700 dark:text-[#D5E1F6] whitespace-pre-wrap leading-relaxed font-sans">
                     {WEBSITE_LAUNCH_ANNOUNCEMENT}
@@ -1881,7 +1930,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     “{BRAND_CONFIG.vision}”
                   </h2>
                   <p className="text-sm sm:text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                    We believe extraordinary AI tools should be transparent, fast, and respectful of user control. APEXNOVA AI routes every request through secure server-side architecture, displays real reasoning progress instead of fake animations, and lets you inspect or delete your saved memory at any moment.
+                    We believe extraordinary AI tools should be transparent, fast, and respectful of user control. ApexNova AI routes every request through secure server-side architecture, displays real reasoning progress instead of fake animations, and lets you inspect or delete your saved memory at any moment.
                   </p>
                   <div className="pt-2">
                     <a
@@ -2246,7 +2295,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white"
                   style={{ textWrap: 'balance' }}
                 >
-                  Ready to experience APEXNOVA AI?
+                  Ready to experience ApexNova AI?
                 </h2>
                 <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-[#9AA9C6] max-w-xl mx-auto">
                   Launch the workspace immediately, or contact our team directly for partnerships, custom setups, and support.
@@ -2323,7 +2372,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   Built to think, research, build, analyze, and organize.
                 </h1>
                 <p className="mt-4 text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                  Every capability listed below is live and working inside the APEXNOVA AI workspace today—backed by real streaming models, secure server-side parsing, and clean export tools.
+                  Every capability listed below is live and working inside the ApexNova AI workspace today—backed by real streaming models, secure server-side parsing, and clean export tools.
                 </p>
               </div>
 
@@ -2422,7 +2471,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
               <div className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-white dark:bg-[#0A1122] p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                    Try every feature directly inside APEXNOVA AI
+                    Try every feature directly inside ApexNova AI
                   </h3>
                   <p className="mt-1 text-sm text-slate-600 dark:text-[#9AA9C6]">
                     No waitlist required. Start immediately in guest mode or sign in with Google for cloud sync.
@@ -2456,7 +2505,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   {BRAND_CONFIG.vision}
                 </h1>
                 <p className="mt-5 text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                  APEXNOVA AI is designed for people who want serious capability without clutter—bringing fast streaming answers, deeper step-by-step thinking, verified web search, runnable code creation, and everyday planning together in one calm, reliable workspace.
+                  ApexNova AI is designed for people who want serious capability without clutter—bringing fast streaming answers, deeper step-by-step thinking, verified web search, runnable code creation, and everyday planning together in one calm, reliable workspace.
                 </p>
               </div>
 
@@ -2479,7 +2528,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     },
                     {
                       title: 'Modular Multi-Provider Architecture',
-                      body: 'APEXNOVA AI uses a clean server-side model gateway so active engines run securely today and external providers (such as OpenAI via BYOK or Guest Mode) work cleanly without exposing secrets.',
+                      body: 'ApexNova AI uses a clean server-side model gateway so active engines run securely today and external providers (such as OpenAI via BYOK or Guest Mode) work cleanly without exposing secrets.',
                     },
                     {
                       title: 'Privacy & User Ownership',
@@ -2487,7 +2536,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     },
                     {
                       title: 'Speed and Usability First',
-                      body: 'Whether on desktop or Android Chrome, APEXNOVA AI is tuned for readable typography, clean light and dark themes, responsive touch targets, and immediate streaming.',
+                      body: 'Whether on desktop or Android Chrome, ApexNova AI is tuned for readable typography, clean light and dark themes, responsive touch targets, and immediate streaming.',
                     },
                   ].map((item) => (
                     <div
@@ -2512,7 +2561,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     Transparent Model Infrastructure
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-[#9AA9C6] max-w-2xl leading-relaxed">
-                    APEXNOVA AI integrates genuinely accessible foundation models through secure server-side APIs rather than claiming third-party models as proprietary training. Live provider availability on this server:
+                    ApexNova AI integrates genuinely accessible foundation models through secure server-side APIs rather than claiming third-party models as proprietary training. Live provider availability on this server:
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
                     {providers.map((prov) => (
@@ -2597,7 +2646,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         Put this guide into action
                       </div>
                       <p className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-0.5">
-                        Open APEXNOVA AI with this workflow preloaded in the recommended mode.
+                        Open ApexNova AI with this workflow preloaded in the recommended mode.
                       </p>
                     </div>
                     <button
@@ -2623,7 +2672,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       Insights & Launch Guides
                     </div>
                     <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-tight text-slate-950 dark:text-white">
-                      Practical playbooks for getting the most out of APEXNOVA AI.
+                      Practical playbooks for getting the most out of ApexNova AI.
                     </h1>
                     <p className="mt-4 text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
                       Architecture notes, workflow guides, and product updates from the APEXNOVA team.
@@ -2679,7 +2728,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   Get in touch directly.
                 </h1>
                 <p className="mt-3 text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                  Questions about APEXNOVA AI, partnerships, memberships, or custom support? Send a message below or reach us directly by phone or email.
+                  Questions about ApexNova AI, partnerships, memberships, or custom support? Send a message below or reach us directly by phone or email.
                 </p>
               </div>
 
@@ -2737,7 +2786,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
 
                         <a
                           href={buildDirectMailtoUrl(
-                            contactSubject.trim() || 'Hello APEXNOVA AI Team',
+                            contactSubject.trim() || 'Hello ApexNova AI Team',
                             contactMessage.trim()
                           )}
                           className="w-full min-h-[42px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
@@ -3020,7 +3069,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                         </button>
                         <a
                           href={buildDirectMailtoUrl(
-                            contactSubject.trim() || 'APEXNOVA AI Support Inquiry',
+                            contactSubject.trim() || 'ApexNova AI Support Inquiry',
                             contactMessage.trim()
                           )}
                           className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl border border-slate-300 dark:border-[#243459] hover:border-[#2E7BFF] text-slate-800 dark:text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
@@ -3122,53 +3171,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
 
         {/* ================= PRIVACY POLICY (/privacy) ================= */}
         {route === '/privacy' && (
-          <div className="py-14 sm:py-20 px-4 sm:px-6">
-            <article className="max-w-3xl mx-auto space-y-8">
-              <header className="space-y-2 border-b border-slate-200 dark:border-[#1B2745] pb-6">
-                <div className="text-xs font-semibold tracking-[0.18em] uppercase text-[#1D64E8] dark:text-[#68A2FF]">
-                  Legal Documentation
-                </div>
-                <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-950 dark:text-white">
-                  Privacy Policy
-                </h1>
-                <p className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                  Effective Date: November 2026 · {BRAND_CONFIG.parentBrand}
-                </p>
-              </header>
-
-              {[
-                {
-                  heading: '1. Information You Provide',
-                  body: 'When you use APEXNOVA AI in guest mode, your conversations, settings, projects, and memories stay stored locally in your browser. If you sign in with Google, your workspace data syncs privately to your authenticated cloud account so you can access it across devices.',
-                },
-                {
-                  heading: '2. Uploaded Files & AI Requests',
-                  body: 'Messages, uploaded documents (PDF, DOCX, CSV, XLSX), and images are transmitted securely to our server endpoints solely to generate the AI response you requested. Private provider API keys are never exposed in client-side code.',
-                },
-                {
-                  heading: '3. Transparent Memory Controls',
-                  body: 'If you enable Conversation Memory, APEXNOVA AI stores helpful non-sensitive preferences (such as coding stack or tone) while explicitly filtering out passwords, API keys, financial numbers, and sensitive personal identifiers. You can inspect, edit, disable, or delete all memories at any time inside Settings → Memory.',
-                },
-                {
-                  heading: '4. Contact Form Inquiries',
-                  body: 'Details submitted through our Contact page (name, email, subject, message) are used strictly to respond to your inquiry and are restricted to authorized APEXNOVA administration.',
-                },
-                {
-                  heading: '5. Contact Regarding Privacy',
-                  body: `For privacy questions or data deletion requests, contact us at ${BRAND_CONFIG.contact.email} or ${BRAND_CONFIG.contact.phoneDisplay}.`,
-                },
-              ].map((sec) => (
-                <section key={sec.heading} className="space-y-2">
-                  <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
-                    {sec.heading}
-                  </h2>
-                  <p className="text-sm sm:text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                    {sec.body}
-                  </p>
-                </section>
-              ))}
-            </article>
-          </div>
+          <PrivacyPolicyView
+            onNavigate={onNavigate}
+            onLaunchApp={() => onLaunchApp()}
+          />
         )}
 
         {/* ================= TERMS OF SERVICE (/terms) ================= */}
@@ -3269,6 +3275,16 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                 </a>
               </li>
               <li>
+                <a
+                  href="/delete-account"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
+                >
+                  Account &amp; Data Deletion
+                </a>
+              </li>
+              <li>
                 <button
                   type="button"
                   onClick={() => onOpenShop('store')}
@@ -3365,7 +3381,11 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
           <Website3DShowcase
             isDark={isDark}
             fullScreen
-            onCloseFullScreen={() => setFullScreen3DOpen(false)}
+            autoPlayCutscene={fullScreenAutoPlay}
+            onCloseFullScreen={() => {
+              setFullScreen3DOpen(false);
+              setFullScreenAutoPlay(false);
+            }}
             onLaunchFeature={handleLaunchFrom3D}
           />
         </Suspense>

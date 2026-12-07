@@ -305,7 +305,7 @@ export async function generateConversationSummaryMarkdown(params: {
   const ai = getGeminiClient();
   const safeMsgs = params.messages
     .slice(-24)
-    .map((m) => `${m.role === 'user' ? 'User' : 'APEXNOVA AI'}: ${m.content.slice(0, 1400)}`)
+    .map((m) => `${m.role === 'user' ? 'User' : 'ApexNova AI'}: ${m.content.slice(0, 1400)}`)
     .join('\n\n');
 
   const langLine =
@@ -315,7 +315,7 @@ export async function generateConversationSummaryMarkdown(params: {
 
   const res = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
-    contents: `Conversation Title: ${params.title || 'APEXNOVA AI Chat'}\n\nTranscript:\n${safeMsgs}`,
+    contents: `Conversation Title: ${params.title || 'ApexNova AI Chat'}\n\nTranscript:\n${safeMsgs}`,
     config: {
       systemInstruction: [
         'Generate a clean, concise Markdown summary of this conversation optimized for pasting directly into Notion, Slack, or Linear.',

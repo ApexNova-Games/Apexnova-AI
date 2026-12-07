@@ -1,4 +1,4 @@
-/* APEXNOVA AI — Privacy-Hardened Service Worker Layer
+/* ApexNova AI — Privacy-Hardened Service Worker Layer
  * - Never caches private /api/* endpoints, auth tokens, API keys, or sensitive user responses.
  * - Automatically clears stale caches on activation and wipes private offline chat caches on sign-out.
  * - Provides safe offline navigation fallback (/offline.html) and native Web Push support.
@@ -37,6 +37,8 @@ function hasSensitiveHeaders(request) {
   try {
     return (
       request.headers.has('authorization') ||
+      request.headers.has('x-apex-auth-token') ||
+      request.headers.has('x-apex-founder-token') ||
       request.headers.has('x-user-gemini-key') ||
       request.headers.has('x-user-openai-key') ||
       request.headers.has('x-goog-api-key') ||
@@ -286,7 +288,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Graceful offline app-shell launch for top-level navigations:
-  // serve cached interactive APEXNOVA AI workspace first, falling back to /offline.html only if uncached
+  // serve cached interactive ApexNova AI workspace first, falling back to /offline.html only if uncached
   if (url.origin === self.location.origin && req.mode === 'navigate') {
     event.respondWith(
       (async () => {
@@ -311,7 +313,7 @@ self.addEventListener('fetch', (event) => {
           const offlineCache = await caches.open(OFFLINE_CACHE_NAME);
           const fallback = await offlineCache.match(OFFLINE_FALLBACK_URL);
           if (fallback) return fallback;
-          return new Response('You are offline. Please reconnect to use APEXNOVA AI.', {
+          return new Response('You are offline. Please reconnect to use ApexNova AI.', {
             status: 503,
             headers: { 'Content-Type': 'text/plain; charset=utf-8' },
           });
@@ -321,11 +323,11 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-/* APEXNOVA AI — Native Phone & Multi-Device Web Push Notifications (Calls, Messages, AI Replies & Broadcasts) */
+/* ApexNova AI — Native Phone & Multi-Device Web Push Notifications (Calls, Messages, AI Replies & Broadcasts) */
 self.addEventListener('push', (event) => {
   let payload = {
     kind: 'announcement',
-    title: 'APEXNOVA AI',
+    title: 'ApexNova AI',
     body: 'You have a new notification.',
     url: '/app',
     tag: 'apexnova-general',
@@ -378,7 +380,7 @@ self.addEventListener('push', (event) => {
         ],
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title || 'APEXNOVA AI', options));
+  event.waitUntil(self.registration.showNotification(payload.title || 'ApexNova AI', options));
 });
 
 self.addEventListener('notificationclick', (event) => {

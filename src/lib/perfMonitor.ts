@@ -1,4 +1,4 @@
-// Real internal performance monitoring for APEXNOVA AI.
+// Real internal performance monitoring for ApexNova AI.
 // Stores ONLY anonymized timing & runtime metrics in memory — never logs private user prompts or replies.
 
 export interface StreamPerfSample {

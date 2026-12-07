@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  APEXNOVA AI — Windows MSIX / Microsoft Store Application Manifest
+  ApexNova AI — Windows MSIX / Microsoft Store Application Manifest
   IMPORTANT: Do NOT distribute as an official Microsoft Store package until you replace the
   clearly marked Partner Center placeholder values below with your genuine Partner Center
   reserved app identity and sign the MSIX package with a trusted Authenticode certificate
@@ -19,10 +19,10 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>APEXNOVA AI</DisplayName>
+    <DisplayName>ApexNova AI</DisplayName>
     <PublisherDisplayName>REPLACE_WITH_PUBLISHER_DISPLAY_NAME</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <Description>APEXNOVA AI — Next-generation multimodal AI workspace for ultra-fast chat, Apex Council reasoning, live coding studio, voice calls, and web research.</Description>
+    <Description>ApexNova AI — Next-generation multimodal AI workspace for ultra-fast chat, Apex Council reasoning, live coding studio, voice calls, and web research.</Description>
   </Properties>
 
   <Dependencies>
@@ -36,11 +36,11 @@
   <Applications>
     <Application
       Id="ApexNovaAI"
-      Executable="APEXNOVA AI.exe"
+      Executable="ApexNova AI.exe"
       EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="APEXNOVA AI"
-        Description="APEXNOVA AI Desktop Workspace"
+        DisplayName="ApexNova AI"
+        Description="ApexNova AI Desktop Workspace"
         BackgroundColor="#060913"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -48,7 +48,7 @@
           Wide310x150Logo="Assets\Wide310x150Logo.png"
           Square71x71Logo="Assets\Square71x71Logo.png"
           Square310x310Logo="Assets\Square310x310Logo.png"
-          ShortName="APEXNOVA AI">
+          ShortName="ApexNova AI">
           <uap:ShowNameOnTiles>
             <uap:ShowOn Tile="square150x150Logo" />
             <uap:ShowOn Tile="wide310x150Logo" />

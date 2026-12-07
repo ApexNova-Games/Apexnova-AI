@@ -270,7 +270,7 @@ export const PermissionsHubModal: React.FC<PermissionsHubModalProps> = ({
                         type="button"
                         onClick={() => {
                           const ok = sendApexNotification(
-                            'APEXNOVA AI Test Alert',
+                            'ApexNova AI Test Alert',
                             'Your build alerts and completion notifications are working!'
                           );
                           setFeedback(

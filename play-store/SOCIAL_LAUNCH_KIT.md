@@ -1,4 +1,4 @@
-# APEXNOVA AI — Ethical Launch & Social Media Kit
+# ApexNova AI — Ethical Launch & Social Media Kit
 
 > All copy below is written honestly for a v1.0.0 launch—no fabricated download numbers, fake testimonials, or exaggerated claims. Pair with the launch artwork already saved in `/src/assets/images/`.
 
@@ -13,13 +13,13 @@
 
 ## 1. X / Twitter Launch Thread (3 Posts)
 **Post 1:**
-Introducing **APEXNOVA AI v1.0.0** for Android — one fast mobile workspace for deep reasoning, web-grounded FactCheck research, interactive HTML5 game creation, visual Creator Lab, voice conversations, and project organization.
+Introducing **ApexNova AI v1.0.0** for Android — one fast mobile workspace for deep reasoning, web-grounded FactCheck research, interactive HTML5 game creation, visual Creator Lab, voice conversations, and project organization.
 
 Built for Android 16 with offline history caching & privacy controls built in.
 Try it now: `<YOUR_PLAY_STORE_OR_WEB_URL>`
 
 **Post 2:**
-What's inside APEXNOVA AI:
+What's inside ApexNova AI:
 - **Genius**: structured coding, architecture & quantitative reasoning
 - **FactCheck**: cited research dossiers that flag uncertainty clearly
 - **GameForge Studio**: build & test playable games in fullscreen right on mobile
@@ -33,9 +33,9 @@ We'd love your honest feedback as we ship v1.0.0 — share what you build or rep
 ---
 
 ## 2. LinkedIn Launch Post
-We're excited to launch **APEXNOVA AI v1.0.0** for Android.
+We're excited to launch **ApexNova AI v1.0.0** for Android.
 
-Instead of switching between five disconnected tools for research, coding, prototyping games, generating visuals, and organizing projects, APEXNOVA AI brings them together in a single, responsive Android workspace:
+Instead of switching between five disconnected tools for research, coding, prototyping games, generating visuals, and organizing projects, ApexNova AI brings them together in a single, responsive Android workspace:
 
 - **ApexNova Genius** for multi-step reasoning and software engineering
 - **ApexNova FactCheck** for web-grounded research with clickable source citations
@@ -45,12 +45,12 @@ Instead of switching between five disconnected tools for research, coding, proto
 
 Engineered for Android 16 (API 36) with edge-to-edge layouts, predictive back navigation, dark/light themes, and transparent privacy controls (zero ad SDKs + in-app data deletion).
 
-Try APEXNOVA AI and let us know what workflows you'd like to see next: `<YOUR_PLAY_STORE_OR_WEB_URL>`
+Try ApexNova AI and let us know what workflows you'd like to see next: `<YOUR_PLAY_STORE_OR_WEB_URL>`
 
 ---
 
 ## 3. Instagram / YouTube Shorts / Reels Caption
-Meet **APEXNOVA AI** — your pocket AI studio for Android.
+Meet **ApexNova AI** — your pocket AI studio for Android.
 
 Ask deep questions with **Genius**, verify facts with **FactCheck**, build playable games in **GameForge**, design visuals in **Creator Lab**, and plan projects in **Command Center**.
 
@@ -58,12 +58,12 @@ Ask deep questions with **Genius**, verify facts with **FactCheck**, build playa
 - Built-in Voice Mode + PDF export
 - Zero ad trackers, full privacy controls
 
-Tap the link in bio to try APEXNOVA AI v1.0.0 and tell us what you create first!
+Tap the link in bio to try ApexNova AI v1.0.0 and tell us what you create first!
 
 #ApexNovaAI #AndroidApp #ProductivityTools #AICreator #IndieDev #MobileStudio
 
 ---
 
 ## 4. Ethical Community Growth Loop (Built Into the App)
-- **Optional Friend Invite Link**: Users can optionally share their personal `?ref=` link from *Profile → Share APEXNOVA AI* using Android's native Share Sheet—no forced popups, no contact scraping, no spam.
+- **Optional Friend Invite Link**: Users can optionally share their personal `?ref=` link from *Profile → Share ApexNova AI* using Android's native Share Sheet—no forced popups, no contact scraping, no spam.
 - **Direct Feedback Channel**: Users can submit bug reports or feature ideas in 2 taps via *Profile → Report Bug / Feedback*, helping prioritize real user requests before requesting Play Store reviews.

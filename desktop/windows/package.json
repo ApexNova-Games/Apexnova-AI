@@ -1,8 +1,8 @@
 {
   "name": "apexnova-ai-desktop",
-  "productName": "APEXNOVA AI",
+  "productName": "ApexNova AI",
   "version": "1.0.0",
-  "description": "APEXNOVA AI Desktop Client for Windows",
+  "description": "ApexNova AI Desktop Client for Windows",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -13,7 +13,7 @@
   },
   "build": {
     "appId": "ai.apexnova.desktop",
-    "productName": "APEXNOVA AI",
+    "productName": "ApexNova AI",
     "directories": {
       "output": "../../release/windows",
       "buildResources": "assets"
@@ -45,7 +45,7 @@
       "identityName": "REPLACE_WITH_PARTNER_CENTER_IDENTITY_NAME",
       "publisher": "CN=REPLACE_WITH_PARTNER_CENTER_PUBLISHER_ID",
       "publisherDisplayName": "REPLACE_WITH_PUBLISHER_DISPLAY_NAME",
-      "displayName": "APEXNOVA AI",
+      "displayName": "ApexNova AI",
       "backgroundColor": "#060913",
       "languages": ["en-US"]
     },

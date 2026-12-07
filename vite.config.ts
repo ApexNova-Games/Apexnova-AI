@@ -31,8 +31,8 @@ export default defineConfig(({command}) => {
               ],
         manifest: {
           id: '/',
-          name: 'APEXNOVA AI — Intelligence Beyond Limits',
-          short_name: 'APEXNOVA AI',
+          name: 'ApexNova AI — Intelligence Beyond Limits',
+          short_name: 'ApexNova AI',
           description:
             'Next-generation multimodal AI workspace for ultra-fast chat, Apex Council multi-mind reasoning, conversational voice, live coding studio, and web research.',
           theme_color: '#060913',
@@ -66,7 +66,7 @@ export default defineConfig(({command}) => {
             {
               name: 'New Chat',
               short_name: 'New Chat',
-              description: 'Start an instant conversation with APEXNOVA AI',
+              description: 'Start an instant conversation with ApexNova AI',
               url: '/app',
               icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
             },
@@ -99,6 +99,7 @@ export default defineConfig(({command}) => {
             /^\/ws\//,
             /^\/__sw-cache__\//,
             /^\/privacy$/,
+            /^\/terms$/,
             /^\/delete-account$/,
             /^\/app-ads\.txt$/,
             /^\/\.well-known\//,

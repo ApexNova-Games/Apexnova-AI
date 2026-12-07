@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# APEXNOVA AI — Google Play Store Release Build Script (.aab & .apk)
+# ApexNova AI — Google Play Store Release Build Script (.aab & .apk)
 # Targets Android 16 (API 36) per Google Play policy.
 # Requires: Node.js 20+, JDK 17+, Android SDK 36 (ANDROID_HOME), Gradle 8.11+
 # ==============================================================================
@@ -11,7 +11,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="${ROOT_DIR}/android"
 PROD_URL="${APEXNOVA_PROD_URL:-https://ais-pre-gbz5pxxxfoln6xgvcwqecq-459748518784.asia-northeast1.run.app}"
 
-echo "=== APEXNOVA AI Android Release Builder (Target SDK 36) ==="
+echo "=== ApexNova AI Android Release Builder (Target SDK 36) ==="
 echo "Production URL: ${PROD_URL}"
 
 # 1. Verify required native build tools

@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * APEXNOVA AI — Encrypted Per-User API Key Vault (AES-256-GCM)
+ * ApexNova AI — Encrypted Per-User API Key Vault (AES-256-GCM)
  *
  * Allows signed-in users to securely remember their personal Gemini & OpenAI API keys
  * across logout, re-login, browser restarts, and devices without ever storing plaintext

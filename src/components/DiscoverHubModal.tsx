@@ -243,8 +243,8 @@ export const DiscoverHubModal: React.FC<DiscoverHubModalProps> = ({
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const refParam = analytics?.referralCode ? `?ref=${encodeURIComponent(analytics.referralCode)}` : '';
     const outcome = await nativeShareText({
-      title: `${item.title} — APEXNOVA AI`,
-      text: `Try "${item.title}" with ${item.engineLabel} on APEXNOVA AI:`,
+      title: `${item.title} — ApexNova AI`,
+      text: `Try "${item.title}" with ${item.engineLabel} on ApexNova AI:`,
       url: `${origin}/${refParam}`,
     });
     if (outcome === 'copied') {
@@ -258,7 +258,7 @@ export const DiscoverHubModal: React.FC<DiscoverHubModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Discover APEXNOVA AI"
+      aria-label="Discover ApexNova AI"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
       onClick={onClose}
     >

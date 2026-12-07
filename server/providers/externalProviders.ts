@@ -27,7 +27,7 @@ export function sanitizeOpenAIErrorMessage(raw: string): string {
 
 function buildBaseSystemPrompt(params: StreamChatParams): string {
   const parts: string[] = [
-    'You are APEXNOVA AI ("Intelligence Beyond Limits"), an accurate, honest, helpful AI assistant.',
+    'You are ApexNova AI ("Intelligence Beyond Limits"), an accurate, honest, helpful AI assistant.',
     `Active mode: ${params.mode}. Response length preference: ${params.responseLength}. Style: ${params.personality}.`,
   ];
   if (params.projectInstructions?.trim()) {

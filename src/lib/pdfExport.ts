@@ -186,7 +186,7 @@ function buildSafeFilename(title: string): string {
 }
 
 /**
- * Exports an entire APEXNOVA AI conversation thread into a structured, archival-grade PDF
+ * Exports an entire ApexNova AI conversation thread into a structured, archival-grade PDF
  * with formatted monospace code blocks, visual image/attachment placeholders, and citations.
  */
 export function exportConversationToPdf(options: ConversationPdfExportOptions): {
@@ -227,9 +227,9 @@ export function exportConversationToPdf(options: ConversationPdfExportOptions): 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(126, 176, 255);
-  doc.text('APEXNOVA AI  |  CONVERSATION ARCHIVE', marginX + 18, y + 22);
+  doc.text('ApexNova AI  |  CONVERSATION ARCHIVE', marginX + 18, y + 22);
 
-  const cleanTitle = sanitizePdfText(options.title || 'APEXNOVA AI Conversation');
+  const cleanTitle = sanitizePdfText(options.title || 'ApexNova AI Conversation');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(255, 255, 255);
@@ -453,7 +453,7 @@ export function exportConversationToPdf(options: ConversationPdfExportOptions): 
     } else {
       doc.setTextColor(29, 100, 232);
     }
-    const roleTitle = isUser ? `YOU  (#${index + 1})` : `APEXNOVA AI  (#${index + 1})`;
+    const roleTitle = isUser ? `YOU  (#${index + 1})` : `ApexNova AI  (#${index + 1})`;
     doc.text(roleTitle, marginX + 12, y + 15.5);
 
     const rightMeta = [
@@ -584,7 +584,7 @@ export function exportConversationToPdf(options: ConversationPdfExportOptions): 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(120, 136, 158);
-    doc.text('APEXNOVA AI  |  Structured Conversation Archive', marginX, pageHeight - 22);
+    doc.text('ApexNova AI  |  Structured Conversation Archive', marginX, pageHeight - 22);
 
     const pageStr = `Page ${p} of ${totalPages}`;
     doc.text(pageStr, pageWidth - marginX - doc.getTextWidth(pageStr), pageHeight - 22);

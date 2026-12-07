@@ -119,7 +119,7 @@ export async function requestDevicePermission(
         const result = await Notification.requestPermission();
         if (result === 'granted') {
           sendApexNotification(
-            'APEXNOVA AI Notifications Enabled',
+            'ApexNova AI Notifications Enabled',
             'You will be notified when builds, videos, reports, or long answers finish.'
           );
           return { status: 'granted', message: 'Notifications allowed.' };

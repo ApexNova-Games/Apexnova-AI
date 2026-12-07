@@ -1,4 +1,4 @@
-// Secure server-side Web Image Resolver for inline visual cards in APEXNOVA AI answers.
+// Secure server-side Web Image Resolver for inline visual cards in ApexNova AI answers.
 // Fetches verified public thumbnail images from Wikipedia & Wikimedia Commons with strict URL allowlisting.
 
 export interface WebImageResult {

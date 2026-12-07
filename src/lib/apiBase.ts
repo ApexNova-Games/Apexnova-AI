@@ -1,5 +1,5 @@
 /**
- * Multi-platform API, SSE Streaming & WebSocket Base URL resolver for APEXNOVA AI.
+ * Multi-platform API, SSE Streaming & WebSocket Base URL resolver for ApexNova AI.
  *
  * Deployment Architecture:
  *  - Same-origin full-stack deployments (Docker, Cloud Run, Render, Railway, localhost):
@@ -116,6 +116,44 @@ export function clearRuntimeApiBaseUrl(): void {
   }
 }
 
+export function isThirdPartyStaticHost(hostname?: string): boolean {
+  const host = (
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  )
+    .trim()
+    .toLowerCase();
+  if (!host) return false;
+  return (
+    host === 'itch.io' ||
+    host.endsWith('.itch.io') ||
+    host.endsWith('.itch.zone') ||
+    host.endsWith('.hwcdn.net') ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.github.io')
+  );
+}
+
+export function isCrossOriginApiTarget(): boolean {
+  const base = getApiBaseUrl();
+  if (!base || typeof window === 'undefined') return false;
+  try {
+    return new URL(base).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveFetchCredentials(
+  requested?: RequestCredentials
+): RequestCredentials | undefined {
+  if (isCrossOriginApiTarget() && isThirdPartyStaticHost()) {
+    return 'omit';
+  }
+  return requested;
+}
+
 export function apiUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const base = getApiBaseUrl();
@@ -137,5 +175,29 @@ export function wsUrl(path: string): string {
 }
 
 export function apiFetch(input: string, init?: RequestInit): Promise<Response> {
-  return fetch(apiUrl(input), init);
+  const targetUrl = apiUrl(input);
+  const crossOriginStatic = isCrossOriginApiTarget() && isThirdPartyStaticHost();
+  const mergedHeaders = new Headers(init?.headers || undefined);
+
+  // Move Firebase Bearer token from `Authorization` to `X-Apex-Auth-Token` so Google Cloud Run,
+  // AI Studio preview proxies, and IAP gateways never misinterpret Firebase JWTs as Cloud IAM
+  // credentials and reject requests with an HTML 403 Forbidden.
+  const existingAuth = mergedHeaders.get('Authorization');
+  if (existingAuth) {
+    if (!mergedHeaders.has('X-Apex-Auth-Token')) {
+      mergedHeaders.set('X-Apex-Auth-Token', existingAuth);
+    }
+    mergedHeaders.delete('Authorization');
+  }
+
+  const method = (init?.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && !mergedHeaders.has('X-Requested-With')) {
+    mergedHeaders.set('X-Requested-With', 'XMLHttpRequest');
+  }
+
+  return fetch(targetUrl, {
+    ...init,
+    credentials: crossOriginStatic ? 'omit' : init?.credentials,
+    headers: mergedHeaders,
+  });
 }

@@ -108,7 +108,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
                 {mode === 'signin' ? 'Sign In & Terms of Use' : 'Terms, Privacy & Copyright'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                APEXNOVA AI · Legal Agreement v{TERMS_VERSION}
+                ApexNova AI · Legal Agreement v{TERMS_VERSION}
               </p>
             </div>
           </div>
@@ -126,7 +126,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3.5 space-y-3 text-xs sm:text-[13px] text-slate-700 dark:text-[#C5D2E8] leading-relaxed">
           {mode === 'signin' && !user && (
             <div className="rounded-xl border border-[#2E7BFF]/25 bg-[#2E7BFF]/[0.06] dark:bg-[#0E1833] p-3 text-slate-800 dark:text-[#E2EAF7]">
-              Continue with <strong>APEXNOVA AI</strong> to sync your conversations, Calm Planner schedule, long-term memory, saved prompts, XP rank, and Shop passes securely across all your devices.
+              Continue with <strong>ApexNova AI</strong> to sync your conversations, Calm Planner schedule, long-term memory, saved prompts, XP rank, and Shop passes securely across all your devices.
             </div>
           )}
 
@@ -174,7 +174,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
           <div className="space-y-3 rounded-xl border border-slate-200 dark:border-[#1B2642] bg-slate-50/70 dark:bg-[#0D1426] p-3.5 max-h-[210px] sm:max-h-[240px] overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                APEXNOVA AI — Terms of Service Summary
+                ApexNova AI — Terms of Service Summary
               </h3>
               {onOpenFullTerms && (
                 <button
@@ -189,47 +189,47 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
             </div>
 
             <div>
-              <p className="font-semibold text-slate-900 dark:text-white">1. Acceptance, @Usernames &amp; Security</p>
+              <p className="font-semibold text-slate-900 dark:text-white">1. Eligibility (13+), @Usernames &amp; Account Security</p>
               <p className="mt-0.5">
-                By using APEXNOVA AI (AI Workspace, Offline Edge AI, ApexNova Studio, Multiplayer Servers, Maps in Chat, and Shop), you agree to our Master Terms of Service and Privacy Policy. Unique @usernames are personal and official handles like @apexnovacreator are reserved. Failed 2-Step Verification on protected owner accounts automatically signs out the session.
+                ApexNova AI is designed for users aged 13 and older across Web, Android (ai.apexnova.app), iOS, Desktop, Microsoft Teams, and itch.io. By using the service you agree to our full Terms of Service (/terms) and Privacy Policy (/privacy). Unique @usernames are personal, official handles like @apexnovacreator are reserved, and failed 2-Step Verification on protected owner accounts automatically signs out the session.
               </p>
             </div>
 
             <div>
-              <p className="font-semibold text-slate-900 dark:text-white">2. ApexNova Studio Safety &amp; 8-Strike Permanent Ban</p>
+              <p className="font-semibold text-slate-900 dark:text-white">2. AI Modes, Guest Quota, Offline Edge AI &amp; BYOK</p>
               <p className="mt-0.5">
-                Creators may create unlimited channels and upload lawful videos, games, images, audio, documents, code, and prompts. Nudity, NSFW/explicit content, violence/gore, hate speech, harassment, and malicious scripts are strictly prohibited; reaching 8 safety flags results in a permanent ban from ApexNova Studio.
+                Use Offline Edge AI locally without internet, Guest Mode (up to 5 questions/UTC day via a signed HttpOnly cookie), or optional Google Sign-In. If you supply a personal Gemini or OpenAI API key (BYOK), it is sent over HTTPS through our backend proxy per request; enabling &ldquo;Remember on device&rdquo; while signed in also stores it in an AES-256-GCM encrypted server vault until removed. AI replies may contain errors—verify medical, legal, or financial decisions and use the 1-tap Report/Flag control on unsafe outputs.
               </p>
             </div>
 
             <div>
-              <p className="font-semibold text-slate-900 dark:text-white">3. Phone Push Alerts, Call Ringtones &amp; Social Conduct</p>
+              <p className="font-semibold text-slate-900 dark:text-white">3. ApexNova Studio Safety &amp; 8-Strike Permanent Ban</p>
               <p className="mt-0.5">
-                Opt-in Web Push alerts and sound effects deliver AI completion dings, live incoming voice/video call ringtones, messages, and Founder Broadcasts. You may mute sounds or revoke device permissions anytime.
+                Creators may publish lawful videos, games, images, audio, documents, code, and prompts (up to 150 MB per upload). Nudity, NSFW/explicit content, CSAM, violence/gore, self-harm, hate speech, harassment, and malicious scripts are strictly prohibited; reaching 8 safety flags results in an immediate, permanent ban from ApexNova Studio.
               </p>
             </div>
 
             <div>
-              <p className="font-semibold text-slate-900 dark:text-white">4. Google Maps in AI Chat</p>
+              <p className="font-semibold text-slate-900 dark:text-white">4. Multiplayer, Calls, Push Alerts &amp; Google Maps</p>
               <p className="mt-0.5">
-                Inline live Google Maps cards and Places search are subject to the Google Maps Platform Terms of Service. Map data renders live with Google attribution and may not be scraped or cached without permission.
+                Multiplayer Servers, DMs, WebRTC voice/video calls (never for emergency calling), and opt-in Web Push alerts require respectful conduct. Inline live Google Maps and Places cards are governed by Google Maps Platform Terms and may not be scraped or cached without permission.
               </p>
             </div>
 
             <div>
-              <p className="font-semibold text-slate-900 dark:text-white">5. Plans, Sovereign Max, Direct UPI &amp; Web3 Crypto</p>
+              <p className="font-semibold text-slate-900 dark:text-white">5. Purchases, Android Play Billing, AdMob, UPI &amp; Web3</p>
               <p className="mt-0.5">
-                Core features work free without paid API keys. Optional plans up to Sovereign Max (₹5,999/mo in India) support verified direct UPI (with UTR anti-replay checks) and irreversible self-custody Web3 crypto wallet transfers.
+                On Android, digital subscriptions and in-app purchases are processed through Google Play Billing (managed/canceled in Google Play), and free-tier users see Google AdMob ads with UMP consent (paid plans and owner accounts are ad-free). On Web (no third-party ad SDKs), optional plans up to Sovereign Max (₹5,999/mo in India) support verified direct UPI (with UTR anti-replay checks) and irreversible self-custody Web3 transfers.
               </p>
             </div>
 
             <div className="pt-2 border-t border-slate-200 dark:border-[#1C2742]">
               <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                 <Copyright className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                <span>6. Intellectual Property &amp; Your Creations</span>
+                <span>6. Intellectual Property, Privacy &amp; Data Deletion</span>
               </p>
               <p className="mt-0.5">
-                © 2026 APEXNOVA / APEXNOVA AI. All rights reserved. You retain ownership of your prompts, exported websites/games, and Studio uploads, while APEXNOVA retains ownership of the brand, Prism Spark emblem, themes, and platform architecture.
+                © 2026 APEXNOVA / ApexNova AI. You retain ownership of your prompts, exported websites/games, and Studio uploads. Use Settings &gt; Delete My Data to instantly wipe local device data and sign out, Trust Centre to delete synced Firestore workspace items, or email apexnovagames.offic@gmail.com (/delete-account) for full Firebase Auth and server-side deletion.
               </p>
             </div>
           </div>
@@ -242,7 +242,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
             <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>
-                You accepted APEXNOVA AI Terms & Conditions (v{TERMS_VERSION})
+                You accepted ApexNova AI Terms & Conditions (v{TERMS_VERSION})
                 {termsAcceptedAt ? ` on ${new Date(termsAcceptedAt).toLocaleDateString()}` : ''}.
               </span>
             </div>
@@ -267,7 +267,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
                 className="mt-0.5 w-4 h-4 rounded accent-[#2E7BFF] shrink-0"
               />
               <span className="text-xs sm:text-[13px] text-slate-800 dark:text-[#E2EAF7] leading-snug">
-                I have read and agree to the <strong>APEXNOVA AI Terms & Conditions</strong>, Privacy Policy, and Copyright terms.
+                I have read and agree to the <strong>ApexNova AI Terms & Conditions</strong>, Privacy Policy, and Copyright terms.
               </span>
             </label>
           )}
@@ -317,7 +317,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
                   className="w-full min-h-[44px] px-5 rounded-xl border border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0D1426] hover:border-[#2E7BFF] disabled:opacity-60 text-slate-900 dark:text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <LogIn className="w-4 h-4" />
-                  <span>{busy || authLoading ? 'Signing in...' : 'Log In with APEXNOVA AI'}</span>
+                  <span>{busy || authLoading ? 'Signing in...' : 'Log In with ApexNova AI'}</span>
                 </button>
 
                 <p className="text-center text-xs text-slate-500 dark:text-[#8E9FBE] leading-relaxed">
@@ -357,7 +357,7 @@ export const AuthTermsModal: React.FC<AuthTermsModalProps> = ({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#7E90B0] pt-1 border-t border-slate-200/70 dark:border-[#18223C]">
-              <span>© 2026 APEXNOVA AI · Users 13+</span>
+              <span>© 2026 ApexNova AI · Users 13+</span>
               {onOpenDeleteMyData && (
                 <button
                   type="button"

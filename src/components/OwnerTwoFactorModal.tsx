@@ -320,7 +320,7 @@ export const OwnerTwoFactorModal: React.FC<OwnerTwoFactorModalProps> = ({
 
   const downloadRecoveryList = (codes: string[]) => {
     const text = [
-      'APEXNOVA AI — FOUNDER ACCOUNT 2-STEP VERIFICATION BACKUP CODES',
+      'ApexNova AI — FOUNDER ACCOUNT 2-STEP VERIFICATION BACKUP CODES',
       `Account: ${ownerEmail}`,
       `Generated: ${new Date().toISOString()}`,
       '',
@@ -458,7 +458,7 @@ export const OwnerTwoFactorModal: React.FC<OwnerTwoFactorModalProps> = ({
                     1. Manual Setup Key (Same Phone or Camera Unavailable)
                   </p>
                   <p>
-                    Tap <strong>Copy Key</strong> in the Authenticator App tab. Open <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong>, <strong>Authy</strong>, or <strong>Apple Passwords</strong>, tap <strong>+ → Enter a setup key</strong>, name it <strong>APEXNOVA AI</strong>, paste the key, keep <strong>Time-based (TOTP)</strong> selected, and save.
+                    Tap <strong>Copy Key</strong> in the Authenticator App tab. Open <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong>, <strong>Authy</strong>, or <strong>Apple Passwords</strong>, tap <strong>+ → Enter a setup key</strong>, name it <strong>ApexNova AI</strong>, paste the key, keep <strong>Time-based (TOTP)</strong> selected, and save.
                   </p>
                 </div>
 
@@ -521,7 +521,7 @@ export const OwnerTwoFactorModal: React.FC<OwnerTwoFactorModalProps> = ({
                 <p className="text-xs text-slate-600 dark:text-[#A5B4CF] leading-relaxed">
                   {isPinActive
                     ? 'Enter your private 6–8 digit Founder Security PIN (or one of your ANX-XXXX-XXXX backup recovery codes) to unlock ApexNova Max 2.'
-                    : 'Open your Authenticator app and enter the live 6-digit code for APEXNOVA AI (or enter one of your ANX-XXXX-XXXX backup recovery codes).'}
+                    : 'Open your Authenticator app and enter the live 6-digit code for ApexNova AI (or enter one of your ANX-XXXX-XXXX backup recovery codes).'}
                 </p>
                 <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 pt-1">
                   Auto-logout protection active: entering an incorrect verification code immediately signs your account out.

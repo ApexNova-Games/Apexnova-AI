@@ -305,7 +305,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   // Owner-only Encrypted UPI Payout Vault state
   const [ownerVaultSummary, setOwnerVaultSummary] = useState<OwnerPayoutSummaryResponse | null>(null);
   const [vaultUpiInput, setVaultUpiInput] = useState('');
-  const [vaultPayeeInput, setVaultPayeeInput] = useState('APEXNOVA AI');
+  const [vaultPayeeInput, setVaultPayeeInput] = useState('ApexNova AI');
   const [vaultEnforceUpiOnly, setVaultEnforceUpiOnly] = useState(true);
   const [savingVault, setSavingVault] = useState(false);
   const [vaultStatusMsg, setVaultStatusMsg] = useState<{
@@ -854,6 +854,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkoutItem || !user) return;
+    if (!hasAnyDirectChannel) {
+      setCheckoutError(
+        'Direct checkout is paused until the store owner links a verified payout account (UPI, Stripe, PayPal, or Bank). No money has been charged.'
+      );
+      return;
+    }
     if (!paymentReference.trim()) {
       setCheckoutError('Enter your transaction ID, 12-digit UTR, or receipt reference so the owner can verify your payment.');
       return;
@@ -944,7 +950,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       const updated = await saveOwnerPayoutConfig({
         idToken,
         upiId: vaultUpiInput.trim(),
-        payeeName: vaultPayeeInput.trim() || 'APEXNOVA AI',
+        payeeName: vaultPayeeInput.trim() || 'ApexNova AI',
         enforceUpiOnly: vaultEnforceUpiOnly,
       });
       setOwnerVaultSummary(updated);
@@ -1500,7 +1506,22 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       </div>
 
                       <div className="pt-5 mt-2 space-y-2">
-                        {isAndroidPlayApp ? (
+                        {isOwnerAdmin ? (
+                          <div className="space-y-2">
+                            <div className="w-full min-h-[44px] px-4 rounded-xl border border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2">
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>Unlocked · ∞ Infinite Usage (Owner)</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openCheckout(item)}
+                              className="w-full min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-[11px] font-medium text-slate-600 dark:text-[#9EB0CE] inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <span>Preview Buyer Checkout ({formatRegionalMoney(displayPriceLocal, regionCode)})</span>
+                              <ArrowUpRight className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : isAndroidPlayApp ? (
                           <button
                             type="button"
                             disabled={
@@ -1569,7 +1590,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             }`}
                           >
                             <span>
-                              {item.category === 'pass' ? 'Get Pass' : 'Buy Digital Pack'}
+                              {item.category === 'pass' ? 'Get Pass' : 'Buy Access Pack'}
                             </span>
                             <ArrowUpRight className="w-4 h-4" />
                           </button>
@@ -1578,6 +1599,18 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Honest Transparency Strip: Best Working with Paid Google AI Studio API Key */}
+              <div className="p-3.5 rounded-2xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/8 text-xs text-slate-700 dark:text-[#C9D7F0] flex items-start gap-2.5 leading-relaxed">
+                <Sparkles className="w-4 h-4 text-[#2E7BFF] shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-slate-950 dark:text-white">
+                    For Best Working &amp; Maximum Power:
+                  </span>{' '}
+                  Every subscription, pass, and access pack unlocks its exact listed model tier, context depth, and 100% Ad-Free workspace immediately upon activation. For maximum speed, pinnacle Sovereign frontier models, and full real AI Image &amp; Video generation without shared quota limits, a{' '}
+                  <strong className="text-slate-950 dark:text-white">Paid Google AI Studio API Key</strong> is recommended (configurable on the server or under Settings → API Keys).
+                </div>
               </div>
 
               {/* Google Play Billing Auto-Renewal Disclosure + Restore / Manage Controls */}
@@ -2396,7 +2429,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       {!user ? (
                         <div className="space-y-3">
                           <p className="text-xs text-slate-600 dark:text-[#A5B4CF]">
-                            Continue with APEXNOVA AI so your subscription, pass, or credits can be linked directly to your APEXNOVA account.
+                            Continue with ApexNova AI so your subscription, pass, or credits can be linked directly to your APEXNOVA account.
                           </p>
                           <div className="flex flex-wrap gap-2.5">
                             <button
@@ -2405,7 +2438,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               className="min-h-[44px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-medium inline-flex items-center gap-2"
                             >
                               <LogIn className="w-4 h-4" />
-                              <span>Continue with APEXNOVA AI</span>
+                              <span>Continue with ApexNova AI</span>
                             </button>
                             <a
                               href={fallbackMailtoHref}
@@ -2499,6 +2532,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                           <button
                             type="submit"
                             disabled={
+                              !hasAnyDirectChannel ||
                               submittingOrder ||
                               (paymentMethod === 'upi' &&
                                 Boolean(serverUpiStatus?.upiConfigured) &&
@@ -2508,7 +2542,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             <span>
-                              {submittingOrder
+                              {!hasAnyDirectChannel
+                                ? 'Checkout Paused — Owner Payout Account Setup Required'
+                                : submittingOrder
                                 ? 'Verifying & Submitting Order...'
                                 : paymentMethod === 'upi' && verifiedUpiIntent
                                   ? `Submit Verified UPI Proof (${verifiedUpiIntent.formattedInr})`
@@ -2703,7 +2739,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     className="min-h-[44px] px-5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-medium inline-flex items-center gap-2"
                   >
                     <LogIn className="w-4 h-4" />
-                    <span>Continue with APEXNOVA AI</span>
+                    <span>Continue with ApexNova AI</span>
                   </button>
                 </div>
               ) : (
@@ -2731,22 +2767,44 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     </div>
 
                     <div className="p-4 rounded-2xl border border-slate-200 dark:border-[#1D2A4A] bg-slate-50/70 dark:bg-[#0D1426]">
-                      <div className="text-xs text-slate-500 dark:text-[#7E90B0]">Visual Studio Credits</div>
-                      <div className="text-xl font-bold font-display text-slate-950 dark:text-white mt-1 tabular-nums">
-                        {(userEntitlement?.visualCredits ?? 0).toLocaleString()}
+                      <div className="text-xs text-slate-500 dark:text-[#7E90B0]">Model &amp; Studio Access</div>
+                      <div className="text-xl font-bold font-display text-slate-950 dark:text-white mt-1">
+                        {isOwnerAdmin
+                          ? '∞ Unlimited'
+                          : userEntitlement?.tier === 'sovereign' || userEntitlement?.tier === 'founder'
+                          ? 'All 14 Engines'
+                          : userEntitlement?.tier === 'ultra'
+                          ? 'Ultra + Labs'
+                          : userEntitlement?.tier === 'pro'
+                          ? 'Pro Reasoning'
+                          : userEntitlement?.tier === 'plus'
+                          ? 'Plus + Quant'
+                          : userEntitlement?.tier === 'starter'
+                          ? 'Coder & Scholar'
+                          : 'Free Fast Core'}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-1">
-                        Editorial diagrams &amp; vectors
+                        {isOwnerAdmin
+                          ? 'All Shop Subscriptions, Passes & Access Packs Unlocked (Owner)'
+                          : 'Enforced directly by your active ApexNova AI tier'}
                       </div>
                     </div>
 
                     <div className="p-4 rounded-2xl border border-slate-200 dark:border-[#1D2A4A] bg-slate-50/70 dark:bg-[#0D1426]">
-                      <div className="text-xs text-slate-500 dark:text-[#7E90B0]">Deep Research Credits</div>
-                      <div className="text-xl font-bold font-display text-slate-950 dark:text-white mt-1 tabular-nums">
-                        {(userEntitlement?.researchCredits ?? 0).toLocaleString()}
+                      <div className="text-xs text-slate-500 dark:text-[#7E90B0]">Ad-Free &amp; Priority Status</div>
+                      <div className="text-xl font-bold font-display text-slate-950 dark:text-white mt-1">
+                        {isOwnerAdmin
+                          ? '∞ Owner Max'
+                          : isAdFreeUser
+                          ? '100% Ad-Free'
+                          : 'Free Standard'}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-1">
-                        Multi-source grounded reports
+                        {isOwnerAdmin
+                          ? 'Permanent Founder Sovereign · Zero Expiry'
+                          : isAdFreeUser
+                          ? 'All ads disabled across Web & Android'
+                          : 'Upgrade to ₹99 Lite or any Pass for Ad-Free access'}
                       </div>
                     </div>
                   </div>
@@ -3359,7 +3417,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       maxLength={60}
                       value={vaultPayeeInput}
                       onChange={(e) => setVaultPayeeInput(e.target.value)}
-                      placeholder="APEXNOVA AI"
+                      placeholder="ApexNova AI"
                       className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#090F1E] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>

@@ -68,7 +68,7 @@ export const SharedConversationView: React.FC<SharedConversationViewProps> = ({
           <ApexLogo size={28} />
           <div className="min-w-0">
             <div className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
-              APEXNOVA AI
+              ApexNova AI
             </div>
             <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
               Shared Conversation
@@ -92,7 +92,7 @@ export const SharedConversationView: React.FC<SharedConversationViewProps> = ({
             className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Open APEXNOVA AI</span>
+            <span>Open ApexNova AI</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -123,7 +123,7 @@ export const SharedConversationView: React.FC<SharedConversationViewProps> = ({
               onClick={() => onContinueInApp(null)}
               className="w-full min-h-[42px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
             >
-              <span>Start a New Chat in APEXNOVA AI</span>
+              <span>Start a New Chat in ApexNova AI</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -171,7 +171,7 @@ export const SharedConversationView: React.FC<SharedConversationViewProps> = ({
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-[#94A3C2]">
                         <ApexLogo size={18} />
-                        <span>APEXNOVA AI</span>
+                        <span>ApexNova AI</span>
                       </div>
                       <MarkdownRenderer content={msg.content} isDark={isDark} />
                     </div>
@@ -188,7 +188,7 @@ export const SharedConversationView: React.FC<SharedConversationViewProps> = ({
                 className="min-h-[46px] px-6 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-md transition-colors"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Continue This Conversation in APEXNOVA AI</span>
+                <span>Continue This Conversation in ApexNova AI</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

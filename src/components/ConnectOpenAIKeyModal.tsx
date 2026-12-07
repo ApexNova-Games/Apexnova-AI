@@ -48,8 +48,8 @@ export const ConnectOpenAIKeyModal: React.FC<ConnectOpenAIKeyModalProps> = ({
   const [validating, setValidating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const guestRemaining = guestQuota ? guestQuota.remaining : 5;
-  const guestLimit = guestQuota ? guestQuota.limit : 5;
+  const guestRemaining = guestQuota ? guestQuota.remaining : 100;
+  const guestLimit = guestQuota ? guestQuota.limit : 100;
   const openaiGuestAvailable = guestQuota?.openaiGuestConfigured !== false && !guestQuota?.unavailable;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -151,7 +151,7 @@ export const ConnectOpenAIKeyModal: React.FC<ConnectOpenAIKeyModalProps> = ({
                       <p className="text-emerald-900/90 dark:text-emerald-100/85 leading-relaxed">
                         Creating an OpenAI Platform account is <strong>free</strong> (some new
                         accounts receive free starter access). Plus, APEXNOVA gives you{' '}
-                        <strong>5 free Guest questions/day</strong>, and{' '}
+                        <strong>100 free Guest questions/day</strong>, and{' '}
                         <strong>Google Gemini</strong> offers a completely free API tier with no
                         credit card required.
                       </p>
@@ -220,7 +220,7 @@ export const ConnectOpenAIKeyModal: React.FC<ConnectOpenAIKeyModalProps> = ({
                         </strong>{' '}
                         Go to <strong>Dashboard → API keys</strong>, click{' '}
                         <strong>“+ Create new secret key”</strong>, name it{' '}
-                        <code className="font-mono text-xs">APEXNOVA AI</code>, and click{' '}
+                        <code className="font-mono text-xs">ApexNova AI</code>, and click{' '}
                         <strong>“Create secret key”</strong>.
                       </div>
                     </li>
@@ -243,7 +243,7 @@ export const ConnectOpenAIKeyModal: React.FC<ConnectOpenAIKeyModalProps> = ({
                       </span>
                       <div>
                         <strong className="text-slate-950 dark:text-white">
-                          Paste into APEXNOVA AI:
+                          Paste into ApexNova AI:
                         </strong>{' '}
                         Click <strong>“I Have My Key — Enter Key”</strong> below, paste your key,
                         and click <strong>“Validate &amp; Use My OpenAI Key”</strong>.
@@ -279,7 +279,7 @@ export const ConnectOpenAIKeyModal: React.FC<ConnectOpenAIKeyModalProps> = ({
                     <p>
                       Signing up on OpenAI’s API platform is <strong>free</strong> (with optional
                       pay-as-you-go paid tiers for higher usage). You can also use{' '}
-                      <strong>5 free daily Guest questions</strong> right here, or switch to{' '}
+                      <strong>100 free daily Guest questions</strong> right here, or switch to{' '}
                       <strong>Google Gemini</strong> which has a completely free API tier with no
                       credit card needed.
                     </p>

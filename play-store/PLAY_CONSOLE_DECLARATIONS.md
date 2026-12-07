@@ -1,4 +1,4 @@
-# Google Play Console Declarations & Compliance Guide — APEXNOVA AI
+# Google Play Console Declarations & Compliance Guide — ApexNova AI
 
 This checklist maps every required Google Play Console declaration to live, verified endpoints and native Android 16 (API 36) configurations in this repository.
 
@@ -45,7 +45,7 @@ Replace `<PRODUCTION_ORIGIN>` with your deployed HTTPS origin (currently `https:
 
 ## 4. AI-Generated Content Policy Declaration
 Google Play requires apps offering generative AI features to include in-app reporting/flagging and safety protections:
-- **In-App Flagging**: Every AI response in APEXNOVA AI includes a 1-tap **Report / Flag** control beneath the message, allowing users to report inaccurate, offensive, harmful, or privacy-concerning outputs.
+- **In-App Flagging**: Every AI response in ApexNova AI includes a 1-tap **Report / Flag** control beneath the message, allowing users to report inaccurate, offensive, harmful, or privacy-concerning outputs.
 - **Prompt & Output Safeguards**: Server-side routes sanitize inputs, enforce HTTPS transport, strip API keys from client bundles, and surface clear uncertainty/source-verification notices.
 
 ---
@@ -62,7 +62,7 @@ Google Play requires apps offering generative AI features to include in-app repo
 
 ## 6. Permissions Declaration
 Only minimal permissions are declared in `/android/app/src/main/AndroidManifest.xml`:
-- `android.permission.INTERNET` — Required to connect to APEXNOVA AI backend endpoints.
+- `android.permission.INTERNET` — Required to connect to ApexNova AI backend endpoints.
 - `android.permission.ACCESS_NETWORK_STATE` — Required to detect offline mode and switch smoothly to cached chat history.
 - `android.permission.RECORD_AUDIO` — Optional runtime permission requested strictly when the user activates Conversational Voice Mode or voice dictation (`android.hardware.microphone` marked `required="false"`).
 
@@ -70,7 +70,7 @@ Only minimal permissions are declared in `/android/app/src/main/AndroidManifest.
 
 ## 7. App Access Instructions for Google Play Reviewers
 Provide this note in *Play Console → Policy → App content → App access*:
-> "APEXNOVA AI can be explored immediately in Guest Mode without creating an account—tap 'Try as Guest' or open the home chat composer directly to test Genius Chat, FactCheck Research, Discover Hub, GameForge Studio, Creator Lab, and Command Center. Optional Google Sign-In is available via Firebase Authentication for cross-device workspace sync. Microphone access is optional and only prompted when tapping Voice Mode."
+> "ApexNova AI can be explored immediately in Guest Mode without creating an account—tap 'Try as Guest' or open the home chat composer directly to test Genius Chat, FactCheck Research, Discover Hub, GameForge Studio, Creator Lab, and Command Center. Optional Google Sign-In is available via Firebase Authentication for cross-device workspace sync. Microphone access is optional and only prompted when tapping Voice Mode."
 
 ---
 

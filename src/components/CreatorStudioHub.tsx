@@ -2306,7 +2306,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                                 onChange={(e) => setPubMadeOutside(e.target.checked)}
                                 className="rounded"
                               />
-                              <span>Created outside APEXNOVA AI</span>
+                              <span>Created outside ApexNova AI</span>
                             </label>
                           </div>
                         </div>

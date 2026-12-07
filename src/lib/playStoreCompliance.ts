@@ -1,4 +1,5 @@
 import { BRAND_CONFIG } from '../config/brand.ts';
+import { apiFetch } from './apiBase.ts';
 import { clearPersonalKey } from './byokGeminiClient.ts';
 import { clearPersonalOpenAIKey } from './byokOpenaiClient.ts';
 import { clearAllSwPrivateCaches } from './swChatCache.ts';
@@ -19,39 +20,80 @@ export const SAFE_CONTENT_REFUSAL_MESSAGE =
 export const DATA_DELETED_SUCCESS_MESSAGE =
   'All your data has been deleted from this device.';
 
-/**
- * Returns the live clickable Privacy Policy URL.
- * Uses VITE_PRIVACY_POLICY_URL if configured (e.g. a Google Sites URL),
- * otherwise resolves to this app's hosted /privacy page so there is never a broken link.
- */
-export function getPrivacyPolicyUrl(): string {
+export const PRIVACY_POLICY_EFFECTIVE_DATE = 'December 4, 2026';
+export const DEFAULT_PUBLIC_PRIVACY_POLICY_URL = 'https://apexnova-ai.ai.studio/privacy';
+export const DEFAULT_PUBLIC_TERMS_URL = 'https://apexnova-ai.ai.studio/terms';
+export const DEFAULT_PUBLIC_ACCOUNT_DELETION_URL = 'https://apexnova-ai.ai.studio/delete-account';
+
+function resolveConfigurableLegalUrl(
+  envKey: 'VITE_PRIVACY_POLICY_URL' | 'VITE_TERMS_OF_SERVICE_URL' | 'VITE_ACCOUNT_DELETION_URL',
+  localPath: '/privacy' | '/terms' | '/delete-account',
+  publicFallback: string
+): string {
   const configured =
     typeof import.meta !== 'undefined' &&
     import.meta.env &&
-    typeof import.meta.env.VITE_PRIVACY_POLICY_URL === 'string'
-      ? import.meta.env.VITE_PRIVACY_POLICY_URL.trim()
+    typeof import.meta.env[envKey] === 'string'
+      ? String(import.meta.env[envKey]).trim()
       : '';
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/privacy`;
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    /^https?:\/\//i.test(window.location.origin)
+  ) {
+    return `${window.location.origin}${localPath}`;
   }
-  return '/privacy';
+  return publicFallback;
 }
 
+/**
+ * Returns the live clickable Privacy Policy URL.
+ * Uses VITE_PRIVACY_POLICY_URL if configured (e.g. a Google Sites URL or https://apexnova-ai.ai.studio/privacy),
+ * otherwise resolves to this app's hosted /privacy page (or the public default when running offline/packaged).
+ */
+export function getPrivacyPolicyUrl(): string {
+  return resolveConfigurableLegalUrl(
+    'VITE_PRIVACY_POLICY_URL',
+    '/privacy',
+    DEFAULT_PUBLIC_PRIVACY_POLICY_URL
+  );
+}
+
+/**
+ * Returns the separate Terms of Service URL (never merged with the Privacy Policy URL).
+ */
 export function getTermsOfServiceUrl(): string {
-  return getPrivacyPolicyUrl();
+  return resolveConfigurableLegalUrl(
+    'VITE_TERMS_OF_SERVICE_URL',
+    '/terms',
+    DEFAULT_PUBLIC_TERMS_URL
+  );
+}
+
+/**
+ * Returns the separate Account & Data Deletion URL.
+ */
+export function getAccountDeletionUrl(): string {
+  return resolveConfigurableLegalUrl(
+    'VITE_ACCOUNT_DELETION_URL',
+    '/delete-account',
+    DEFAULT_PUBLIC_ACCOUNT_DELETION_URL
+  );
 }
 
 export const PLAY_STORE_PRIVACY_SECTIONS = {
   dataWeCollect:
-    'We collect only your chat questions to generate AI answers via Google Gemini API. Your API Key is stored ONLY on your device, we never see or store it.',
-  howToDelete: `Go to Settings > Delete My Data. You can also email us at ${PLAY_STORE_CONTACT_EMAIL} to request deletion.`,
+    'The information processed depends on the features you use. AI prompts, attachments, and optional voice inputs are sent through the ApexNova AI backend to Google Gemini (or OpenAI when selected). Guest Mode uses a signed HttpOnly cookie to enforce the 5-question daily guest limit. If you sign in with Google (Firebase Authentication), your account profile and synced workspace data (conversations, messages, projects, memories, saved prompts, planner tasks, and settings) are stored in Firebase Firestore, and social, creator, community, payment, referral, and push notification features store related records on the ApexNova AI backend.',
+  byokApiKeys:
+    'If you connect your own Gemini or OpenAI API key (BYOK), the key is sent over HTTPS to the ApexNova AI backend proxy with each AI request so the server can call Google Gemini or OpenAI on your behalf. If you choose "Remember on device", the key is saved in your browser localStorage, and when signed in it is also stored in an AES-256-GCM encrypted server-side key vault so it remains available across sessions and devices until you remove it.',
+  howToDelete: `Go to Settings > Delete My Data to immediately erase local device data (localStorage, sessionStorage, IndexedDB, offline caches, and locally saved API keys) and sign out. When signed in, use Trust Centre > Deletion Controls to delete synced Firestore conversations, projects, memories, saved prompts, and planner tasks, and remove vaulted API keys in Settings. For full Firebase Authentication account removal and backend database or file deletion, email ${PLAY_STORE_CONTACT_EMAIL} or visit the Account Deletion page.`,
   storageAndAds:
-    'All your conversations, preferences, and API keys are stored locally on your device. We have no ads and no AdMob tracking SDKs.',
+    'Guest conversations and preferences are stored locally in your browser (plus optional Service Worker offline caches that clear on sign-out). Signed-in accounts sync workspace data to Firebase Firestore and use backend databases/files for multiplayer chat, Creator Studio, community plugins, payments, and push notifications. Web uses optional on-device local analytics (no third-party web ad SDKs). The Android app build integrates Google AdMob and Google UMP consent for free-tier users; paid subscribers and owner accounts are ad-free.',
   guestMode:
-    'Guest Mode lets you use ApexNova AI without logging in or entering an API key (up to 5 free chats per day).',
+    'Guest Mode lets you use ApexNova AI without creating an account or entering an API key (up to 100 free AI questions per UTC day), and Offline Edge AI mode works locally in your browser without internet.',
 } as const;
 
 export interface SafeContentCheckResult {
@@ -292,7 +334,7 @@ export async function runPlayStoreSelfTest(opts?: {
     const hasGuestCapability = Boolean(opts?.hasGuestEntryHandler || guestBtnInDom);
     let guestEndpointOk = true;
     try {
-      const res = await fetch('/api/guest/status', { credentials: 'include' });
+      const res = await apiFetch('/api/guest/status', { credentials: 'include' });
       guestEndpointOk = res.ok;
     } catch {
       // Offline / frontend-only mode still allows Guest Mode locally
@@ -304,7 +346,7 @@ export async function runPlayStoreSelfTest(opts?: {
       name: 'Does Guest Mode open without login?',
       passed,
       detail: passed
-        ? 'Guest Mode entry is wired and accessible without login or API key (5 free chats/day).'
+        ? 'Guest Mode entry is wired and accessible without login or API key (100 free chats/day).'
         : 'Guest Mode handler or status endpoint was not reachable.',
     });
   } catch (err) {

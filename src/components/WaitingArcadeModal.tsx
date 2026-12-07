@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CheckCircle2,
   Crosshair,
+  Flame,
   Gamepad2,
   Loader2,
   Play,
@@ -16,7 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-export type ArcadeGameId = 'runner' | 'snake' | '2048' | 'blaster';
+export type ArcadeGameId = 'blaster' | 'runner' | 'snake' | '2048' | 'shooting3d';
 
 interface WaitingArcadeModalProps {
   open: boolean;
@@ -26,6 +27,8 @@ interface WaitingArcadeModalProps {
   buildCompletedMessage?: string | null;
   onReturnToBuild?: () => void;
   onEarnXp?: (xp: number, reason: string) => void;
+  onOpenShootingStar3D?: () => void;
+  initialGame?: ArcadeGameId;
 }
 
 const BEST_SCORE_PREFIX = 'apexnova_arcade_best_v2_';
@@ -117,7 +120,8 @@ const NovaRunnerGame: React.FC<{
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.key.toLowerCase() === 'w') {
+      const k = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+      if (e.code === 'Space' || e.code === 'ArrowUp' || k === 'w') {
         e.preventDefault();
         triggerJump();
       }
@@ -415,6 +419,7 @@ const NeonSnakeGame: React.FC<{
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (e.key === 'ArrowUp' || k === 'w') {
         e.preventDefault();
@@ -756,6 +761,7 @@ const Nova2048Game: React.FC<{
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       const k = e.key.toLowerCase();
       if (e.key === 'ArrowLeft' || k === 'a') {
         e.preventDefault();
@@ -1187,9 +1193,17 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
   buildCompletedMessage,
   onReturnToBuild,
   onEarnXp,
+  onOpenShootingStar3D,
+  initialGame,
 }) => {
-  const [activeGame, setActiveGame] = useState<ArcadeGameId>('blaster');
+  const [activeGame, setActiveGame] = useState<ArcadeGameId>(initialGame || 'blaster');
   const [, setBestTick] = useState(0);
+
+  useEffect(() => {
+    if (open && initialGame) {
+      setActiveGame(initialGame);
+    }
+  }, [open, initialGame]);
 
   if (!open) return null;
 
@@ -1198,6 +1212,7 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
     { id: 'runner', label: 'Nova Runner' },
     { id: 'snake', label: 'Neon Snake' },
     { id: '2048', label: '2048 Nova' },
+    ...(onOpenShootingStar3D ? [{ id: 'shooting3d' as const, label: 'Shooting Star 3D' }] : []),
   ];
 
   return (
@@ -1205,7 +1220,7 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="APEXNOVA Waiting Lounge Arcade"
+      aria-label="ApexNova Waiting Lounge Arcade"
     >
       <div className="w-full max-w-2xl max-h-[94dvh] flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0A1122] text-slate-900 dark:text-[#F4F7FC] shadow-2xl overflow-hidden">
         {/* Header */}
@@ -1216,10 +1231,10 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-sm sm:text-base font-bold truncate">
-                APEXNOVA Waiting Arcade
+                APEXNOVA Waiting Lounge
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-[#8E9FBE] truncate">
-                Play on phone or desktop &amp; earn XP while AI builds
+                Play mini-games or explore 3D while ApexNova AI makes your answer
               </p>
             </div>
           </div>
@@ -1250,7 +1265,7 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
               )}
               <span className="font-semibold truncate">
-                {buildBusy ? buildLabel || 'APEXNOVA is building in the background…' : buildCompletedMessage}
+                {buildBusy ? buildLabel || 'ApexNova AI is generating in the background…' : buildCompletedMessage}
               </span>
             </div>
             {!buildBusy && onReturnToBuild && (
@@ -1270,7 +1285,7 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
         )}
 
         {/* Game Selector Tabs — cleanly wrapped / scrollable so buttons NEVER overlap on phones */}
-        <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-4 sm:px-5 pt-3 pb-2 border-b border-slate-200/80 dark:border-[#16213D]">
+        <div className="shrink-0 grid grid-cols-2 sm:grid-cols-5 gap-1.5 px-4 sm:px-5 pt-3 pb-2 border-b border-slate-200/80 dark:border-[#16213D]">
           {tabs.map((t) => {
             const active = activeGame === t.id;
             return (
@@ -1278,20 +1293,23 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => setActiveGame(t.id)}
-                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap truncate inline-flex items-center justify-center gap-1.5 ${
                   active
-                    ? 'bg-[#2E7BFF] text-white'
+                    ? t.id === 'shooting3d'
+                      ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white'
+                      : 'bg-[#2E7BFF] text-white'
                     : 'bg-slate-100 dark:bg-[#111B33] text-slate-700 dark:text-[#B4C3DF] hover:bg-slate-200 dark:hover:bg-[#182647]'
                 }`}
               >
-                {t.label}
+                {t.id === 'shooting3d' && <Flame className="w-3.5 h-3.5 shrink-0" />}
+                <span className="truncate">{t.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Active Game Stage */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">
+        <div className="flex-1 overflow-y-auto apex-scroll px-4 sm:px-5 py-4">
           {activeGame === 'blaster' && (
             <NovaBlasterGame onBestChange={() => setBestTick((v) => v + 1)} onEarnXp={onEarnXp} />
           )}
@@ -1303,6 +1321,37 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
           )}
           {activeGame === '2048' && (
             <Nova2048Game onBestChange={() => setBestTick((v) => v + 1)} onEarnXp={onEarnXp} />
+          )}
+          {activeGame === 'shooting3d' && onOpenShootingStar3D && (
+            <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#070E20] p-5 sm:p-6 text-center space-y-4">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 flex items-center justify-center shadow-lg">
+                <Flame className="w-7 h-7 text-white" />
+              </div>
+              <div className="space-y-1.5 max-w-md mx-auto">
+                <div className="text-[11px] font-semibold text-orange-500 dark:text-orange-300">
+                  Waiting Lounge · Interactive 3D Experience
+                </div>
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Shooting Star 3D (SS-01 – SS-07)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-[#9BB0D4] leading-relaxed">
+                  Watch the 7-act galactic orbital cutscene, switch stations SS-01 through SS-07, and free-roam Earth while ApexNova AI prepares your answer in the background. Opens with a dedicated 3D loader so you can return to chat anytime.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShootingStar3D();
+                  }}
+                  className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-500 hover:brightness-110 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-md transition-all"
+                >
+                  <Flame className="w-4 h-4 shrink-0" />
+                  <span>Launch Shooting Star 3D</span>
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>

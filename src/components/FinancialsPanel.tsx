@@ -16,9 +16,11 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Users,
   Wallet,
   XCircle,
 } from 'lucide-react';
+import { OwnerBackendPanel } from './OwnerBackendPanel';
 import {
   fetchCryptoPayoutConfig,
   fetchFinancialTransactions,
@@ -111,7 +113,9 @@ export const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
   isOwnerAdmin,
   onRequireSignIn,
 }) => {
-  const [activeRail, setActiveRail] = useState<'upi' | 'crypto'>('upi');
+  const [activeRail, setActiveRail] = useState<'backend' | 'upi' | 'crypto'>(
+    isOwnerAdmin ? 'backend' : 'upi'
+  );
   const [ledger, setLedger] = useState<FinancialsTransactionsResponse | null>(null);
   const [cryptoConfig, setCryptoConfig] = useState<CryptoPayoutConfigResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -134,7 +138,7 @@ export const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
   // Owner encrypted UPI payout handle vault state
   const [showVaultEditor, setShowVaultEditor] = useState(false);
   const [upiInput, setUpiInput] = useState('');
-  const [payeeNameInput] = useState('APEXNOVA AI');
+  const [payeeNameInput] = useState('ApexNova AI');
   const [vaultSaving, setVaultSaving] = useState(false);
   const [vaultNotice, setVaultNotice] = useState<string | null>(null);
 
@@ -567,7 +571,7 @@ export const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
       const saved = await saveOwnerPayoutConfig({
         idToken,
         upiId: upiInput.trim(),
-        payeeName: payeeNameInput.trim() || 'APEXNOVA AI',
+        payeeName: payeeNameInput.trim() || 'ApexNova AI',
         enforceUpiOnly: true,
       });
       setUpiInput('');
@@ -649,8 +653,26 @@ export const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
         </div>
       </div>
 
-      {/* Payment Rail Switcher: UPI Direct vs Crypto Wallet (MetaMask / WalletConnect) */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E162B] border border-slate-200 dark:border-[#1C2742]">
+      {/* Payment & Owner Backend Switcher */}
+      <div
+        className={`grid ${
+          isOwnerAdmin ? 'grid-cols-3' : 'grid-cols-2'
+        } gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E162B] border border-slate-200 dark:border-[#1C2742]`}
+      >
+        {isOwnerAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveRail('backend')}
+            className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              activeRail === 'backend'
+                ? 'bg-[#2E7BFF] text-white shadow-xs'
+                : 'text-slate-600 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Users &amp; Subscriptions</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setActiveRail('upi')}
@@ -678,7 +700,17 @@ export const FinancialsPanel: React.FC<FinancialsPanelProps> = ({
       </div>
 
       <AnimatePresence mode="wait">
-        {activeRail === 'upi' ? (
+        {activeRail === 'backend' && isOwnerAdmin ? (
+          <motion.div
+            key="rail-backend"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: APEX_EASE }}
+          >
+            <OwnerBackendPanel idToken={idToken} />
+          </motion.div>
+        ) : activeRail === 'upi' ? (
           <motion.div
             key="rail-upi"
             initial={{ opacity: 0, y: 8 }}

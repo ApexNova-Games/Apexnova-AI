@@ -232,7 +232,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return;
     }
     setTestingVoiceSpeed(true);
-    const sampleText = `Hello! This is APEXNOVA AI speaking at ${activePlaybackSpeed}x speed with ${settings.voiceName}.`;
+    const sampleText = `Hello! This is ApexNova AI speaking at ${activePlaybackSpeed}x speed with ${settings.voiceName}.`;
     try {
       const dataUrl = await synthesizeVoiceAudio(
         sampleText,
@@ -348,7 +348,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             { id: 'memory', label: `Memory (${memories.length})`, icon: Brain },
             { id: 'models', label: 'Models & Tools', icon: Cpu },
             { id: 'voice', label: 'Voice & Data', icon: Volume2 },
-            { id: 'financials', label: 'Financials', icon: IndianRupee },
+            ...(isOwnerAdmin ? [{ id: 'financials', label: 'Financials', icon: IndianRupee }] : []),
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -405,7 +405,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="text-xs text-slate-500 dark:text-[#8E9FBE] truncate">
                       {isSignedIn
                         ? userEmail || 'Synced across devices'
-                        : 'Log in to sync chats across devices or unlock Founder Mode.'}
+                        : 'Log in to sync chats, files, and settings across devices.'}
                     </div>
                   </div>
                 </div>
@@ -448,14 +448,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           ? 'Using Your Gemini API Key'
                           : isOwnerAdmin
                           ? 'Founder Mode — Server Gemini & OpenAI APIs Active'
-                          : `Guest Mode — ${guestQuota ? guestQuota.remaining : 5} of ${guestQuota ? guestQuota.limit : 5} questions remaining today`}
+                          : `Guest Mode — ${guestQuota ? guestQuota.remaining : 100} of ${guestQuota ? guestQuota.limit : 100} questions remaining today`}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-[#8E9FBE] mt-0.5 leading-relaxed">
                         {aiAccessMode === 'personal_key'
-                          ? 'Your chats use your Gemini API quota. Google’s limits apply.'
+                          ? 'Your chats use your personal Google AI Studio API quota. For best working, full Sovereign pinnacle models, and real AI Image & Video generation, a Paid Google AI Studio API Key is recommended.'
                           : isOwnerAdmin
-                          ? 'Founder access is active using ApexNova’s server-managed Gemini and OpenAI keys. No personal API key prompt required.'
-                          : 'Guest requests share ApexNova’s 5-question daily allowance across Gemini and OpenAI. Add your own key anytime to use your own quota.'}
+                          ? 'Founder access is active across all models and studios. For best working and maximum Sovereign pinnacle power (including real AI Image & Video generation), connect a Paid Google AI Studio API Key on the server.'
+                          : 'Guest requests share the 100-question daily allowance. For best working, maximum speed, Sovereign models, and real AI Image & Video generation, connect a Paid Google AI Studio API Key or subscribe in the Shop.'}
                       </p>
                       {aiAccessMode === 'personal_key' && (
                         <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-1 font-mono tabular-nums">
@@ -516,7 +516,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Remove OpenAI Key
                       </button>
                     )}
-                    {isSignedIn && !isOwnerAdmin && onOpenFounderCodeModal && (
+                    {isSignedIn && isOwnerAdmin && onOpenFounderCodeModal && (
                       <button
                         type="button"
                         onClick={onOpenFounderCodeModal}
@@ -789,7 +789,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="text"
                   value={experiencePrefs.companionName}
                   onChange={(e) => updateExp({ companionName: e.target.value.slice(0, 40) })}
-                  placeholder="Custom assistant name (e.g., APEXNOVA AI, Nova, Atlas)"
+                  placeholder="Custom assistant name (e.g., ApexNova AI, Nova, Atlas)"
                   className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] text-xs sm:text-sm focus:outline-none focus:border-[#2E7BFF]"
                 />
                 <textarea
@@ -1063,7 +1063,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) => update({ customInstructions: e.target.value })}
                   rows={4}
                   maxLength={4000}
-                  placeholder="Tell APEXNOVA AI about your role, preferred coding stack, formatting preferences, or domain context..."
+                  placeholder="Tell ApexNova AI about your role, preferred coding stack, formatting preferences, or domain context..."
                   className="w-full rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#2E7BFF]"
                 />
                 <div className="text-[11px] text-slate-400 dark:text-[#66789A] text-right tabular-nums">
@@ -1330,7 +1330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {memories.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-[#7E90B0] py-6 text-center">
-                    No saved memories yet. You can add preferences above or let APEXNOVA AI remember helpful context as you chat.
+                    No saved memories yet. You can add preferences above or let ApexNova AI remember helpful context as you chat.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1453,14 +1453,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         ? 'Using Your Gemini API Key'
                         : isOwnerAdmin
                         ? 'Founder Mode — Server Gemini & OpenAI APIs Active'
-                        : `Guest Mode — ${guestQuota ? guestQuota.remaining : 5} of ${guestQuota ? guestQuota.limit : 5} questions remaining today`}
+                        : `Guest Mode — ${guestQuota ? guestQuota.remaining : 100} of ${guestQuota ? guestQuota.limit : 100} questions remaining today`}
                     </div>
                     <p className="text-xs text-slate-600 dark:text-[#8E9FBE] mt-0.5 leading-relaxed">
                       {aiAccessMode === 'personal_key'
-                        ? 'Your chats use your Gemini API quota. Google’s limits apply.'
+                        ? 'Your personal Google AI Studio API key is active. Using a Paid Google AI Studio API Key unlocks maximum Sovereign pinnacle speed, Photorealistic AI Images, and Native MP4 AI Videos.'
                         : isOwnerAdmin
-                        ? 'Your Founder session automatically uses ApexNova’s built-in server Gemini and OpenAI API keys across all engines.'
-                        : 'Add your own Gemini or OpenAI API key to use your own provider quota, or share the 5-question daily guest allowance.'}
+                        ? 'Owner Unlimited Mode active — Free Images & ApexNova Flow Videos work right away with zero paid key. Enter your own Paid Google AI Studio API Key anytime for best performance, pinnacle Sovereign speed, Photorealistic AI Images & Native MP4 Videos.'
+                        : 'Free Mode (including Free Images & ApexNova Flow Videos) works right away. For best performance — fastest speed, flagship Sovereign reasoning, Photorealistic AI Images & Native MP4 AI Videos — enter your own Paid Google AI Studio API Key below.'}
                     </p>
                     {aiAccessMode === 'personal_key' && (
                       <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-1 font-mono">
@@ -1476,15 +1476,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                   </div>
                 </div>
-                {(!isOwnerAdmin || aiAccessMode === 'personal_key') && (
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {onOpenChangeKey && (
                       <button
                         type="button"
                         onClick={onOpenChangeKey}
                         className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold transition-colors"
                       >
-                        {aiAccessMode === 'personal_key' ? 'Change Gemini Key' : 'Add My Gemini Key'}
+                        {aiAccessMode === 'personal_key'
+                          ? 'Change My API Key'
+                          : 'Enter My Paid / Personal Gemini Key'}
                       </button>
                     )}
                     {aiAccessMode === 'personal_key' && onRemovePersonalKey && (
@@ -1514,7 +1515,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Remove OpenAI Key
                       </button>
                     )}
-                    {isSignedIn && !isOwnerAdmin && onOpenFounderCodeModal && (
+                    {isSignedIn && isOwnerAdmin && onOpenFounderCodeModal && (
                       <button
                         type="button"
                         onClick={onOpenFounderCodeModal}
@@ -1524,13 +1525,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </button>
                     )}
                   </div>
-                )}
               </div>
 
               <div className="space-y-2.5">
                 <div className="text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">Available AI Models</div>
                 <div className="space-y-2">
-                  {models.map((m) => {
+                  {models.filter((m) => !m.ownerOnly || isOwnerAdmin).map((m) => {
                     const selected = settings.defaultModel === m.id;
                     return (
                       <button
@@ -1680,7 +1680,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-slate-600 dark:text-[#8E9FBE] mt-0.5 leading-relaxed">
-                        Receive real phone/OS notifications &amp; ringtones when someone calls or messages you, when the Founder broadcasts an announcement, or when APEXNOVA finishes building your game or answer — even while the app is minimized.
+                        Receive real phone/OS notifications &amp; ringtones when someone calls or messages you, when official ApexNova AI updates arrive, or when APEXNOVA finishes building your game or answer — even while the app is minimized.
                       </p>
                     </div>
                   </div>
@@ -1933,7 +1933,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </>
           )}
 
-          {tab === 'financials' && (
+          {tab === 'financials' && isOwnerAdmin && (
             <FinancialsPanel
               idToken={idToken}
               isOwnerAdmin={isOwnerAdmin}

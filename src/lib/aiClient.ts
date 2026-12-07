@@ -29,13 +29,18 @@ import type {
   WebImageCard,
 } from '../types/apex';
 import { apiFetch, apiUrl } from './apiBase';
+import { getActivePersonalKey } from './byokGeminiClient';
 import { recordStreamPerfSample } from './perfMonitor';
 
-export async function fetchProvidersAndModels(): Promise<{
+export async function fetchProvidersAndModels(authToken?: string | null): Promise<{
   providers: ProviderStatus[];
   models: ModelDefinition[];
 }> {
-  const res = await apiFetch('/api/providers');
+  const headers: Record<string, string> = {};
+  if (authToken && authToken.trim().length > 0) {
+    headers.Authorization = `Bearer ${authToken.trim()}`;
+  }
+  const res = await apiFetch('/api/providers', { headers });
   if (!res.ok) {
     throw new Error('Failed to load AI provider status.');
   }
@@ -333,7 +338,7 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
     'X-Requested-With': 'XMLHttpRequest',
   };
   if (req.authToken) {
-    headers['Authorization'] = `Bearer ${req.authToken}`;
+    headers['X-Apex-Auth-Token'] = `Bearer ${req.authToken}`;
   }
   if (req.twoFactorToken) {
     headers['X-Apex-2FA-Token'] = req.twoFactorToken;
@@ -426,7 +431,7 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
         continue;
       }
       recordPerf('error');
-      req.onError(err instanceof Error ? err.message : 'Network error connecting to APEXNOVA AI.');
+      req.onError(err instanceof Error ? err.message : 'Network error connecting to ApexNova AI.');
       return;
     }
 
@@ -473,6 +478,25 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
         recordPerf('error');
         req.onError(errMsg);
         return;
+      }
+
+      if (
+        res.status === 403 &&
+        errCode !== 'TWO_FACTOR_REQUIRED' &&
+        clientAttempt < maxClientAttempts - 1 &&
+        !req.signal?.aborted
+      ) {
+        // Recover automatically from stale owner-model selection or proxy auth rejection
+        if (payload.model === 'apexnova-max-2') {
+          payload.model = 'apexnova-turbo';
+        }
+        delete headers['Authorization'];
+        req.onStatus?.({
+          label: 'Reconnecting to APEXNOVA engine',
+          detail: 'Switching to fast verified lane',
+        });
+        await new Promise((r) => setTimeout(r, 250));
+        continue;
       }
 
       if (
@@ -773,9 +797,14 @@ export async function generateVectorVisual(params: {
   realPhotoUrl?: string;
   realPhotoCredit?: string;
 }> {
+  const personalGemini = getActivePersonalKey();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (personalGemini) {
+    headers['x-user-gemini-key'] = personalGemini;
+  }
   const res = await apiFetch('/api/ai/generate-vector', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(params),
   });
   const data = await res.json();
@@ -1244,9 +1273,14 @@ export async function requestVideoStoryboard(params: {
   imageMimeType?: string;
   visualMode?: 'hybrid' | 'photo' | 'illustrated';
 }): Promise<VideoStoryboard> {
+  const personalGemini = getActivePersonalKey();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (personalGemini) {
+    headers['x-user-gemini-key'] = personalGemini;
+  }
   const res = await apiFetch('/api/ai/video/storyboard', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(params),
   });
   const data = await res.json();
@@ -2720,8 +2754,9 @@ export function uploadMediaFileApi(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', apiUrl('/api/uploads/media'), true);
     xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     if (idToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+      xhr.setRequestHeader('X-Apex-Auth-Token', `Bearer ${idToken}`);
     }
 
     const onAbort = () => {

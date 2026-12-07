@@ -25,6 +25,11 @@ import {
   type AuthenticatedRequest,
 } from './src/middleware/auth.ts';
 import {
+  renderStandaloneAccountDeletionHtml,
+  renderStandalonePrivacyPolicyHtml,
+  renderStandaloneTermsOfServiceHtml,
+} from './src/lib/legalDocuments.ts';
+import {
   DAILY_GUEST_LIMIT,
   guestQuotaManager,
   isGuestGeminiConfigured,
@@ -75,6 +80,7 @@ import {
   getUserStudioModerationStatus,
   isChatServerMember,
   joinChatServerByInviteCode,
+  listAllUsersForOwnerDirectory,
   listAnnouncements,
   listChatServerMembers,
   listChatServerMemberUids,
@@ -82,6 +88,7 @@ import {
   listCreatorChannels,
   listFriendsAndRequests,
   listPublishedCreations,
+  listRecentTransactionsForOwner,
   listSharedShowcase,
   listTransactionsLedger,
   listUserChatServers,
@@ -147,17 +154,19 @@ import {
   getUserApiKeysFromVault,
   saveUserApiKeysToVault,
 } from './server/userKeyVault.ts';
-import type {
-  AIModeId,
-  AIPersonality,
-  AttachmentPayload,
-  LearningLevel,
-  PerformanceMode,
-  PromptAssistAction,
-  ResponseLength,
-  ResponseStyleId,
-  VoiceName,
+import {
+  DEFAULT_SHOP_ITEMS,
+  type AIModeId,
+  type AIPersonality,
+  type AttachmentPayload,
+  type LearningLevel,
+  type PerformanceMode,
+  type PromptAssistAction,
+  type ResponseLength,
+  type ResponseStyleId,
+  type VoiceName,
 } from './src/types/apex.ts';
+import { convertUsdCentsToRegion } from './src/lib/regionalPricing.ts';
 import { parseUploadedFile } from './server/fileParser.ts';
 import { createRateLimiter } from './server/rateLimiter.ts';
 import { buildCustomFilesZipBuffer } from './server/projectExporter.ts';
@@ -222,8 +231,18 @@ import {
   claimRewardedAdBonus,
   getPublicPlayConfig,
   getVerifiedPlayEntitlement,
+  listAllVerifiedPlayEntitlements,
   verifyGooglePlayPurchase,
 } from './server/playBillingService.ts';
+import {
+  buildOwnerDashboardSnapshot,
+  getEffectiveUserSubscription,
+  getLivePresenceSnapshot,
+  grantOrUpdateUserSubscription,
+  recordPresenceHeartbeat,
+  recordSubscriptionFromVerifiedPayment,
+  revokeUserSubscription,
+} from './server/ownerBackendStore.ts';
 import {
   attachFounderSessionCookie,
   beginOwnerTwoFactorSetup,
@@ -268,6 +287,17 @@ import {
   executeAutonomousGoal,
   planAutonomousGoal,
 } from './server/services/autonomousAgent.ts';
+import {
+  generateRealImage,
+  getMediaCapabilities,
+  pollRealVideoJob,
+  startRealVideoJob,
+  type ImageAspectRatio,
+  type ImageProviderId,
+  type ImageQualityTier,
+  type VideoAspectRatio,
+  type VideoResolution,
+} from './server/mediaProviders.ts';
 
 const VALID_PERF_MODES = new Set<PerformanceMode>(['quick', 'balanced', 'plan', 'deep']);
 
@@ -330,15 +360,17 @@ const upload = multer({
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-XSS-Protection', '0');
+    res.removeHeader('X-Frame-Options');
     res.setHeader(
       'Content-Security-Policy',
-      "frame-ancestors 'self' https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft https://*.teams.cloud.microsoft https://outlook.office.com https://*.office.com https://*.office365.com https://itch.io https://*.itch.io https://*.itch.zone https://*.hwcdn.net https://aistudio.google.com https://*.run.app"
+      "frame-ancestors 'self' https://sites.google.com https://*.sites.google.com https://*.googleusercontent.com https://*.gstatic.com https://teams.microsoft.com https://*.teams.microsoft.com https://teams.cloud.microsoft https://*.teams.cloud.microsoft https://outlook.office.com https://*.office.com https://*.office365.com https://itch.io https://*.itch.io https://*.itch.zone https://*.hwcdn.net https://aistudio.google.com https://*.run.app"
     );
     next();
   });
@@ -419,12 +451,20 @@ async function startServer() {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
         res.setHeader(
           'Access-Control-Allow-Headers',
-          'Content-Type, Authorization, X-Apex-2FA-Token, X-Owner-2FA-Token, X-Share-Revoke-Token, X-Requested-With, X-User-Gemini-Key, X-User-OpenAI-Key, X-Apex-Display-Name'
+          'Content-Type, Authorization, X-Apex-Auth-Token, X-Apex-Founder-Token, X-Apex-2FA-Token, X-Owner-2FA-Token, X-Share-Revoke-Token, X-Requested-With, X-User-Gemini-Key, X-User-OpenAI-Key, X-Apex-Display-Name'
         );
       }
     }
     if (req.method === 'OPTIONS') {
       return res.status(204).end();
+    }
+    // Mirror safe custom Firebase auth header (X-Apex-Auth-Token) into req.headers.authorization
+    // so Google Cloud Run / AI Studio / IAP proxies never intercept Firebase JWTs with HTML 403.
+    const customApexAuth = req.headers['x-apex-auth-token'];
+    if (typeof customApexAuth === 'string' && customApexAuth.trim() && !req.headers.authorization) {
+      req.headers.authorization = customApexAuth.trim().startsWith('Bearer ')
+        ? customApexAuth.trim()
+        : `Bearer ${customApexAuth.trim()}`;
     }
     return next();
   });
@@ -509,6 +549,184 @@ async function startServer() {
     }
   });
 
+  // ===========================================================================
+  // Live Presence Heartbeat & Unified User Subscription Sync + Owner-Only Backend
+  // ===========================================================================
+  const presenceLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 45,
+    label: 'Presence Heartbeat',
+  });
+
+  // Tracks signed-in users & active guest sessions for the Owner Backend without leaking counts to callers
+  app.post('/api/presence/heartbeat', presenceLimiter, async (req, res) => {
+    try {
+      const authUser = req.headers.authorization
+        ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
+        : null;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const currentView = typeof body.currentView === 'string' ? body.currentView.slice(0, 64) : 'workspace';
+      const explicitDevice = typeof body.device === 'string' ? body.device.slice(0, 48) : null;
+      const guestSessionId =
+        typeof body.guestSessionId === 'string' && body.guestSessionId.trim().length >= 6
+          ? body.guestSessionId.trim().slice(0, 80)
+          : undefined;
+      const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
+
+      if (authUser) {
+        const derivedName = authUser.email.split('@')[0] || 'ApexNova User';
+        const result = recordPresenceHeartbeat({
+          uid: authUser.uid,
+          email: authUser.email,
+          displayName: derivedName,
+          currentView,
+          device: explicitDevice,
+          userAgent,
+        });
+        // Persist activity pulse into Cloud SQL users table in the background
+        void recordVerifiedPresenceHeartbeat({
+          uid: authUser.uid,
+          email: authUser.email,
+          displayName: derivedName,
+        }).catch(() => {});
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.json({ ok: true, serverTimeIso: result.serverTimeIso });
+      }
+
+      const guestActor = resolveOrIssueGuestActor(req, res, null);
+      const result = recordPresenceHeartbeat({
+        guestSessionId: guestSessionId || guestActor.actorKey,
+        currentView,
+        device: explicitDevice,
+        userAgent,
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, serverTimeIso: result.serverTimeIso });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Presence heartbeat failed.' });
+    }
+  });
+
+  const ownerBackendLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 80,
+    label: 'Owner Backend',
+  });
+
+  // Returns ONLY the signed-in caller's own server-verified active subscription tier
+  app.get('/api/me/subscription', ownerBackendLimiter, async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerUser(req.headers.authorization);
+      if (!authUser) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Sign in required to view your active subscription.',
+        });
+      }
+      const playEntitlement = getVerifiedPlayEntitlement(authUser.uid);
+      const subscription = getEffectiveUserSubscription({
+        uid: authUser.uid,
+        email: authUser.email,
+        playEntitlement,
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, subscription });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Unable to load your subscription status.' });
+    }
+  });
+
+  // Strictly Owner-Only Backend Dashboard: Online users, active subscribers, full user directory & orders
+  app.get('/api/owner/dashboard', ownerBackendLimiter, requireOwnerAdmin, async (_req, res) => {
+    try {
+      const [dbUsers, dbTransactions] = await Promise.all([
+        listAllUsersForOwnerDirectory(500).catch(() => []),
+        listRecentTransactionsForOwner(120).catch(() => []),
+      ]);
+      const snapshot = buildOwnerDashboardSnapshot({
+        dbUsers,
+        dbTransactions,
+        wsOnlineUids: getLiveOnlineUserIds(),
+        playEntitlementsByUid: listAllVerifiedPlayEntitlements(),
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, dashboard: snapshot });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load owner backend dashboard.',
+      });
+    }
+  });
+
+  // Strictly Owner-Only: Grant, upgrade, extend, or revoke any user's subscription tier
+  app.post('/api/owner/subscriptions/grant', ownerBackendLimiter, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const rawDuration = body.durationDays;
+      const durationDays =
+        rawDuration === null || rawDuration === '' || rawDuration === undefined
+          ? null
+          : Number(rawDuration);
+
+      const record = grantOrUpdateUserSubscription({
+        uid: typeof body.uid === 'string' ? body.uid : null,
+        email: typeof body.email === 'string' ? body.email : null,
+        displayName: typeof body.displayName === 'string' ? body.displayName : null,
+        tier: String(body.tier || ''),
+        durationDays,
+        status:
+          body.status === 'trial'
+            ? 'trial'
+            : body.status === 'revoked'
+            ? 'revoked'
+            : 'active',
+        source:
+          body.source === 'trial' ||
+          body.source === 'upi' ||
+          body.source === 'crypto' ||
+          body.source === 'google_play' ||
+          body.source === 'reward'
+            ? body.source
+            : 'owner_grant',
+        planName: typeof body.planName === 'string' ? body.planName : undefined,
+        grantedBy: actor.email || actor.uid,
+        note: typeof body.note === 'string' ? body.note : undefined,
+      });
+
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, subscription: record });
+    } catch (err) {
+      return res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to update user subscription.',
+      });
+    }
+  });
+
+  // Strictly Owner-Only: Revoke a user's subscription back to Free
+  app.delete('/api/owner/subscriptions/:key', ownerBackendLimiter, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const rawKey = decodeURIComponent(String(req.params.key || '')).trim();
+      const updated = revokeUserSubscription({
+        keyOrUidOrEmail: rawKey,
+        revokedBy: actor.email || actor.uid,
+      });
+      if (!updated) {
+        return res.status(404).json({ ok: false, error: 'Subscription record not found.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, subscription: updated });
+    } catch (err) {
+      return res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to revoke subscription.',
+      });
+    }
+  });
+
   // Server-side Google Play Billing purchase receipt verification (requires signed-in Firebase Bearer token)
   app.post('/api/play/billing/verify', billingLimiter, async (req, res) => {
     try {
@@ -565,11 +783,28 @@ async function startServer() {
     }
   });
 
-  // Health & Provider Status
-  app.get('/api/providers', (_req, res) => {
+  // Health & Provider Status (strictly hide ownerOnly models like ApexNova Max 2 from non-owner callers)
+  app.get('/api/providers', async (req, res) => {
+    const authUser = req.headers.authorization
+      ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
+      : null;
+    const includeOwnerModels = Boolean(authUser?.email && isOwnerAdminEmail(authUser.email));
+    const allModels = getAllModels();
     res.json({
       providers: getAllProviderStatuses(),
-      models: getAllModels(),
+      models: includeOwnerModels ? allModels : allModels.filter((m) => !m.ownerOnly),
+    });
+  });
+
+  app.get('/api/models', async (req, res) => {
+    const authUser = req.headers.authorization
+      ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
+      : null;
+    const includeOwnerModels = Boolean(authUser?.email && isOwnerAdminEmail(authUser.email));
+    const allModels = getAllModels();
+    res.json({
+      ok: true,
+      models: includeOwnerModels ? allModels : allModels.filter((m) => !m.ownerOnly),
     });
   });
 
@@ -759,7 +994,7 @@ async function startServer() {
         ok: false,
         code: 'GUEST_QUOTA_UNAVAILABLE',
         error:
-          'Guest mode is temporarily unavailable because the daily quota service could not be verified. Please try again later or connect your own Gemini API key.',
+          'ApexNova AI is temporarily verifying service availability. Please try again in a moment.',
         limit: DAILY_GUEST_LIMIT,
         used: DAILY_GUEST_LIMIT,
         remaining: 0,
@@ -828,7 +1063,32 @@ async function startServer() {
     }
 
     const mode: AIModeId = VALID_MODES.has(body.mode) ? body.mode : 'instant';
-    const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'apexnova-turbo';
+    let model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'apexnova-turbo';
+
+    // Strict server-side enforcement for verified Founder/Co-Owner exclusive ApexNova Max 2:
+    // - Verified Owner accounts (with 2FA when enabled) & verified Founder Code sessions unlock Max 2.
+    // - Non-owner callers who submit a stale 'apexnova-max-2' ID gracefully fall back to 'apexnova-turbo'
+    //   so Play Store / guest / beta testers never hit a dead-end HTTP 403 error.
+    if (model === 'apexnova-max-2') {
+      const verifiedOwnerEmail = await verifyOwnerBearerTokenWithEmail(req.headers.authorization);
+      if (verifiedOwnerEmail) {
+        if (isOwnerTwoFactorEnabled(verifiedOwnerEmail)) {
+          const twoFactorToken =
+            typeof req.headers['x-apex-2fa-token'] === 'string'
+              ? req.headers['x-apex-2fa-token']
+              : undefined;
+          if (!verifyOwnerTwoFactorSessionToken(twoFactorToken, verifiedOwnerEmail)) {
+            return res.status(403).json({
+              error: 'Complete Owner 2-Step Verification to unlock ApexNova Max 2 for this session.',
+              code: 'TWO_FACTOR_REQUIRED',
+            });
+          }
+        }
+      } else if (!founderCodeUnlocked) {
+        model = 'apexnova-turbo';
+      }
+    }
+
     const provider = resolveProviderForModel(model);
 
     if (provider.id === 'openai') {
@@ -846,31 +1106,9 @@ async function startServer() {
     } else if (!isGuestGeminiConfigured()) {
       return res.status(503).json({
         error:
-          'Guest mode is temporarily unavailable right now. Add your own Gemini API key to continue chatting.',
+          'ApexNova AI servers are temporarily offline for maintenance. Please try again in a moment.',
         code: 'GUEST_SERVICE_UNAVAILABLE',
       });
-    }
-
-    // Strict server-side enforcement for verified Founder/Co-Owner exclusive ApexNova Max 2
-    if (model === 'apexnova-max-2') {
-      const verifiedOwnerEmail = await verifyOwnerBearerTokenWithEmail(req.headers.authorization);
-      if (!verifiedOwnerEmail) {
-        return res.status(403).json({
-          error: 'ApexNova Max 2 is strictly exclusive to verified APEXNOVA Owner accounts.',
-        });
-      }
-      if (isOwnerTwoFactorEnabled(verifiedOwnerEmail)) {
-        const twoFactorToken =
-          typeof req.headers['x-apex-2fa-token'] === 'string'
-            ? req.headers['x-apex-2fa-token']
-            : undefined;
-        if (!verifyOwnerTwoFactorSessionToken(twoFactorToken, verifiedOwnerEmail)) {
-          return res.status(403).json({
-            error: 'Complete Owner 2-Step Verification to unlock ApexNova Max 2 for this session.',
-            code: 'TWO_FACTOR_REQUIRED',
-          });
-        }
-      }
     }
 
     // For non-founder callers, enforce server-side 5/day guest quota & atomic concurrency reservation
@@ -995,8 +1233,8 @@ async function startServer() {
         lower.includes('rate limit')
       ) {
         return isFounder
-          ? 'Your server AI API key temporarily hit its rate or quota limit. Please wait a moment and tap Retry.'
-          : 'ApexNova’s shared guest quota is temporarily busy or exhausted. Please try again shortly or add your own API key.';
+          ? 'ApexNova AI temporarily hit a rate limit. Please wait a few seconds and tap Retry.'
+          : 'ApexNova AI is experiencing high traffic right now. Please wait a moment and tap Retry.';
       }
       if (
         lower.includes('permission_denied') ||
@@ -1009,8 +1247,8 @@ async function startServer() {
         lower.includes('not configured')
       ) {
         return isFounder
-          ? 'The server API key could not authenticate upstream. Check your server environment secrets and retry.'
-          : 'Guest mode is temporarily unavailable right now. Add your own API key to continue chatting.';
+          ? 'The server AI credentials could not authenticate. Check your server environment secrets and retry.'
+          : 'ApexNova AI is temporarily unavailable. Please try again in a moment.';
       }
       if (
         lower.includes('503') ||
@@ -1025,7 +1263,7 @@ async function startServer() {
           : 'The upstream AI servers are briefly busy right now. This question was not counted against your daily allowance — please tap Retry.';
       }
       return isFounder
-        ? 'APEXNOVA AI could not complete your request right now. Please tap Retry in a moment.'
+        ? 'ApexNova AI could not complete your request right now. Please tap Retry in a moment.'
         : 'Guest AI could not complete your request right now. This question was not counted against your daily allowance — please try again.';
     };
 
@@ -1208,7 +1446,8 @@ async function startServer() {
       });
     }
 
-    res.setHeader('Content-Type', 'text/event-stream');
+    res.socket?.setNoDelay(true);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
@@ -1278,6 +1517,121 @@ async function startServer() {
     }
   });
 
+  // Real Server-Side Media Provider Capabilities (Image & Video — zero fabrication)
+  app.get('/api/ai/media/capabilities', mediaLimiter, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(getMediaCapabilities());
+  });
+
+  // Real AI Image Generation (Google Gemini Image or OpenAI gpt-image-1; supports BYOK & variations)
+  app.post('/api/ai/image/generate', mediaLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isValidCsrfOrigin(req, configuredOrigins)) {
+      return res.status(403).json({
+        ok: false,
+        code: 'INVALID_ORIGIN',
+        error: 'Cross-origin request blocked.',
+      });
+    }
+    const body = (req.body ?? {}) as {
+      prompt?: string;
+      provider?: ImageProviderId;
+      quality?: ImageQualityTier;
+      aspectRatio?: ImageAspectRatio;
+      sourceImageDataUrl?: string;
+    };
+    const userGeminiKey =
+      typeof req.headers['x-user-gemini-key'] === 'string'
+        ? req.headers['x-user-gemini-key'].trim()
+        : undefined;
+    const userOpenaiKey =
+      typeof req.headers['x-user-openai-key'] === 'string'
+        ? req.headers['x-user-openai-key'].trim()
+        : undefined;
+
+    const result = await generateRealImage({
+      prompt: typeof body.prompt === 'string' ? body.prompt : '',
+      provider: body.provider,
+      quality: body.quality,
+      aspectRatio: body.aspectRatio,
+      sourceImageDataUrl:
+        typeof body.sourceImageDataUrl === 'string' ? body.sourceImageDataUrl : undefined,
+      userGeminiKey,
+      userOpenaiKey,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json(result);
+    }
+    return res.json(result);
+  });
+
+  // Real AI Video Generation (Google Gemini Omni Flash via Interactions API; explicit cost consent required)
+  app.post('/api/ai/video/generate', mediaLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isValidCsrfOrigin(req, configuredOrigins)) {
+      return res.status(403).json({
+        ok: false,
+        code: 'INVALID_ORIGIN',
+        error: 'Cross-origin request blocked.',
+      });
+    }
+    const authUser = await verifyFirebaseBearerUser(req.headers.authorization);
+    const actor = resolveOrIssueGuestActor(req, res, authUser?.uid ?? null);
+    const userGeminiKey =
+      typeof req.headers['x-user-gemini-key'] === 'string'
+        ? req.headers['x-user-gemini-key'].trim()
+        : undefined;
+
+    const body = (req.body ?? {}) as {
+      prompt?: string;
+      aspectRatio?: VideoAspectRatio;
+      duration?: string;
+      resolution?: VideoResolution;
+      startFrameDataUrl?: string;
+      confirmProviderCost?: boolean;
+    };
+
+    const result = await startRealVideoJob({
+      prompt: typeof body.prompt === 'string' ? body.prompt : '',
+      aspectRatio: body.aspectRatio,
+      duration: typeof body.duration === 'string' ? body.duration : undefined,
+      resolution: body.resolution,
+      startFrameDataUrl:
+        typeof body.startFrameDataUrl === 'string' ? body.startFrameDataUrl : undefined,
+      confirmProviderCost: body.confirmProviderCost === true,
+      userGeminiKey,
+      ownerScope: actor.actorKey,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json(result);
+    }
+    return res.status(202).json(result);
+  });
+
+  // Real AI Video Job Status Polling (strict caller-scoped ownership)
+  app.get('/api/ai/video/status/:jobId', mediaLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authUser = await verifyFirebaseBearerUser(req.headers.authorization);
+    const actor = resolveOrIssueGuestActor(req, res, authUser?.uid ?? null);
+    const userGeminiKey =
+      typeof req.headers['x-user-gemini-key'] === 'string'
+        ? req.headers['x-user-gemini-key'].trim()
+        : undefined;
+    const jobId = String(req.params.jobId || '').trim();
+    if (!jobId || jobId.length > 80) {
+      return res.status(400).json({ ok: false, code: 'JOB_NOT_FOUND', error: 'Invalid video job ID.' });
+    }
+    const result = await pollRealVideoJob({
+      jobId,
+      ownerScope: actor.actorKey,
+      userGeminiKey,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json(result);
+    }
+    return res.json(result);
+  });
+
   // Speech-to-Text Transcription (gemini-3.5-transcribe)
   app.post('/api/ai/transcribe', mediaLimiter, async (req, res) => {
     try {
@@ -1326,9 +1680,14 @@ async function startServer() {
       const ratio = ['1:1', '16:9', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '16:9';
       const styleStr = typeof style === 'string' && style.trim() ? style.trim() : 'Modern editorial vector';
 
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' && req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+
       // Run AI visual artwork + optional real photo lookup in parallel (bounded so photo lookup never stalls artwork)
       const [result, photoMatches] = await Promise.all([
-        geminiProvider.generateVectorVisual(cleanPrompt, ratio, styleStr),
+        geminiProvider.generateVectorVisual(cleanPrompt, ratio, styleStr, userGeminiKey),
         Promise.race([
           searchWebImagesForQueries([cleanPrompt], 2, 2).catch(() => []),
           new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 3500)),
@@ -1503,6 +1862,11 @@ async function startServer() {
       const mode: 'hybrid' | 'photo' | 'illustrated' =
         visualMode === 'illustrated' || visualMode === 'photo' ? visualMode : 'hybrid';
 
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' && req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+
       const result = await geminiProvider.generateVideoStoryboard({
         prompt: prompt.trim(),
         aspectRatio: ratio,
@@ -1511,6 +1875,7 @@ async function startServer() {
         imageBase64: typeof imageBase64 === 'string' ? imageBase64 : undefined,
         imageMimeType: typeof imageMimeType === 'string' ? imageMimeType : undefined,
         visualMode: mode,
+        apiKeyOverride: userGeminiKey,
       });
 
       // Enrich each scene with matching real high-res photography (bounded to 4s so slow lookups never stall video)
@@ -2206,7 +2571,7 @@ async function startServer() {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>APEXNOVA AI — GitHub Sync</title>
+    <title>ApexNova AI — GitHub Sync</title>
     <style>
       body { font-family: system-ui, -apple-system, sans-serif; background: #060913; color: #f4f7fc; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 24px; text-align: center; }
       .card { max-width: 420px; border: 1px solid #1e2b4a; background: #0b1224; border-radius: 16px; padding: 24px; }
@@ -2517,7 +2882,7 @@ async function startServer() {
         return res.status(400).json({ error: 'At least one message is required to summarize.' });
       }
       const title =
-        typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : 'APEXNOVA AI Chat';
+        typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : 'ApexNova AI Chat';
       const preferredLanguage =
         typeof req.body?.preferredLanguage === 'string'
           ? req.body.preferredLanguage.trim().slice(0, 40)
@@ -2968,142 +3333,25 @@ async function startServer() {
     ]);
   });
 
-  // ─── Google Play Mandatory Public Privacy Policy Page (/privacy) ───
+  // ─── Public Privacy Policy Page (/privacy) ───
   app.get('/privacy', (_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Privacy Policy — APEXNOVA AI</title>
-  <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0B1220; color: #E2E8F0; line-height: 1.65; }
-    main { max-width: 780px; margin: 0 auto; padding: 48px 20px 80px; }
-    h1 { font-size: 2rem; color: #FFFFFF; margin: 0 0 8px; }
-    h2 { font-size: 1.2rem; color: #7CC4FF; margin: 28px 0 8px; }
-    p, li { color: #CBD5E1; font-size: 0.96rem; }
-    a { color: #60A5FA; }
-    .card { background: #111827; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px; margin-top: 20px; }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 8px; background: rgba(46,123,255,0.16); color: #93C5FD; font-size: 12px; font-weight: 600; margin-bottom: 12px; }
-  </style>
-</head>
-<body>
-  <main>
-    <span class="badge">Google Play Compliant Privacy Policy</span>
-    <h1>APEXNOVA AI Privacy Policy</h1>
-    <p>Effective Date: November 2026 &middot; Contact: <a href="mailto:apexnovagames.offic@gmail.com">apexnovagames.offic@gmail.com</a></p>
-    <div class="card">
-      <h2>1. Data We Collect</h2>
-      <p><strong>Data We Collect:</strong> We collect only your chat questions to generate AI answers via Google Gemini API. Your API Key is stored ONLY on your device, we never see or store it.</p>
-      <ul>
-        <li><strong>Local-Only Device Storage:</strong> Your chat history, saved conversations, API key, preferences, and theme are stored locally on your device. We do not store your private chats on our server.</li>
-        <li><strong>No Ads / No AdMob:</strong> ApexNova AI displays no advertisements and includes no AdMob tracking SDKs.</li>
-        <li><strong>Guest Mode:</strong> You can use ApexNova AI without logging in or adding an API key (up to 5 free chats per day).</li>
-      </ul>
-      <h2>2. How to Delete Your Data</h2>
-      <p><strong>How to Delete Your Data:</strong> Go to <strong>Settings &gt; Delete My Data</strong>. You can also email us at <a href="mailto:apexnovagames.offic@gmail.com">apexnovagames.offic@gmail.com</a> to request deletion, or visit our <a href="/delete-account">Account Deletion page</a>.</p>
-      <h2>3. Terms of Service &amp; Acceptable Use (13+)</h2>
-      <p>This app is for users 13+. By continuing to use ApexNova AI, you agree to use AI responsibly and refrain from requesting sexual, violent, illegal, or self-harm content. Built-in safety filters automatically block unsafe prompts.</p>
-      <h2>4. Permissions &amp; Transport Security</h2>
-      <ul>
-        <li>All API requests are encrypted in transit over HTTPS/TLS.</li>
-        <li><strong>Microphone &amp; Notifications (Optional):</strong> Used only when you explicitly activate voice features or reminders.</li>
-      </ul>
-    </div>
-    <p style="margin-top:24px;"><a href="/terms">View Terms of Service</a> &middot; <a href="/app">&larr; Return to APEXNOVA AI</a></p>
-  </main>
-</body>
-</html>`);
+    res.send(renderStandalonePrivacyPolicyHtml());
   });
 
   // ─── Mandatory Public Terms of Service Page (/terms) for Play Store, App Store, Microsoft Store & Teams ───
   app.get('/terms', (_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Terms of Service — APEXNOVA AI</title>
-  <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0B1220; color: #E2E8F0; line-height: 1.65; }
-    main { max-width: 780px; margin: 0 auto; padding: 48px 20px 80px; }
-    h1 { font-size: 2rem; color: #FFFFFF; margin: 0 0 8px; }
-    h2 { font-size: 1.2rem; color: #7CC4FF; margin: 28px 0 8px; }
-    p, li { color: #CBD5E1; font-size: 0.96rem; }
-    a { color: #60A5FA; }
-    .card { background: #111827; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px; margin-top: 20px; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>APEXNOVA AI Terms of Service</h1>
-    <p>Effective Date: December 2026 &middot; Contact: <a href="mailto:apexnovagames.offic@gmail.com">apexnovagames.offic@gmail.com</a></p>
-    <div class="card">
-      <h2>1. Eligibility &amp; Acceptable Use (13+)</h2>
-      <p>APEXNOVA AI is designed for users aged 13 and older. By using APEXNOVA AI on Web, Windows, Android, iOS, itch.io, or Microsoft Teams, you agree not to generate illegal, violent, sexually explicit, or self-harm content.</p>
-      <h2>2. Guest Mode &amp; Bring Your Own Key (BYOK)</h2>
-      <p>Guest Mode provides up to 5 free AI conversations per day without requiring login. You may optionally supply your own Gemini or OpenAI API key, which remains under your control and is never sold or shared with third parties.</p>
-      <h2>3. Offline Mode &amp; Local Storage</h2>
-      <p>APEXNOVA AI supports Offline Edge AI mode when disconnected from the internet. Local chats and settings stay on your device and can be permanently erased anytime under <strong>Settings &gt; Delete My Data</strong>.</p>
-      <h2>4. AI Output Accuracy</h2>
-      <p>AI responses are generated automatically and should be reviewed before making medical, legal, or financial decisions.</p>
-    </div>
-    <p style="margin-top:24px;"><a href="/privacy">Privacy Policy</a> &middot; <a href="/delete-account">Delete My Data</a> &middot; <a href="/app">&larr; Return to APEXNOVA AI</a></p>
-  </main>
-</body>
-</html>`);
+    res.send(renderStandaloneTermsOfServiceHtml());
   });
 
-  // ─── Google Play Mandatory Public Account & Data Deletion Page (/delete-account) ───
-  app.get('/delete-account', (_req, res) => {
+  // ─── Public Account & Data Deletion Page (/delete-account & /delete-data) ───
+  app.get(['/delete-account', '/delete-data'], (_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Delete Account &amp; Data — APEXNOVA AI</title>
-  <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0B1220; color: #E2E8F0; line-height: 1.65; }
-    main { max-width: 720px; margin: 0 auto; padding: 48px 20px 80px; }
-    h1 { font-size: 1.9rem; color: #FFFFFF; margin: 0 0 8px; }
-    h2 { font-size: 1.15rem; color: #FCA5A5; margin: 24px 0 8px; }
-    p, li { color: #CBD5E1; font-size: 0.96rem; }
-    a { color: #60A5FA; }
-    .card { background: #111827; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px; margin-top: 20px; }
-    .btn { display: inline-block; margin-top: 12px; padding: 10px 18px; border-radius: 10px; background: #2E7BFF; color: #FFFFFF; text-decoration: none; font-weight: 600; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>APEXNOVA AI — Account &amp; Data Deletion</h1>
-    <p>In compliance with Google Play Account Deletion requirements, you can erase your APEXNOVA AI account and associated data at any time.</p>
-    <div class="card">
-      <h2>Option 1: Instant In-App Deletion (Fastest)</h2>
-      <ol>
-        <li>Open <a href="/app">APEXNOVA AI</a> and sign in.</li>
-        <li>Open the sidebar and click <strong>Play Store &amp; Privacy</strong> (or <strong>Settings</strong>).</li>
-        <li>Go to the <strong>Account &amp; Data Deletion</strong> tab and click <strong>Delete All My Local &amp; Synced Data</strong>.</li>
-      </ol>
-      <a class="btn" href="/app">Open APEXNOVA AI App</a>
-      <h2>Option 2: Email Deletion Request</h2>
-      <p>Send an email from your registered address to <a href="mailto:apexnovagames.offic@gmail.com?subject=APEXNOVA%20AI%20Account%20Deletion%20Request">apexnovagames.offic@gmail.com</a> with the subject <strong>APEXNOVA AI Account Deletion Request</strong>. Your account record, chat history, projects, and saved prompts will be permanently purged within 7 days.</p>
-      <h2>What Is Deleted</h2>
-      <ul>
-        <li>User profile metadata (email, display name, settings)</li>
-        <li>All saved chats, messages, projects, and custom prompt library items</li>
-        <li>Local browser cache &amp; device preferences</li>
-      </ul>
-    </div>
-    <p style="margin-top:24px;"><a href="/privacy">View Privacy Policy</a> &middot; <a href="/app">Return to App</a></p>
-  </main>
-</body>
-</html>`);
+    res.send(renderStandaloneAccountDeletionHtml());
   });
 
   // ===========================================================================
@@ -3275,6 +3523,23 @@ async function startServer() {
         });
       }
 
+      const cryptoConfig = getOwnerCryptoPayoutConfig();
+      // Hard protection: NEVER accept or settle crypto payments if Owner receiving wallet is not linked yet
+      if (!cryptoConfig.configured || !isValidEvmAddress(cryptoConfig.walletAddress)) {
+        return res.status(400).json({
+          error:
+            'Direct crypto checkout is paused until the store owner links a verified receiving wallet. No order was recorded.',
+        });
+      }
+
+      // Replay protection: reject duplicate transaction hashes already claimed by another order/account
+      const existingTx = await findTransactionByIdOrOrderRef(txHash).catch(() => null);
+      if (existingTx) {
+        return res.status(409).json({
+          error: 'This transaction hash has already been submitted for another order. Each payment requires a unique transaction hash.',
+        });
+      }
+
       const rawSymbol = String(body.tokenSymbol || chain.symbol).trim();
       const tokenSymbol = ALLOWED_CRYPTO_TOKENS.has(rawSymbol) ? rawSymbol : chain.symbol;
       const numericCrypto = Number(body.cryptoAmount);
@@ -3283,22 +3548,32 @@ async function startServer() {
       }
       const cryptoAmountStr = numericCrypto.toFixed(Math.min(6, Math.max(2, numericCrypto < 0.01 ? 6 : 4))).replace(/\.?0+$/, '');
 
-      const rawInr = Number(body.amountInrRupees);
-      const amountInrRupees =
-        Number.isFinite(rawInr) && rawInr >= 1 && rawInr <= 10_000_000
-          ? rawInr
-          : Math.max(1, Math.round(numericCrypto * chain.approxInrPerNative));
-      const amountInrPaise = Math.max(100, Math.round(amountInrRupees * 100));
-
       const itemId = String(body.itemId || 'crypto-wallet-payment').trim().slice(0, 80) || 'crypto-wallet-payment';
-      const itemName = String(body.itemName || `Web3 Payment (${chain.name})`).trim().slice(0, 120);
+      const catalogItem = DEFAULT_SHOP_ITEMS.find((i) => i.id === itemId && i.active);
+      const itemName = catalogItem
+        ? catalogItem.name
+        : String(body.itemName || `Web3 Payment (${chain.name})`).trim().slice(0, 120);
+
+      // Strictly enforce server-side catalog pricing for known Shop plans & packs (never trust client price tampering)
+      const rawInr = Number(body.amountInrRupees);
+      const amountInrPaise = catalogItem
+        ? typeof catalogItem.fixedInrPaise === 'number' && catalogItem.fixedInrPaise > 0
+          ? Math.round(catalogItem.fixedInrPaise)
+          : convertUsdCentsToRegion(catalogItem.priceCents, 'IN')
+        : Math.max(
+            100,
+            Math.round(
+              (Number.isFinite(rawInr) && rawInr >= 1 && rawInr <= 10_000_000
+                ? rawInr
+                : Math.max(1, Math.round(numericCrypto * chain.approxInrPerNative))) * 100
+            )
+          );
       const orderRef = `APX-W3-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
-      const cryptoConfig = getOwnerCryptoPayoutConfig();
       const onChain = await verifyCryptoTxOnChain({
         txHash,
         chainId: chain.chainId,
-        expectedRecipient: cryptoConfig.configured ? cryptoConfig.walletAddress : null,
+        expectedRecipient: cryptoConfig.walletAddress,
       });
 
       const resolvedStatus: 'completed' | 'pending_owner_confirmation' | 'rejected' =
@@ -3317,9 +3592,7 @@ async function startServer() {
         itemName,
         amountInrPaise,
         currency: tokenSymbol,
-        payoutAccountMasked: cryptoConfig.configured
-          ? cryptoConfig.maskedWallet
-          : maskWalletAddress(walletAddress),
+        payoutAccountMasked: cryptoConfig.maskedWallet,
         paymentMethod: 'crypto',
         walletAddress: walletAddress.toLowerCase(),
         chainName: chain.name,
@@ -3596,8 +3869,23 @@ async function startServer() {
           : payout.maskedUpi,
       });
 
+      // Auto-activate buyer's server-side subscription when owner confirms a payment as completed
+      let grantedSubscription = null;
+      if (nextStatus === 'completed' && updated) {
+        grantedSubscription = recordSubscriptionFromVerifiedPayment({
+          buyerUid: updated.buyerUid || localIntent?.buyerUid || null,
+          buyerEmail: updated.buyerEmail || null,
+          buyerName: updated.buyerEmail ? updated.buyerEmail.split('@')[0] : null,
+          itemName: updated.itemName || localIntent?.itemName || itemName || 'ApexNova Subscription',
+          amountInrPaise: Number(updated.amountInrPaise || localIntent?.expectedInrPaise || 0),
+          paymentMethod: isCryptoHash ? 'crypto' : 'upi',
+          transactionId: formatCheck.normalized,
+          ownerEmail: actor.email,
+        });
+      }
+
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ ok: true, transaction: updated });
+      return res.json({ ok: true, transaction: updated, grantedSubscription });
     } catch (err) {
       return res.status(400).json({
         error: err instanceof Error ? err.message : 'Unable to confirm transaction status.',
@@ -3674,14 +3962,25 @@ async function startServer() {
     label: 'Multiplayer Hub',
   });
 
-  app.get('/api/announcements', async (_req, res) => {
+  app.get('/api/announcements', async (req, res) => {
     try {
       const items = await listAnnouncements(40);
+      const authUser = req.headers.authorization
+        ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
+        : null;
+      const isOwnerCaller = Boolean(authUser?.email && isOwnerAdminEmail(authUser.email));
       res.setHeader('Cache-Control', 'no-store');
       return res.json({
         ok: true,
         announcements: items,
-        onlineUsersCount: Math.max(1, getLiveOnlineUserIds().size),
+        ...(isOwnerCaller
+          ? {
+              onlineUsersCount: Math.max(
+                1,
+                getLivePresenceSnapshot(getLiveOnlineUserIds()).onlineUsersCount
+              ),
+            }
+          : {}),
       });
     } catch (err) {
       return res.status(500).json({
@@ -4183,7 +4482,7 @@ async function startServer() {
               model: 'apexnova-turbo',
               mode: 'instant',
               performanceMode: 'quick',
-              message: `You are APEXNOVA AI co-hosting the multiplayer chat server "${server.name}". Reply concisely and helpfully (2-5 sentences) to the latest @apex request from ${actor.displayName}.\n\nRecent room chat:\n${contextLines}`,
+              message: `You are ApexNova AI co-hosting the multiplayer chat server "${server.name}". Reply concisely and helpfully (2-5 sentences) to the latest @apex request from ${actor.displayName}.\n\nRecent room chat:\n${contextLines}`,
               history: [],
               attachments: [],
               webSearchEnabled: false,
@@ -4207,7 +4506,7 @@ async function startServer() {
             aiMessage = await addChatServerMessage({
               serverId,
               senderUid: 'apexnova-ai',
-              senderName: 'APEXNOVA AI',
+              senderName: 'ApexNova AI',
               senderKind: 'ai',
               content: aiReplyText.trim(),
             });
@@ -5518,7 +5817,7 @@ async function startServer() {
   app.post('/api/push/ai-ready', socialLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const actor = req.user!;
-      const title = String(req.body?.title || '✨ APEXNOVA AI Answered!').slice(0, 100);
+      const title = String(req.body?.title || '✨ ApexNova AI Answered!').slice(0, 100);
       const preview = String(req.body?.preview || 'Your AI response or build is ready to view.').slice(0, 180);
       const stats = await sendWebPushToUsers(
         [actor.uid],
@@ -5552,6 +5851,12 @@ async function startServer() {
   attachLiveVoiceWebSocket(httpServer);
   attachMultiplayerWebSocket(httpServer);
 
+  // Return clean JSON 404 for unknown /api/* routes instead of falling through to SPA index.html
+  app.use('/api', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
+
   // Serve Frontend with immutable long-term caching on fingerprinted Vite bundles
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist');
@@ -5574,7 +5879,7 @@ async function startServer() {
     });
 
     httpServer.listen(PORT, '0.0.0.0', () => {
-      console.log(`APEXNOVA AI server listening on http://0.0.0.0:${PORT}`);
+      console.log(`ApexNova AI server listening on http://0.0.0.0:${PORT}`);
       void warmUpTurboConnection();
       startUpstreamKeepAlive();
     });
@@ -5631,7 +5936,7 @@ async function startServer() {
     });
 
     httpServer.listen(PORT, '0.0.0.0', () => {
-      console.log(`APEXNOVA AI server listening on http://0.0.0.0:${PORT}`);
+      console.log(`ApexNova AI server listening on http://0.0.0.0:${PORT}`);
       // Non-blocking boot warmup + active keep-alive so consecutive prompts always hit a hot TLS socket
       void warmUpTurboConnection();
       startUpstreamKeepAlive();
@@ -5640,6 +5945,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start APEXNOVA AI server:', err);
+  console.error('Failed to start ApexNova AI server:', err);
   process.exit(1);
 });

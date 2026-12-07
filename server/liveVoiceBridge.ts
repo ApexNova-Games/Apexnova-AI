@@ -81,7 +81,7 @@ export function attachLiveVoiceWebSocket(httpServer: HttpServer): void {
         const instruction =
           typeof msg.systemInstruction === 'string' && msg.systemInstruction.trim()
             ? msg.systemInstruction.trim().slice(0, 3000)
-            : 'You are APEXNOVA AI in real-time Live Voice mode. Speak warmly, naturally, and concisely in 2-4 spoken sentences unless the user asks for deep detail.';
+            : 'You are ApexNova AI in real-time Live Voice mode. Speak warmly, naturally, and concisely in 2-4 spoken sentences unless the user asks for deep detail.';
 
         try {
           const ai = createGeminiBetaClient();
