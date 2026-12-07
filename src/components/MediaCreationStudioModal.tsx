@@ -26,13 +26,16 @@ import {
   pollRealVideoJobStatus,
   requestRealImageGeneration,
   requestRealVideoGeneration,
+  requestVideoProductionPlan,
   type GeneratedImageItem,
   type ImageAspectRatio,
   type ImageProviderId,
   type ImageQualityTier,
+  type ImageStylePreset,
   type MediaCapabilities,
   type VideoAspectRatio,
   type VideoJobState,
+  type VideoProductionPlan,
   type VideoResolution,
 } from '../lib/mediaApiClient';
 import {
@@ -168,6 +171,7 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
   const [imageProvider, setImageProvider] = useState<ImageProviderId>('gemini');
   const [imageQuality, setImageQuality] = useState<ImageQualityTier>('standard');
   const [imageRatio, setImageRatio] = useState<ImageAspectRatio>('1:1');
+  const [imageStyle, setImageStyle] = useState<ImageStylePreset>('auto');
   const [referenceImageUrl, setReferenceImageUrl] = useState<string | null>(null);
   const [imageLoading, setImageLoading] = useState(false);
   const [imageError, setImageError] = useState<{
@@ -218,6 +222,9 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
   const [videoRatio, setVideoRatio] = useState<VideoAspectRatio>('16:9');
   const [videoDuration, setVideoDuration] = useState<string>('6s');
   const [videoResolution, setVideoResolution] = useState<VideoResolution>('720p');
+  const [videoPlanLoading, setVideoPlanLoading] = useState(false);
+  const [videoPlanError, setVideoPlanError] = useState<string | null>(null);
+  const [videoPlan, setVideoPlan] = useState<VideoProductionPlan | null>(null);
   const [videoStartFrame, setVideoStartFrame] = useState<string | null>(null);
   const [videoCostConfirmed, setVideoCostConfirmed] = useState(false);
   const [videoSubmitting, setVideoSubmitting] = useState(false);
@@ -627,6 +634,7 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
       provider: imageProvider,
       quality: imageQuality,
       aspectRatio: imageRatio,
+      style: imageStyle,
       sourceImageDataUrl: imageProvider === 'gemini' ? referenceImageUrl || undefined : undefined,
       authToken,
     });
@@ -845,6 +853,30 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
     } else {
       onNotify?.('Native MP4 video job submitted to Google Gemini Omni Flash.');
     }
+  };
+
+  const handleGenerateVideoPlan = async () => {
+    const trimmed = videoPrompt.trim();
+    if (trimmed.length < 4) {
+      setVideoPlanError('Describe your video idea (at least 4 characters) to build a scene plan.');
+      return;
+    }
+    setVideoPlanLoading(true);
+    setVideoPlanError(null);
+    const res = await requestVideoProductionPlan({
+      prompt: trimmed,
+      aspectRatio: videoRatio,
+      sceneCount: 4,
+      visualStyle: flowStyle,
+      authToken,
+    });
+    setVideoPlanLoading(false);
+    if (!res.ok) {
+      setVideoPlanError(res.error);
+      return;
+    }
+    setVideoPlan(res.plan);
+    onNotify?.(`Structured ${res.plan.scenes.length}-scene production plan ready.`);
   };
 
   if (!open) return null;
@@ -1297,7 +1329,7 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-500 dark:text-[#8E9FBE] mb-1">
                         Provider
@@ -1329,6 +1361,30 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
                             ? 'High Detail (Nano Banana 2.1)'
                             : 'High Quality'}
                         </option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-[#8E9FBE] mb-1">
+                        Art Direction Style
+                      </label>
+                      <select
+                        value={imageStyle}
+                        onChange={(e) => setImageStyle(e.target.value as ImageStylePreset)}
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#24345A] bg-white dark:bg-[#0D1529] px-3 text-xs sm:text-sm"
+                      >
+                        <option value="auto">Auto (Prompt Driven)</option>
+                        <option value="photorealistic">Photorealistic</option>
+                        <option value="digital_art">Digital Concept Art</option>
+                        <option value="illustration">Editorial Illustration</option>
+                        <option value="anime">Anime Key-Frame</option>
+                        <option value="poster_infographic">Poster / Infographic</option>
+                        <option value="diagram">Educational Diagram</option>
+                        <option value="product_design">Product Design</option>
+                        <option value="game_asset">Game Art Asset</option>
+                        <option value="logo_concept">Logo Concept</option>
+                        <option value="architecture">Architecture &amp; Interior</option>
+                        <option value="character_concept">Character Concept</option>
                       </select>
                     </div>
 
@@ -2000,12 +2056,27 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
                   </div>
 
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="media-video-prompt"
-                      className="block text-xs font-semibold text-slate-700 dark:text-[#C5D2E8]"
-                    >
-                      Native MP4 Video Scene Prompt
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="media-video-prompt"
+                        className="block text-xs font-semibold text-slate-700 dark:text-[#C5D2E8]"
+                      >
+                        Native MP4 Video Scene Prompt
+                      </label>
+                      <button
+                        type="button"
+                        disabled={videoPlanLoading || videoPrompt.trim().length < 4}
+                        onClick={() => void handleGenerateVideoPlan()}
+                        className="min-h-[32px] px-2.5 rounded-lg border border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20 disabled:opacity-50 text-indigo-700 dark:text-indigo-200 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        {videoPlanLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>{videoPlanLoading ? 'Planning Scenes...' : 'AI Scene Production Plan'}</span>
+                      </button>
+                    </div>
                     <textarea
                       id="media-video-prompt"
                       value={videoPrompt}
@@ -2015,6 +2086,71 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
                       placeholder="Describe the motion, camera movement, lighting, and subject..."
                       className="w-full rounded-xl border border-slate-200 dark:border-[#24345A] bg-white dark:bg-[#0D1529] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2E7BFF]"
                     />
+                    {videoPlanError && (
+                      <p className="text-xs text-rose-600 dark:text-rose-400">{videoPlanError}</p>
+                    )}
+                    {videoPlan && (
+                      <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white">
+                              {videoPlan.title} · {videoPlan.scenes.length} Scenes ({videoPlan.totalDurationSec}s)
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-[#98A9C8]">
+                              {videoPlan.logline} · Style: {videoPlan.visualStyle} · Palette: {videoPlan.colorPalette}
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-300">
+                            Planned via {videoPlan.model}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {videoPlan.scenes.map((sc) => (
+                            <div
+                              key={sc.sceneNumber}
+                              className="rounded-lg border border-slate-200 dark:border-[#1E2C4D] bg-white dark:bg-[#0B1224] p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                                <span>
+                                  Scene {sc.sceneNumber}: {sc.title}
+                                </span>
+                                <span className="text-slate-500 tabular-nums">{sc.durationSec}s</span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-[#9AAAD0] leading-snug">
+                                <strong>Camera:</strong> {sc.cameraMove} · <strong>Lighting:</strong> {sc.lighting}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE] leading-snug">
+                                <strong>Audio:</strong> {sc.audioCue}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setVideoPrompt(sc.videoPrompt);
+                                    onNotify?.(`Loaded Scene ${sc.sceneNumber} prompt into Video Studio.`);
+                                  }}
+                                  className="px-2 py-1 rounded-md bg-[#2E7BFF]/15 hover:bg-[#2E7BFF]/25 text-[#1D64E8] dark:text-[#7EB0FF] text-[10px] font-semibold"
+                                >
+                                  Load Video Prompt
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setImagePrompt(sc.referenceFramePrompt);
+                                    setImageEngineMode('paid');
+                                    setActiveTab('image');
+                                    onNotify?.(`Loaded Scene ${sc.sceneNumber} reference frame into Image Studio.`);
+                                  }}
+                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-[#24345A] hover:bg-slate-100 dark:hover:bg-[#14203C] text-[10px] font-semibold"
+                                >
+                                  Generate Ref Frame
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

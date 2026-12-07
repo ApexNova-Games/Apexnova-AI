@@ -814,7 +814,7 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   </button>
                 </div>
 
-                {!isSignedIn ? (
+                {!isSignedIn && !isOffline ? (
                   <div className="space-y-4">
                     <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs sm:text-sm text-amber-900 dark:text-amber-200 leading-relaxed">
                       Please log in with your account first. Once signed in, you can enter your Founder Code (or unlock Founder Mode automatically if your account is registered as Owner).
@@ -832,10 +832,18 @@ export const ConnectGeminiKeyScreen: React.FC<ConnectGeminiKeyScreenProps> = ({
                   </div>
                 ) : (
                 <>
+                {isOffline && (
+                  <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2 leading-relaxed">
+                    <WifiOff className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Offline Edge Mode active</strong> — Founder Code verifies locally on this device using a salted PBKDF2-SHA256 hash so Founder access works with zero internet.
+                    </span>
+                  </div>
+                )}
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-[#B4C3DF] leading-relaxed">
                   {founderCanClaim
-                    ? 'No Founder Code has been saved yet. Choose your private 6–8 digit code below — it is stored as a secure one-way hash on the server and unlocks Founder Mode right away.'
-                    : 'Enter your 6–8 digit Founder Code to unlock Founder Mode with direct access to your server Gemini & OpenAI keys.'}
+                    ? 'No Founder Code has been saved yet. Choose your private 6–8 digit code below — it is stored as a secure one-way hash (both online & offline) and unlocks Founder Mode right away.'
+                    : 'Enter your 6–8 digit Founder Code to unlock Founder Mode — works both online (with server Gemini & OpenAI keys) and offline (with full Sovereign Edge AI).'}
                 </p>
 
                 <div className="space-y-3">

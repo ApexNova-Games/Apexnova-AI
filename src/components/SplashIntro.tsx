@@ -1,23 +1,15 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   Code2,
-  Flame,
   Globe,
-  Loader2,
-  Play,
   ShieldCheck,
   Sparkles,
   WifiOff,
 } from 'lucide-react';
 import { BRAND_CONFIG } from '../config/brand';
 import { ApexLogo } from './ApexLogo';
-import shootingStarImaxImg from '../assets/images/shooting_star_imax_1796394569197.jpg';
-
-const Website3DShowcase = lazy(() =>
-  import('./Website3DShowcase').then((m) => ({ default: m.Website3DShowcase }))
-);
 
 interface SplashIntroProps {
   onComplete: () => void;
@@ -76,39 +68,31 @@ const LOADING_HIGHLIGHTS: LoadingHighlight[] = [
 
 function getLoadingStageLabel(percent: number): string {
   if (percent < 22) return 'Starting ApexNova AI core...';
-  if (percent < 48) return 'Preparing 7 AI modes & Live Web Builder...';
-  if (percent < 74) return 'Loading SS-01 — SS-07 Shooting Star 3D & Offline Edge AI...';
+  if (percent < 48) return 'Preparing 7 AI modes & Live Studio IDE...';
+  if (percent < 74) return 'Connecting intelligent routing, tools & Offline Edge AI...';
   if (percent < 96) return 'Syncing workspace & privacy controls...';
   return 'Ready — Opening ApexNova AI';
 }
 
 /**
- * Full-screen App / Game-style Loading Screen for ApexNova AI.
+ * Full-screen App Loading Screen for ApexNova AI.
  * Displays real progressive load percentage (0% -> 100%), the official Neon Robot logo,
- * the 8K IMAX SS-01 — SS-07 Shooting Star 3D Cutscene preview/launcher, and key ApexNova AI highlights.
+ * and key ApexNova AI workspace highlights.
  */
 export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
-  const [watchingCutscene, setWatchingCutscene] = useState(false);
   const completedRef = useRef(false);
-  const pausedRef = useRef(false);
 
   const finishNow = () => {
     if (completedRef.current) return;
     completedRef.current = true;
-    setWatchingCutscene(false);
     setProgress(100);
     setExiting(true);
     window.setTimeout(() => {
       onComplete();
     }, 260);
-  };
-
-  const openShootingStarCutscene = () => {
-    pausedRef.current = true;
-    setWatchingCutscene(true);
   };
 
   useEffect(() => {
@@ -135,7 +119,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
     }
 
     const tick = (now: number) => {
-      if (completedRef.current || pausedRef.current) return;
+      if (completedRef.current) return;
       const elapsed = now - startTime;
       const rawRatio = Math.min(1, elapsed / totalDurationMs);
       const eased = 1 - Math.pow(1 - rawRatio, 2.15);
@@ -155,13 +139,10 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
     rafId = window.requestAnimationFrame(tick);
 
     const slideTimer = window.setInterval(() => {
-      if (!pausedRef.current) {
-        setActiveSlide((prev) => (prev + 1) % LOADING_HIGHLIGHTS.length);
-      }
+      setActiveSlide((prev) => (prev + 1) % LOADING_HIGHLIGHTS.length);
     }, 1650);
 
     const onKey = (e: KeyboardEvent) => {
-      if (pausedRef.current) return;
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         finishNow();
@@ -180,29 +161,6 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
     };
   }, []);
 
-  if (watchingCutscene) {
-    return (
-      <Suspense
-        fallback={
-          <div className="fixed inset-0 z-[140] bg-[#010205] flex flex-col items-center justify-center gap-3 text-white">
-            <Loader2 className="w-8 h-8 animate-spin text-rose-500" />
-            <span className="text-sm font-mono tracking-wider uppercase text-slate-200">
-              Igniting SS-01 — SS-07 Shooting Star 3D Cutscene...
-            </span>
-          </div>
-        }
-      >
-        <Website3DShowcase
-          isDark
-          fullScreen
-          autoPlayCutscene
-          onCloseFullScreen={finishNow}
-          onLaunchFeature={() => finishNow()}
-        />
-      </Suspense>
-    );
-  }
-
   const currentHighlight = LOADING_HIGHLIGHTS[activeSlide];
   const HighlightIcon = currentHighlight.icon;
 
@@ -216,23 +174,17 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
         exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Ultra-Photorealistic 8K IMAX Shooting Star Background Backdrop */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <img
-          src={shootingStarImaxImg}
-          alt=""
-          className="w-full h-full object-cover opacity-30 scale-[1.03]"
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(3,6,15,0.86) 0%, rgba(3,6,15,0.72) 45%, rgba(3,6,15,0.95) 100%)',
-          }}
-        />
-      </div>
+      {/* Subtle Ambient Deep Space Gradient Backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 75% 55% at 50% 15%, rgba(46,123,255,0.22) 0%, rgba(109,74,255,0.12) 42%, rgba(3,6,15,0.98) 80%)',
+        }}
+      />
 
-      {/* Top Bar: Quiet brand header + Watch Shooting Star + Skip */}
+      {/* Top Bar: Quiet brand header + Skip */}
       <header className="relative z-10 w-full max-w-4xl mx-auto flex items-center justify-between gap-2 px-4 sm:px-8 pt-4 sm:pt-6 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <ApexLogo size={30} />
@@ -241,15 +193,6 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={openShootingStarCutscene}
-            className="min-h-[40px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 shadow-[0_0_22px_rgba(239,68,68,0.5)] inline-flex items-center gap-1.5 transition-all"
-          >
-            <Flame className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">Watch SS-01 — SS-07 3D</span>
-            <span className="sm:hidden">SS-01 3D</span>
-          </button>
           <button
             type="button"
             onClick={finishNow}
@@ -281,45 +224,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
           {BRAND_CONFIG.tagline}
         </p>
 
-        {/* Interactive 8K IMAX SS-01 — SS-07 Shooting Star 3D Cutscene Launcher Card */}
-        <section
-          aria-label="SS-01 Shooting Star 3D Experience"
-          className="mt-4 sm:mt-5 w-full rounded-2xl border border-rose-500/40 bg-[#0A0E1B]/90 overflow-hidden shadow-[0_16px_50px_rgba(239,68,68,0.2)]"
-        >
-          <div className="flex flex-col sm:flex-row items-stretch">
-            <div className="relative sm:w-52 h-28 sm:h-auto shrink-0 overflow-hidden bg-black">
-              <img
-                src={shootingStarImaxImg}
-                alt="SS-01 to SS-07 Shooting Star orbital laser firing on Earth in front of a spiral galaxy"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#0A0E1B]/80 hidden sm:block" />
-            </div>
-            <div className="flex-1 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-rose-400">
-                  REAL-TIME 3D · SS-01 — SS-07 CONSTELLATION
-                </div>
-                <div className="mt-0.5 font-display text-sm sm:text-base font-bold text-white">
-                  Shooting Star Galaxy → Inside Earth → Void Cutscene
-                </div>
-                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-300 leading-snug">
-                  Switch SS-01 to SS-07, stand inside Earth looking up at the ray, and watch it breach straight to the Cosmic Void.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={openShootingStarCutscene}
-                className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 text-white text-xs font-extrabold tracking-wide inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_0_24px_rgba(239,68,68,0.55)] transition-all whitespace-nowrap"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Watch 3D Cutscene</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Website AI Highlights Showcase (Game/App Loading Tip Card) */}
+        {/* Website AI Highlights Showcase (App Loading Tip Card) */}
         <section
           aria-label="About ApexNova AI"
           className="mt-3.5 sm:mt-4 w-full rounded-2xl border border-white/10 bg-[#0B1224]/88 p-4 sm:p-5 shadow-xl"

@@ -5,9 +5,49 @@ import { getActivePersonalOpenAIKey } from './byokOpenaiClient';
 export type ImageProviderId = 'gemini' | 'openai';
 export type ImageAspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
 export type ImageQualityTier = 'standard' | 'hd';
+export type ImageStylePreset =
+  | 'auto'
+  | 'photorealistic'
+  | 'digital_art'
+  | 'illustration'
+  | 'anime'
+  | 'poster_infographic'
+  | 'diagram'
+  | 'product_design'
+  | 'game_asset'
+  | 'logo_concept'
+  | 'architecture'
+  | 'character_concept';
 export type VideoAspectRatio = '16:9' | '9:16';
 export type VideoResolution = '360p' | '720p' | '1080p';
 export type VideoJobStatus = 'queued' | 'in_progress' | 'completed' | 'failed';
+
+export interface VideoProductionScene {
+  sceneNumber: number;
+  title: string;
+  durationSec: number;
+  cameraMove: string;
+  subjectAction: string;
+  lighting: string;
+  environment: string;
+  audioCue: string;
+  referenceFramePrompt: string;
+  videoPrompt: string;
+}
+
+export interface VideoProductionPlan {
+  provider: 'gemini';
+  model: string;
+  keySource: 'personal_byok' | 'server_configured';
+  title: string;
+  logline: string;
+  visualStyle: string;
+  colorPalette: string;
+  aspectRatio: VideoAspectRatio;
+  totalDurationSec: number;
+  scenes: VideoProductionScene[];
+  createdAt: number;
+}
 
 export interface MediaCapabilities {
   image: {
@@ -93,6 +133,7 @@ export async function requestRealImageGeneration(params: {
   provider: ImageProviderId;
   quality: ImageQualityTier;
   aspectRatio: ImageAspectRatio;
+  style?: ImageStylePreset;
   sourceImageDataUrl?: string;
   authToken?: string | null;
 }): Promise<{ ok: true; item: GeneratedImageItem } | MediaApiError> {
@@ -121,6 +162,7 @@ export async function requestRealImageGeneration(params: {
       provider: params.provider,
       quality: params.quality,
       aspectRatio: params.aspectRatio,
+      style: params.style,
       sourceImageDataUrl: params.sourceImageDataUrl,
     }),
   });
@@ -236,4 +278,67 @@ export async function pollRealVideoJobStatus(
     };
   }
   return { ok: true, job: data.job as VideoJobState };
+}
+
+export async function requestVideoProductionPlan(params: {
+  prompt: string;
+  aspectRatio?: VideoAspectRatio;
+  sceneCount?: number;
+  visualStyle?: string;
+  authToken?: string | null;
+}): Promise<{ ok: true; plan: VideoProductionPlan } | MediaApiError> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (params.authToken) {
+    headers.Authorization = `Bearer ${params.authToken}`;
+  }
+  const personalGemini = getActivePersonalKey();
+  if (personalGemini) {
+    headers['x-user-gemini-key'] = personalGemini;
+  }
+
+  const res = await apiFetch('/api/ai/video/production-plan', {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify({
+      prompt: params.prompt,
+      aspectRatio: params.aspectRatio || '16:9',
+      sceneCount: params.sceneCount || 4,
+      visualStyle: params.visualStyle,
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok || !data.ok || !Array.isArray(data.scenes)) {
+    return {
+      ok: false,
+      code: typeof data.code === 'string' ? data.code : undefined,
+      error:
+        typeof data.error === 'string'
+          ? data.error
+          : 'Could not generate a video production plan right now.',
+      requiresPaidKey: Boolean(data.requiresPaidKey),
+      setupHint: typeof data.setupHint === 'string' ? data.setupHint : undefined,
+    };
+  }
+
+  return {
+    ok: true,
+    plan: {
+      provider: 'gemini',
+      model: String(data.model || 'gemini-4-hydrogen'),
+      keySource: (data.keySource as 'personal_byok' | 'server_configured') || 'server_configured',
+      title: String(data.title || 'Video Production Plan'),
+      logline: String(data.logline || ''),
+      visualStyle: String(data.visualStyle || ''),
+      colorPalette: String(data.colorPalette || ''),
+      aspectRatio: (data.aspectRatio as VideoAspectRatio) || '16:9',
+      totalDurationSec: Number(data.totalDurationSec || 24),
+      scenes: data.scenes as VideoProductionScene[],
+      createdAt: Number(data.createdAt || Date.now()),
+    },
+  };
 }

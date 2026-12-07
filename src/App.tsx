@@ -160,6 +160,7 @@ import {
   type AudioPlaybackSnapshot,
 } from './lib/audioPlaybackBus';
 import { auth, ensureFreshVisitSignedOut, signInWithGoogle, signOutUser } from './lib/firebase';
+import { WEB_3D_TEMPLATES, getWeb3DTemplateById } from './data/web3dTemplates';
 import {
   cancelPendingShopOrderCloud,
   clearAllLocalData,
@@ -254,6 +255,7 @@ import {
   fetchUserSavedApiKeys,
   fetchWebImages,
   generateVectorVisual,
+  hasActiveOfflineFounderSession,
   prewarmTurboConnection,
   requestConversationSummary,
   requestGoogleMapsSearch,
@@ -1075,8 +1077,10 @@ export default function App() {
   const [selfTestReport, setSelfTestReport] = useState<PlayStoreSelfTestReport | null>(null);
   const [selfTestRunning, setSelfTestRunning] = useState(false);
 
-  // Founder Code unlock + OpenAI BYOK / shared Guest 5/day state
-  const [founderCodeUnlocked, setFounderCodeUnlocked] = useState(false);
+  // Founder Code unlock (persists online & offline via salted PBKDF2-SHA256 verifier) + OpenAI BYOK / shared Guest 5/day state
+  const [founderCodeUnlocked, setFounderCodeUnlocked] = useState(() =>
+    hasActiveOfflineFounderSession()
+  );
   const [openaiAccessChoice, setOpenaiAccessChoice] = useState<OpenAIAccessChoice>(() =>
     getOpenAIAccessChoice()
   );
@@ -1307,9 +1311,15 @@ export default function App() {
     setKeyModalOpen(false);
     setGuestLimitModalOpen(false);
     setGuestReminderText(null);
-    await refreshGuestQuotaStatus(activeIdToken);
+    if (!effectiveOffline) {
+      await refreshGuestQuotaStatus(activeIdToken).catch(() => undefined);
+    }
     playUiSound('success');
-    showToast('Founder Mode unlocked — server Gemini & OpenAI keys active.');
+    showToast(
+      effectiveOffline
+        ? 'Founder Mode unlocked offline — Sovereign Edge AI active with zero internet.'
+        : 'Founder Mode unlocked — server Gemini & OpenAI keys active (online & offline ready).'
+    );
   };
 
   const handleOpenAIKeyConnected = (info: {
@@ -4444,6 +4454,17 @@ export default function App() {
           if (abortControllerRef.current !== controller) return;
           pushActivityStep(step.label, step.detail);
         },
+        onRouting: (routing) => {
+          if (abortControllerRef.current !== controller) return;
+          const toolsText =
+            routing.toolsActive.length > 0 ? ` · Tools: ${routing.toolsActive.join(', ')}` : '';
+          const downgradeText =
+            routing.downgraded && routing.downgradeReason ? ` · Note: ${routing.downgradeReason}` : '';
+          pushActivityStep(
+            `${routing.modelLabel} (${routing.provider.toUpperCase()})`,
+            `${routing.taskLabel}${toolsText}${downgradeText}`
+          );
+        },
         onThinking: (note) => {
           if (abortControllerRef.current !== controller) return;
           collectedThinking += note;
@@ -5150,6 +5171,18 @@ export default function App() {
                 setMultiplayerHubOpen(true);
                 playUiSound('open');
               }}
+              onOpen3DStudio={(templateId) => {
+                const tpl = (templateId && getWeb3DTemplateById(templateId)) || WEB_3D_TEMPLATES[0];
+                navigateTo('/app');
+                setStudioExternalFiles({
+                  nonce: Date.now(),
+                  files: tpl.files.map((f) => ({ ...f })),
+                  projectName: tpl.id,
+                });
+                setStudioInitialPrompt(tpl.promptHint);
+                setStudioOpen(true);
+                playUiSound('open');
+              }}
               isDark={isDark}
               onToggleTheme={() => handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' })}
               user={user}
@@ -5295,7 +5328,7 @@ export default function App() {
           initialStep="choice"
           guestQuota={guestQuota}
           loadingGuestQuota={loadingGuestQuota}
-          isOffline={isOffline}
+          isOffline={effectiveOffline}
           isSignedIn={Boolean(user)}
           isOwnerAdmin={isOwnerAdmin}
           onKeyConnected={handlePersonalKeyConnected}
@@ -5308,7 +5341,9 @@ export default function App() {
             showToast('Offline Edge AI Workspace opened — works 100% locally with zero internet!');
           }}
           onOpenFounderSignIn={handleOpenSignInModal}
-          onFounderCodeUnlocked={user ? () => void handleFounderCodeUnlocked() : undefined}
+          onFounderCodeUnlocked={
+            user || effectiveOffline ? () => void handleFounderCodeUnlocked() : undefined
+          }
           onOpenDeleteMyData={() => setDeleteMyDataOpen(true)}
           onOpenInAppPrivacyPolicy={() => setPrivacyPolicyOpen(true)}
           dataDeletedNotice={dataDeletedBanner}
@@ -6137,6 +6172,10 @@ export default function App() {
                 setWaitingArcadeOpen(true);
                 playUiSound('open');
               }}
+              onOpenWebsite={() => {
+                playUiSound('open');
+                navigateTo('/');
+              }}
               onToggleOffline={() => {
                 playUiSound('click');
                 if (isOffline) {
@@ -6292,6 +6331,18 @@ export default function App() {
                 if (targetModel && canAccessModel(targetModel)) {
                   setSelectedModel(targetModel.id);
                 }
+              }
+              if (card.id === 'build-3d-website') {
+                const tpl = WEB_3D_TEMPLATES[0];
+                setStudioExternalFiles({
+                  nonce: Date.now(),
+                  files: tpl.files.map((f) => ({ ...f })),
+                  projectName: tpl.id,
+                });
+                setStudioInitialPrompt(tpl.promptHint);
+                setStudioOpen(true);
+                playUiSound('open');
+                return;
               }
               if (card.id === 'build-website') {
                 setStudioInitialPrompt('');
@@ -8248,7 +8299,7 @@ export default function App() {
           onRemoveOpenAIKey={handleRemoveOpenAIKey}
           onOpenFounderCodeModal={() => {
             setSettingsOpen(false);
-            if (!user) {
+            if (!user && !effectiveOffline) {
               handleOpenSignInModal();
               return;
             }
@@ -8257,6 +8308,8 @@ export default function App() {
           onOpenDeleteMyData={() => setDeleteMyDataOpen(true)}
           onOpenInAppPrivacyPolicy={() => setPrivacyPolicyOpen(true)}
           onOpenPlayStoreSelfTest={() => void handleRunPlayStoreSelfTest(true)}
+          onOpenWebsite={() => navigateTo('/')}
+          isOffline={effectiveOffline}
         />
 
         {keyModalOpen && (
@@ -8266,6 +8319,7 @@ export default function App() {
             guestQuota={guestQuota}
             loadingGuestQuota={loadingGuestQuota}
             isChangingExistingKey={keyModalChanging}
+            isOffline={effectiveOffline}
             isSignedIn={Boolean(user)}
             isOwnerAdmin={isOwnerAdmin}
             onKeyConnected={handlePersonalKeyConnected}

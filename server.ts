@@ -289,15 +289,19 @@ import {
 } from './server/services/autonomousAgent.ts';
 import {
   generateRealImage,
+  generateVideoProductionPlan,
   getMediaCapabilities,
   pollRealVideoJob,
   startRealVideoJob,
   type ImageAspectRatio,
   type ImageProviderId,
   type ImageQualityTier,
+  type ImageStylePreset,
   type VideoAspectRatio,
   type VideoResolution,
 } from './server/mediaProviders.ts';
+import { executeCodeInIsolatedSandbox } from './server/codeSandbox.ts';
+import { getRoutingMatrixSummary, routeTaskToOptimalModel } from './server/modelRouter.ts';
 
 const VALID_PERF_MODES = new Set<PerformanceMode>(['quick', 'balanced', 'plan', 'deep']);
 
@@ -1269,6 +1273,16 @@ async function startServer() {
 
     let receivedText = false;
 
+    const routingDecision = routeTaskToOptimalModel({
+      message,
+      mode,
+      performanceMode,
+      requestedModel: model,
+      webSearchEnabled: Boolean(body.webSearchEnabled),
+      hasAttachments: attachments.length > 0,
+    });
+    sendEvent('routing', routingDecision);
+
     try {
       await provider.streamChat(
         {
@@ -1538,6 +1552,7 @@ async function startServer() {
       provider?: ImageProviderId;
       quality?: ImageQualityTier;
       aspectRatio?: ImageAspectRatio;
+      style?: ImageStylePreset;
       sourceImageDataUrl?: string;
     };
     const userGeminiKey =
@@ -1554,6 +1569,7 @@ async function startServer() {
       provider: body.provider,
       quality: body.quality,
       aspectRatio: body.aspectRatio,
+      style: body.style,
       sourceImageDataUrl:
         typeof body.sourceImageDataUrl === 'string' ? body.sourceImageDataUrl : undefined,
       userGeminiKey,
@@ -1630,6 +1646,102 @@ async function startServer() {
       return res.status(result.status).json(result);
     }
     return res.json(result);
+  });
+
+  // Real AI Video Production Plan (Scene-by-Scene Camera, Lighting, Audio & Reference Frame Prompts)
+  app.post('/api/ai/video/production-plan', mediaLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isValidCsrfOrigin(req, configuredOrigins)) {
+      return res.status(403).json({
+        ok: false,
+        code: 'INVALID_ORIGIN',
+        error: 'Cross-origin request blocked.',
+      });
+    }
+    const userGeminiKey =
+      typeof req.headers['x-user-gemini-key'] === 'string'
+        ? req.headers['x-user-gemini-key'].trim()
+        : undefined;
+    const body = (req.body ?? {}) as {
+      prompt?: string;
+      aspectRatio?: VideoAspectRatio;
+      sceneCount?: number;
+      visualStyle?: string;
+    };
+    const result = await generateVideoProductionPlan({
+      prompt: typeof body.prompt === 'string' ? body.prompt : '',
+      aspectRatio: body.aspectRatio,
+      sceneCount: typeof body.sceneCount === 'number' ? body.sceneCount : undefined,
+      visualStyle: typeof body.visualStyle === 'string' ? body.visualStyle : undefined,
+      userGeminiKey,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json(result);
+    }
+    return res.json(result);
+  });
+
+  // Intelligent Multi-Model Routing Preview & Matrix Transparency
+  app.get('/api/ai/routing-preview', (req, res) => {
+    const prompt = typeof req.query.prompt === 'string' ? req.query.prompt : '';
+    const mode =
+      typeof req.query.mode === 'string' && VALID_MODES.has(req.query.mode as AIModeId)
+        ? (req.query.mode as AIModeId)
+        : undefined;
+    const performanceMode =
+      typeof req.query.performanceMode === 'string' &&
+      VALID_PERF_MODES.has(req.query.performanceMode as PerformanceMode)
+        ? (req.query.performanceMode as PerformanceMode)
+        : 'balanced';
+    const preferredProvider =
+      req.query.provider === 'openai' || req.query.provider === 'gemini'
+        ? req.query.provider
+        : 'auto';
+
+    if (prompt.trim()) {
+      const decision = routeTaskToOptimalModel({
+        message: prompt,
+        mode,
+        performanceMode,
+        preferredProvider,
+        webSearchEnabled: req.query.webSearch === 'true',
+        hasAttachments: req.query.hasAttachments === 'true',
+      });
+      return res.json({ ok: true, decision });
+    }
+    return res.json({
+      ok: true,
+      matrix: getRoutingMatrixSummary(),
+    });
+  });
+
+  app.post('/api/ai/routing-preview', (req, res) => {
+    const body = (req.body ?? {}) as {
+      message?: string;
+      mode?: AIModeId;
+      performanceMode?: PerformanceMode;
+      requestedModel?: string;
+      preferredProvider?: 'gemini' | 'openai' | 'auto';
+      webSearchEnabled?: boolean;
+      hasAttachments?: boolean;
+      hasPersonalGeminiKey?: boolean;
+      hasPersonalOpenAIKey?: boolean;
+    };
+    const decision = routeTaskToOptimalModel({
+      message: typeof body.message === 'string' ? body.message : '',
+      mode: body.mode && VALID_MODES.has(body.mode) ? body.mode : undefined,
+      performanceMode:
+        body.performanceMode && VALID_PERF_MODES.has(body.performanceMode)
+          ? body.performanceMode
+          : 'balanced',
+      requestedModel: typeof body.requestedModel === 'string' ? body.requestedModel : undefined,
+      preferredProvider: body.preferredProvider,
+      webSearchEnabled: Boolean(body.webSearchEnabled),
+      hasAttachments: Boolean(body.hasAttachments),
+      hasPersonalGeminiKey: Boolean(body.hasPersonalGeminiKey),
+      hasPersonalOpenAIKey: Boolean(body.hasPersonalOpenAIKey),
+    });
+    return res.json({ ok: true, decision });
   });
 
   // Speech-to-Text Transcription (gemini-3.5-transcribe)
@@ -2379,6 +2491,41 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'ApexNova Studio request failed.';
       return res.status(500).json({ error: msg });
+    }
+  });
+
+  // 5a. ApexNova Studio — Real Isolated JS/TS Code Execution & Unit Test Sandbox
+  app.post('/api/studio/execute', mediaLimiter, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const { files, entryFile, timeoutMs } = (req.body ?? {}) as {
+        files?: Array<{ path?: unknown; content?: unknown; language?: unknown }>;
+        entryFile?: unknown;
+        timeoutMs?: unknown;
+      };
+      if (!Array.isArray(files) || files.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          executed: false,
+          error: 'At least one project file is required for sandbox execution.',
+        });
+      }
+      const sanitizedFiles = files
+        .filter((f) => f && typeof f.path === 'string' && typeof f.content === 'string')
+        .map((f) => ({
+          path: String(f.path),
+          content: String(f.content),
+          language: typeof f.language === 'string' ? f.language : undefined,
+        }));
+      const result = executeCodeInIsolatedSandbox({
+        files: sanitizedFiles,
+        entryFile: typeof entryFile === 'string' ? entryFile : undefined,
+        timeoutMs: typeof timeoutMs === 'number' ? timeoutMs : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sandbox execution failed.';
+      return res.status(500).json({ ok: false, executed: false, error: msg });
     }
   });
 

@@ -14,15 +14,56 @@
  *  - Enforces caller-scoped job ownership so one user cannot view another user's video jobs.
  */
 import crypto from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 export type ImageProviderId = 'gemini' | 'openai';
 export type ImageAspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
 export type ImageQualityTier = 'standard' | 'hd';
+export type ImageStylePreset =
+  | 'auto'
+  | 'photorealistic'
+  | 'digital_art'
+  | 'illustration'
+  | 'anime'
+  | 'poster_infographic'
+  | 'diagram'
+  | 'product_design'
+  | 'game_asset'
+  | 'logo_concept'
+  | 'architecture'
+  | 'character_concept';
 export type VideoProviderId = 'gemini-omni';
 export type VideoAspectRatio = '16:9' | '9:16';
 export type VideoResolution = '360p' | '720p' | '1080p';
 export type VideoJobStatus = 'queued' | 'in_progress' | 'completed' | 'failed';
+
+export interface VideoProductionScene {
+  sceneNumber: number;
+  title: string;
+  durationSec: number;
+  cameraMove: string;
+  subjectAction: string;
+  lighting: string;
+  environment: string;
+  audioCue: string;
+  referenceFramePrompt: string;
+  videoPrompt: string;
+}
+
+export interface VideoProductionPlanResult {
+  ok: true;
+  provider: 'gemini';
+  model: string;
+  keySource: 'personal_byok' | 'server_configured';
+  title: string;
+  logline: string;
+  visualStyle: string;
+  colorPalette: string;
+  aspectRatio: VideoAspectRatio;
+  totalDurationSec: number;
+  scenes: VideoProductionScene[];
+  createdAt: number;
+}
 
 export interface MediaCapabilitiesResponse {
   image: {
@@ -61,6 +102,7 @@ export interface GenerateImageInput {
   provider?: ImageProviderId;
   quality?: ImageQualityTier;
   aspectRatio?: ImageAspectRatio;
+  style?: ImageStylePreset;
   sourceImageDataUrl?: string;
   userGeminiKey?: string;
   userOpenaiKey?: string;
@@ -72,6 +114,7 @@ export interface GenerateImageResult {
   model: string;
   keySource: 'personal_byok' | 'server_configured';
   aspectRatio: ImageAspectRatio;
+  style: ImageStylePreset;
   imageDataUrl: string;
   mimeType: string;
   caption?: string;
@@ -149,6 +192,44 @@ const VALID_IMAGE_RATIOS = new Set<ImageAspectRatio>(['1:1', '16:9', '9:16', '4:
 const VALID_VIDEO_RATIOS = new Set<VideoAspectRatio>(['16:9', '9:16']);
 const VALID_VIDEO_RESOLUTIONS = new Set<VideoResolution>(['360p', '720p', '1080p']);
 const VALID_VIDEO_DURATIONS = new Set<string>(['4s', '6s', '8s', '10s', '15s']);
+
+export const IMAGE_STYLE_DIRECTIVES: Record<ImageStylePreset, string> = {
+  auto: '',
+  photorealistic:
+    'Style direction: ultra-realistic editorial photography, natural physical lighting, accurate shadows, authentic lens depth-of-field, crisp micro-textures, true-to-life materials.',
+  digital_art:
+    'Style direction: high-craft museum-grade digital concept art, deliberate lighting hierarchy, rich atmospheric perspective, crisp silhouette readability, polished brushwork.',
+  illustration:
+    'Style direction: editorial illustration with expressive line craft, balanced visual hierarchy, intentional color harmony, clean figure-ground separation.',
+  anime:
+    'Style direction: theatrical anime key-frame artwork, crisp cel-shaded lighting, dynamic camera framing, rich background painting, luminous highlights.',
+  poster_infographic:
+    'Style direction: Swiss graphic design poster / infographic layout, crisp typographic hierarchy, strong grid alignment, clear visual callouts, high-contrast legibility.',
+  diagram:
+    'Style direction: clean educational technical diagram on a high-contrast background, crisp labeled components, clear directional flow, minimal clutter, textbook precision.',
+  product_design:
+    'Style direction: studio industrial product photography, softbox rim lighting, precision CNC/material finishes, clean cyclorama backdrop, flagship hardware aesthetic.',
+  game_asset:
+    'Style direction: production-ready game art asset, clear silhouette, rich PBR material textures, cohesive lighting, crisp edges suitable for game worlds.',
+  logo_concept:
+    'Style direction: iconic modern brand mark / logo concept, strong geometric simplicity, scalable negative space, clean centered presentation on neutral solid background.',
+  architecture:
+    'Style direction: architectural visualization, physically accurate daylight/golden-hour global illumination, realistic glass/concrete/timber textures, wide-angle tilt-shift lens.',
+  character_concept:
+    'Style direction: studio character concept art sheet, expressive costume materials, cohesive silhouette, dramatic three-point studio lighting, anatomically grounded proportions.',
+};
+
+export function composeStyledImagePrompt(
+  rawPrompt: string,
+  style: ImageStylePreset,
+  hasReferenceImage: boolean
+): string {
+  const directive = IMAGE_STYLE_DIRECTIVES[style] || '';
+  const refPrefix = hasReferenceImage
+    ? 'Preserve key identity, composition, and visual continuity from the provided reference image while applying the requested transformation: '
+    : '';
+  return directive ? `${refPrefix}${rawPrompt}\n\n${directive}` : `${refPrefix}${rawPrompt}`;
+}
 
 const VIDEO_JOB_TTL_MS = 45 * 60 * 1000;
 const videoJobs = new Map<string, StoredVideoJob>();
@@ -331,6 +412,10 @@ export async function generateRealImage(
   const aspectRatio: ImageAspectRatio = VALID_IMAGE_RATIOS.has(input.aspectRatio as ImageAspectRatio)
     ? (input.aspectRatio as ImageAspectRatio)
     : '1:1';
+  const style: ImageStylePreset =
+    typeof input.style === 'string' && Object.prototype.hasOwnProperty.call(IMAGE_STYLE_DIRECTIVES, input.style)
+      ? (input.style as ImageStylePreset)
+      : 'auto';
 
   let parsedSource: { data: string; mimeType: string } | null = null;
   if (typeof input.sourceImageDataUrl === 'string' && input.sourceImageDataUrl.trim()) {
@@ -344,6 +429,8 @@ export async function generateRealImage(
       };
     }
   }
+
+  const styledPrompt = composeStyledImagePrompt(prompt, style, Boolean(parsedSource));
 
   if (provider === 'openai') {
     const personalKey = typeof input.userOpenaiKey === 'string' ? input.userOpenaiKey.trim() : '';
@@ -380,7 +467,7 @@ export async function generateRealImage(
         },
         body: JSON.stringify({
           model: 'gpt-image-1',
-          prompt,
+          prompt: styledPrompt,
           size: sizeMap[aspectRatio] || '1024x1024',
           quality: quality === 'hd' ? 'high' : 'medium',
         }),
@@ -416,6 +503,7 @@ export async function generateRealImage(
         model: 'gpt-image-1',
         keySource,
         aspectRatio,
+        style,
         mimeType: 'image/png',
         imageDataUrl: `data:image/png;base64,${b64}`,
         caption: data.data?.[0]?.revised_prompt,
@@ -465,7 +553,7 @@ export async function generateRealImage(
         },
       });
     }
-    parts.push({ text: prompt });
+    parts.push({ text: styledPrompt });
 
     const response = await ai.models.generateContent({
       model,
@@ -508,6 +596,7 @@ export async function generateRealImage(
       model,
       keySource,
       aspectRatio,
+      style,
       imageDataUrl,
       mimeType,
       caption: caption.trim() || undefined,
@@ -874,6 +963,177 @@ export async function pollRealVideoJob(input: {
       status: mapped.status,
       code: mapped.code,
       provider: job.provider,
+      error: mapped.message,
+      requiresPaidKey: mapped.requiresPaidKey,
+    };
+  }
+}
+
+/**
+ * Generates a structured, scene-by-scene AI video production plan (camera movement,
+ * subject action, lighting, audio cues, reference frame prompt, and provider-ready video prompt)
+ * using Gemini 4 Hydrogen with strict JSON schema output.
+ */
+export async function generateVideoProductionPlan(input: {
+  prompt: string;
+  aspectRatio?: VideoAspectRatio;
+  sceneCount?: number;
+  visualStyle?: string;
+  userGeminiKey?: string;
+}): Promise<VideoProductionPlanResult | MediaErrorResult> {
+  const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
+  if (prompt.length < 4 || prompt.length > 2000) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_PROMPT',
+      error: 'Please enter a video concept between 4 and 2,000 characters.',
+    };
+  }
+
+  const aspectRatio: VideoAspectRatio = VALID_VIDEO_RATIOS.has(input.aspectRatio as VideoAspectRatio)
+    ? (input.aspectRatio as VideoAspectRatio)
+    : '16:9';
+  const sceneCount = Math.min(6, Math.max(2, Math.round(Number(input.sceneCount) || 4)));
+  const styleHint =
+    typeof input.visualStyle === 'string' && input.visualStyle.trim()
+      ? input.visualStyle.trim().slice(0, 120)
+      : 'cinematic film-grade realism';
+
+  const personalKey = typeof input.userGeminiKey === 'string' ? input.userGeminiKey.trim() : '';
+  const serverKey = (process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = personalKey || serverKey;
+  const keySource = personalKey ? 'personal_byok' : 'server_configured';
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      provider: 'gemini',
+      error: 'No Gemini API key is configured for AI Video Production Planning.',
+      setupHint: 'Connect a personal Gemini API key in Settings (or configure GEMINI_API_KEY on the server).',
+    };
+  }
+
+  const model = 'gemini-4-hydrogen';
+  const ai = createGeminiClient(apiKey);
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: `Create a cohesive, production-ready ${sceneCount}-scene video production plan for the following concept:
+
+Concept: ${prompt}
+Target Aspect Ratio: ${aspectRatio}
+Visual Style: ${styleHint}
+
+Requirements:
+- Keep strict visual, lighting, character, and wardrobe/object continuity across all ${sceneCount} scenes.
+- Every scene must specify exact camera movement, subject action, lighting, environment, sound/audio cue, a concise still reference-frame prompt (for image generation), and a rich video-generation prompt (for Gemini Omni Flash or Flow video).
+- Keep each scene duration between 4 and 8 seconds.`,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            logline: { type: Type.STRING },
+            visualStyle: { type: Type.STRING },
+            colorPalette: { type: Type.STRING },
+            scenes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  sceneNumber: { type: Type.INTEGER },
+                  title: { type: Type.STRING },
+                  durationSec: { type: Type.INTEGER },
+                  cameraMove: { type: Type.STRING },
+                  subjectAction: { type: Type.STRING },
+                  lighting: { type: Type.STRING },
+                  environment: { type: Type.STRING },
+                  audioCue: { type: Type.STRING },
+                  referenceFramePrompt: { type: Type.STRING },
+                  videoPrompt: { type: Type.STRING },
+                },
+                required: [
+                  'sceneNumber',
+                  'title',
+                  'durationSec',
+                  'cameraMove',
+                  'subjectAction',
+                  'lighting',
+                  'environment',
+                  'audioCue',
+                  'referenceFramePrompt',
+                  'videoPrompt',
+                ],
+              },
+            },
+          },
+          required: ['title', 'logline', 'visualStyle', 'colorPalette', 'scenes'],
+        },
+      },
+    });
+
+    const rawText = (response.text || '').trim();
+    const parsed = JSON.parse(rawText) as {
+      title?: string;
+      logline?: string;
+      visualStyle?: string;
+      colorPalette?: string;
+      scenes?: VideoProductionScene[];
+    };
+
+    const scenes: VideoProductionScene[] = Array.isArray(parsed.scenes)
+      ? parsed.scenes.slice(0, 6).map((s, idx) => ({
+          sceneNumber: Number(s.sceneNumber) || idx + 1,
+          title: String(s.title || `Scene ${idx + 1}`).slice(0, 120),
+          durationSec: Math.min(10, Math.max(4, Math.round(Number(s.durationSec) || 6))),
+          cameraMove: String(s.cameraMove || 'Slow cinematic dolly forward').slice(0, 220),
+          subjectAction: String(s.subjectAction || '').slice(0, 320),
+          lighting: String(s.lighting || '').slice(0, 220),
+          environment: String(s.environment || '').slice(0, 240),
+          audioCue: String(s.audioCue || '').slice(0, 220),
+          referenceFramePrompt: String(s.referenceFramePrompt || prompt).slice(0, 600),
+          videoPrompt: String(s.videoPrompt || prompt).slice(0, 800),
+        }))
+      : [];
+
+    if (scenes.length === 0) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'PROVIDER_ERROR',
+        provider: 'gemini',
+        error: 'The planner returned an empty scene list. Please try rephrasing your video concept.',
+      };
+    }
+
+    const totalDurationSec = scenes.reduce((sum, s) => sum + s.durationSec, 0);
+
+    return {
+      ok: true,
+      provider: 'gemini',
+      model,
+      keySource,
+      title: String(parsed.title || 'Untitled Video Production').slice(0, 120),
+      logline: String(parsed.logline || prompt).slice(0, 360),
+      visualStyle: String(parsed.visualStyle || styleHint).slice(0, 180),
+      colorPalette: String(parsed.colorPalette || 'Cinematic balanced grade').slice(0, 180),
+      aspectRatio,
+      totalDurationSec,
+      scenes,
+      createdAt: Date.now(),
+    };
+  } catch (err) {
+    const mapped = sanitizeProviderError(err, apiKey);
+    return {
+      ok: false,
+      status: mapped.status,
+      code: mapped.code,
+      provider: 'gemini',
       error: mapped.message,
       requiresPaidKey: mapped.requiresPaidKey,
     };

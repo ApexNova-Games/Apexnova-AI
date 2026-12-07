@@ -79,8 +79,8 @@ function extractInlineScripts(html: string): Array<{ index: number; code: string
     const attrs = match[1] || '';
     const code = (match[2] || '').trim();
     if (!code) continue;
-    // Skip JSON-LD or data script blocks
-    if (/type\s*=\s*["']application\/(ld\+json|json)["']/i.test(attrs)) continue;
+    // Skip JSON-LD, JSON data, and ES module importmap blocks
+    if (/type\s*=\s*["'](application\/(ld\+json|json)|importmap)["']/i.test(attrs)) continue;
     // Skip external src scripts
     if (/\bsrc\s*=/i.test(attrs)) continue;
     const isModule = /type\s*=\s*["']module["']/i.test(attrs);
@@ -88,6 +88,13 @@ function extractInlineScripts(html: string): Array<{ index: number; code: string
     results.push({ index: idx, code, isModule });
   }
   return results;
+}
+
+function stripEsmModuleHeadersForV8Check(code: string): string {
+  return code
+    .replace(/^\s*import\s+(?:[\s\S]*?\s+from\s+)?['"][^'"]+['"]\s*;?/gm, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/^\s*export\s+default\s+/gm, 'void ')
+    .replace(/^\s*export\s+(?=(?:const|let|var|function|class|async\s+function)\b)/gm, '');
 }
 
 export function isLikelyGameProject(prompt: string, files: VerifierStudioFile[]): boolean {
@@ -187,14 +194,24 @@ export function verifyStudioProject(
     });
   }
 
-  // 3. Sandbox ES module import/export safety check (srcDoc non-module scripts crash on `import`/`export`)
+  // 3. Sandbox ES module import/export safety check
+  // ES modules are explicitly supported when index.html declares an importmap or type="module" script tag (e.g., Three.js 3D sites).
+  const htmlUsesEsModules = Boolean(
+    htmlFile &&
+      (/<script\b[^>]*type\s*=\s*["']importmap["']/i.test(htmlFile.content) ||
+        /<script\b[^>]*type\s*=\s*["']module["']/i.test(htmlFile.content))
+  );
   const esmViolations: string[] = [];
+  const esmModuleFiles = new Set<string>();
   for (const jf of jsFiles) {
     const hasEsm =
       /^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?['"][^'"]+['"]/m.test(jf.content) ||
       /^\s*export\s+(?:default\s+|const\s+|let\s+|var\s+|function\s+|class\s+|\{)/m.test(jf.content);
     if (hasEsm) {
-      esmViolations.push(jf.path);
+      esmModuleFiles.add(jf.path);
+      if (!htmlUsesEsModules) {
+        esmViolations.push(jf.path);
+      }
     }
   }
   if (esmViolations.length > 0) {
@@ -202,14 +219,17 @@ export function verifyStudioProject(
       id: 'sandbox-module-compat',
       label: 'Sandbox Script Compatibility',
       status: 'fail',
-      detail: `ES module import/export found in ${esmViolations.join(', ')} — non-module sandbox scripts require global window namespace or plain scripts.`,
+      detail: `ES module import/export found in ${esmViolations.join(', ')} — declare <script type="module"> + importmap or use plain scripts.`,
     });
   } else {
     checks.push({
       id: 'sandbox-module-compat',
       label: 'Sandbox Script Compatibility',
       status: 'pass',
-      detail: 'Zero unsupported ES import/export syntax in browser scripts.',
+      detail:
+        esmModuleFiles.size > 0
+          ? `ES module script(s) (${Array.from(esmModuleFiles).join(', ')}) properly paired with HTML module/importmap declarations.`
+          : 'Zero unsupported ES import/export syntax in browser scripts.',
     });
   }
 
@@ -218,10 +238,12 @@ export function verifyStudioProject(
   let checkedScripts = 0;
 
   for (const jf of jsFiles) {
-    // Skip V8 classic-script parse error if already flagged as ESM
     if (esmViolations.includes(jf.path)) continue;
     checkedScripts += 1;
-    const res = checkJavaScriptSyntax(jf.content, jf.path);
+    const codeToCheck = esmModuleFiles.has(jf.path)
+      ? stripEsmModuleHeadersForV8Check(jf.content)
+      : jf.content;
+    const res = checkJavaScriptSyntax(codeToCheck, jf.path);
     if (!res.ok && res.error) {
       syntaxErrors.push(res.error);
     }
@@ -230,9 +252,11 @@ export function verifyStudioProject(
   if (htmlFile) {
     const inlineScripts = extractInlineScripts(htmlFile.content);
     for (const inline of inlineScripts) {
-      if (inline.isModule) continue;
       checkedScripts += 1;
-      const res = checkJavaScriptSyntax(inline.code, `${htmlFile.path}#script-${inline.index}`);
+      const codeToCheck = inline.isModule
+        ? stripEsmModuleHeadersForV8Check(inline.code)
+        : inline.code;
+      const res = checkJavaScriptSyntax(codeToCheck, `${htmlFile.path}#script-${inline.index}`);
       if (!res.ok && res.error) {
         syntaxErrors.push(res.error);
       }

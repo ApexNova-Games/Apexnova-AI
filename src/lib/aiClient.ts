@@ -84,100 +84,368 @@ export function setFounderCodeToken(token: string): void {
   }
 }
 
+const FOUNDER_OFFLINE_VERIFIER_KEY = 'apexnova_founder_offline_verifier_v1';
+const FOUNDER_OFFLINE_SESSION_KEY = 'apexnova_founder_offline_session_v1';
+const FOUNDER_PBKDF2_ITERATIONS = 120000;
+const TRIVIAL_FOUNDER_CODES = new Set([
+  '000000',
+  '111111',
+  '123456',
+  '654321',
+  '1234567',
+  '12345678',
+  '00000000',
+  '11111111',
+]);
+
+interface StoredOfflineFounderVerifier {
+  saltHex: string;
+  hashHex: string;
+  iterations: number;
+  cachedAt: number;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.trim();
+  const out = new Uint8Array(Math.floor(clean.length / 2));
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+  }
+  return out;
+}
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function deriveOfflineFounderHash(
+  code: string,
+  saltHex: string,
+  iterations = FOUNDER_PBKDF2_ITERATIONS
+): Promise<string> {
+  const subtle = typeof globalThis !== 'undefined' ? globalThis.crypto?.subtle : undefined;
+  if (!subtle) {
+    throw new Error('Web Crypto API unavailable for offline verification.');
+  }
+  const enc = new TextEncoder();
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    enc.encode(`apexnova-founder-offline:${code.trim()}`),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+  const saltBytes = hexToBytes(saltHex);
+  const bits = await subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes.buffer as ArrayBuffer,
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+function readOfflineFounderVerifier(): StoredOfflineFounderVerifier | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(FOUNDER_OFFLINE_VERIFIER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredOfflineFounderVerifier>;
+    if (
+      typeof parsed.saltHex === 'string' &&
+      parsed.saltHex.length >= 16 &&
+      typeof parsed.hashHex === 'string' &&
+      parsed.hashHex.length === 64
+    ) {
+      return {
+        saltHex: parsed.saltHex,
+        hashHex: parsed.hashHex,
+        iterations:
+          typeof parsed.iterations === 'number' && parsed.iterations >= 10000
+            ? parsed.iterations
+            : FOUNDER_PBKDF2_ITERATIONS,
+        cachedAt: typeof parsed.cachedAt === 'number' ? parsed.cachedAt : Date.now(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function persistOfflineFounderVerifier(code: string): Promise<void> {
+  if (typeof window === 'undefined' || !globalThis.crypto?.getRandomValues || !globalThis.crypto?.subtle) {
+    return;
+  }
+  try {
+    const salt = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(salt);
+    const saltHex = bytesToHex(salt);
+    const hashHex = await deriveOfflineFounderHash(code, saltHex, FOUNDER_PBKDF2_ITERATIONS);
+    const payload: StoredOfflineFounderVerifier = {
+      saltHex,
+      hashHex,
+      iterations: FOUNDER_PBKDF2_ITERATIONS,
+      cachedAt: Date.now(),
+    };
+    window.localStorage.setItem(FOUNDER_OFFLINE_VERIFIER_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function setOfflineFounderSessionActive(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) {
+      window.localStorage.setItem(
+        FOUNDER_OFFLINE_SESSION_KEY,
+        JSON.stringify({ unlocked: true, updatedAt: Date.now() })
+      );
+    } else {
+      window.localStorage.removeItem(FOUNDER_OFFLINE_SESSION_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function hasOfflineFounderVerifier(): boolean {
+  return readOfflineFounderVerifier() !== null;
+}
+
+export function hasActiveOfflineFounderSession(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage.getItem(FOUNDER_OFFLINE_SESSION_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { unlocked?: boolean };
+    return Boolean(parsed.unlocked);
+  } catch {
+    return false;
+  }
+}
+
+function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
 export async function fetchFounderCodeStatus(): Promise<{
   ok: boolean;
   configured: boolean;
   canClaim: boolean;
   unlocked: boolean;
+  offline?: boolean;
 }> {
-  const headers: Record<string, string> = {};
-  const founderToken = getFounderCodeToken();
-  if (founderToken) {
-    headers['X-Apex-Founder-Token'] = founderToken;
+  if (isBrowserOffline()) {
+    const hasVerifier = hasOfflineFounderVerifier();
+    return {
+      ok: true,
+      configured: hasVerifier,
+      canClaim: !hasVerifier,
+      unlocked: hasActiveOfflineFounderSession(),
+      offline: true,
+    };
   }
-  const res = await apiFetch('/api/auth/founder-code/status', {
-    method: 'GET',
-    credentials: 'include',
-    headers,
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    configured?: boolean;
-    canClaim?: boolean;
-    unlocked?: boolean;
-  };
-  return {
-    ok: Boolean(res.ok && data.ok),
-    configured: Boolean(data.configured),
-    canClaim: Boolean(data.canClaim),
-    unlocked: Boolean(data.unlocked),
-  };
+  try {
+    const headers: Record<string, string> = {};
+    const founderToken = getFounderCodeToken();
+    if (founderToken) {
+      headers['X-Apex-Founder-Token'] = founderToken;
+    }
+    const res = await apiFetch('/api/auth/founder-code/status', {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      configured?: boolean;
+      canClaim?: boolean;
+      unlocked?: boolean;
+    };
+    if (res.ok && data.ok) {
+      if (data.unlocked) {
+        setOfflineFounderSessionActive(true);
+      }
+      return {
+        ok: true,
+        configured: Boolean(data.configured),
+        canClaim: Boolean(data.canClaim),
+        unlocked: Boolean(data.unlocked) || hasActiveOfflineFounderSession(),
+      };
+    }
+    throw new Error('Founder status unreachable');
+  } catch {
+    const hasVerifier = hasOfflineFounderVerifier();
+    return {
+      ok: true,
+      configured: hasVerifier,
+      canClaim: !hasVerifier,
+      unlocked: hasActiveOfflineFounderSession(),
+      offline: true,
+    };
+  }
 }
 
 export async function claimFounderCode(code: string): Promise<{
   ok: boolean;
   unlocked?: boolean;
   claimed?: boolean;
+  offlineVerified?: boolean;
   sessionToken?: string;
   error?: string;
 }> {
-  const res = await apiFetch('/api/auth/founder-code/claim', {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    body: JSON.stringify({ code }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    unlocked?: boolean;
-    claimed?: boolean;
-    sessionToken?: string;
-    error?: string;
-  };
-  if (res.ok && data.ok && data.sessionToken) {
-    setFounderCodeToken(data.sessionToken);
-    return { ok: true, unlocked: true, claimed: true, sessionToken: data.sessionToken };
+  const cleanCode = code.trim();
+  if (!/^\d{6,8}$/.test(cleanCode)) {
+    return { ok: false, error: 'Founder Code must be 6 to 8 digits.' };
   }
-  return { ok: false, error: data.error || 'Could not save Founder Code.' };
+  if (TRIVIAL_FOUNDER_CODES.has(cleanCode)) {
+    return { ok: false, error: 'Please choose a stronger non-trivial 6–8 digit Founder Code.' };
+  }
+
+  if (!isBrowserOffline()) {
+    try {
+      const res = await apiFetch('/api/auth/founder-code/claim', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ code: cleanCode }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        unlocked?: boolean;
+        claimed?: boolean;
+        sessionToken?: string;
+        error?: string;
+      };
+      if (res.ok && data.ok && data.sessionToken) {
+        setFounderCodeToken(data.sessionToken);
+        await persistOfflineFounderVerifier(cleanCode);
+        setOfflineFounderSessionActive(true);
+        return { ok: true, unlocked: true, claimed: true, sessionToken: data.sessionToken };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        return { ok: false, error: data.error || 'Could not save Founder Code.' };
+      }
+    } catch {
+      // Network unreachable — fall through to secure PBKDF2-SHA256 offline claim below
+    }
+  }
+
+  try {
+    await persistOfflineFounderVerifier(cleanCode);
+    setOfflineFounderSessionActive(true);
+    setFounderCodeToken('offline-founder-session');
+    return {
+      ok: true,
+      unlocked: true,
+      claimed: true,
+      offlineVerified: true,
+      sessionToken: 'offline-founder-session',
+    };
+  } catch {
+    return { ok: false, error: 'Could not save offline Founder Code on this browser.' };
+  }
 }
 
 export async function verifyFounderCode(code: string): Promise<{
   ok: boolean;
   unlocked?: boolean;
+  offlineVerified?: boolean;
   sessionToken?: string;
   error?: string;
 }> {
-  const res = await apiFetch('/api/auth/founder-code/verify', {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    body: JSON.stringify({ code }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    unlocked?: boolean;
-    sessionToken?: string;
-    error?: string;
-  };
-  if (res.ok && data.ok && data.sessionToken) {
-    setFounderCodeToken(data.sessionToken);
-    return { ok: true, unlocked: true, sessionToken: data.sessionToken };
+  const cleanCode = code.trim();
+  if (!/^\d{6,8}$/.test(cleanCode)) {
+    return { ok: false, error: 'Founder Code must be 6 to 8 digits.' };
   }
-  return { ok: false, error: data.error || 'Invalid Founder Code.' };
+
+  if (!isBrowserOffline()) {
+    try {
+      const res = await apiFetch('/api/auth/founder-code/verify', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ code: cleanCode }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        unlocked?: boolean;
+        sessionToken?: string;
+        error?: string;
+      };
+      if (res.ok && data.ok && data.sessionToken) {
+        setFounderCodeToken(data.sessionToken);
+        await persistOfflineFounderVerifier(cleanCode);
+        setOfflineFounderSessionActive(true);
+        return { ok: true, unlocked: true, sessionToken: data.sessionToken };
+      }
+      if (res.status === 401 || res.status === 403 || res.status === 400) {
+        return { ok: false, error: data.error || 'Invalid Founder Code.' };
+      }
+    } catch {
+      // Network unreachable — fall through to local PBKDF2-SHA256 verification below
+    }
+  }
+
+  const stored = readOfflineFounderVerifier();
+  if (!stored) {
+    return {
+      ok: false,
+      error:
+        'Offline verifier not cached on this device yet. Unlock once while online (or set an offline Founder Code) to enable offline verification.',
+    };
+  }
+
+  try {
+    const derivedHex = await deriveOfflineFounderHash(cleanCode, stored.saltHex, stored.iterations);
+    if (constantTimeEqualHex(derivedHex, stored.hashHex)) {
+      setOfflineFounderSessionActive(true);
+      setFounderCodeToken('offline-founder-session');
+      return {
+        ok: true,
+        unlocked: true,
+        offlineVerified: true,
+        sessionToken: 'offline-founder-session',
+      };
+    }
+    return { ok: false, error: 'Invalid Founder Code.' };
+  } catch {
+    return { ok: false, error: 'Could not verify Founder Code offline on this device.' };
+  }
 }
 
 export async function logoutFounderCode(): Promise<void> {
   setFounderCodeToken('');
-  await apiFetch('/api/auth/founder-code/logout', {
-    method: 'POST',
-    credentials: 'include',
-  }).catch(() => undefined);
+  setOfflineFounderSessionActive(false);
+  if (!isBrowserOffline()) {
+    await apiFetch('/api/auth/founder-code/logout', {
+      method: 'POST',
+      credentials: 'include',
+    }).catch(() => undefined);
+  }
 }
 
 export interface GuestQuotaInfo {
@@ -272,6 +540,7 @@ export interface StreamChatRequest {
   onDelta: (delta: string) => void;
   onStatus?: (step: { label: string; detail?: string }) => void;
   onThinking?: (note: string) => void;
+  onRouting?: (routing: ActiveRoutingInfo) => void;
   onSources: (sources: SourceCitation[]) => void;
   onGuestQuota?: (quota: GuestQuotaInfo) => void;
   onGuestLimitReached?: (quota: GuestQuotaInfo, message: string) => void;
@@ -283,6 +552,45 @@ export interface StreamChatRequest {
     guestQuota?: GuestQuotaInfo;
   }) => void;
   onError: (message: string) => void;
+}
+
+export interface ActiveRoutingInfo {
+  taskType: string;
+  taskLabel: string;
+  provider: string;
+  model: string;
+  modelLabel: string;
+  thinkingLevel?: string;
+  toolsActive: string[];
+  keySource: 'personal_byok' | 'server_configured' | 'unconfigured';
+  rationale: string;
+  downgraded: boolean;
+  downgradeReason?: string;
+}
+
+export interface StudioSandboxTestCase {
+  name: string;
+  passed: boolean;
+  durationMs: number;
+  error?: string;
+}
+
+export interface StudioSandboxExecutionResult {
+  ok: boolean;
+  executed: boolean;
+  executionMode: 'isolated_vm_sandbox';
+  entryFile: string;
+  durationMs: number;
+  stdout: string[];
+  stderr: string[];
+  returnValue?: string;
+  testsPassed: number;
+  testsFailed: number;
+  testResults: StudioSandboxTestCase[];
+  error?: string;
+  stack?: string;
+  securityBlocks: string[];
+  limitations: string[];
 }
 
 let lastClientWarmupAt = 0;
@@ -567,6 +875,8 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
           });
         } else if (currentEvent === 'thinking' && typeof parsed.note === 'string') {
           req.onThinking?.(parsed.note);
+        } else if (currentEvent === 'routing' && typeof parsed.model === 'string') {
+          req.onRouting?.(parsed as ActiveRoutingInfo);
         } else if (currentEvent === 'sources' && Array.isArray(parsed.sources)) {
           req.onSources(parsed.sources);
         } else if (currentEvent === 'quota' && typeof parsed.remaining === 'number') {
@@ -969,6 +1279,23 @@ export async function requestStudioCodeAssist(params: {
     throw new Error(data.error || 'ApexNova Studio request failed.');
   }
   return data as StudioAIResponse;
+}
+
+export async function executeStudioCodeInSandbox(params: {
+  files: StudioFile[];
+  entryFile?: string;
+  timeoutMs?: number;
+}): Promise<StudioSandboxExecutionResult> {
+  const res = await apiFetch('/api/studio/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<StudioSandboxExecutionResult>;
+  if (!res.ok && !data.executed) {
+    throw new Error(data.error || 'Sandbox execution request failed.');
+  }
+  return data as StudioSandboxExecutionResult;
 }
 
 export async function downloadStudioProjectZip(

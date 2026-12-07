@@ -15,6 +15,7 @@
     "validate:release": "node scripts/validate-release.mjs --mode=artifacts",
     "release:prepare": "bash scripts/prepare-github-release.sh",
     "test": "node --test tests/apexnova.test.mjs",
+    "benchmark": "node scripts/run-benchmarks.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js release",
     "lint": "tsc --noEmit"

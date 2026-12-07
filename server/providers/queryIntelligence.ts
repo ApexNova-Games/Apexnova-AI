@@ -10,6 +10,7 @@ export interface QueryIntelligenceResult {
   needsCodeVerify: boolean;
   isGameRequest: boolean;
   isWebBuildRequest: boolean;
+  is3DWebsiteRequest: boolean;
   recommendedModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
   recommendedThinking: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   exactVerificationHint: string | null;
@@ -226,9 +227,9 @@ export function buildExactVerificationHint(message: string): string | null {
   const trimmed = message.trim();
   if (!trimmed || trimmed.length > 360) return null;
 
-  // 1. Classic character-count trap: e.g. "how many r's are in strawberry?"
+  // 1. Classic character-count trap: e.g. "how many r's are in strawberry?" or "how many letter r are in strawberry?"
   const charCountMatch = trimmed.match(
-    /how many\s+['"`]?([a-z])['"`]?(?:'s|s)?\s+(?:are\s+)?in\s+(?:the\s+word\s+)?['"`]?([a-z\-]{2,48})['"`]?/i
+    /how many\s+(?:(?:the\s+)?(?:letters?|characters?)\s+)?['"`]?([a-z])['"`]?(?:'s|s)?\s+(?:are\s+)?in\s+(?:the\s+word\s+)?['"`]?([a-z\-]{2,48})['"`]?/i
   );
   if (charCountMatch) {
     const letter = charCountMatch[1].toLowerCase();
@@ -354,6 +355,22 @@ export function detectWebBuildIntent(message: string): boolean {
   );
 }
 
+export function detect3DWebsiteIntent(message: string): boolean {
+  const lower = message.toLowerCase();
+  const mentions3D =
+    /\b(3d\s+website|3d\s+site|3d\s+landing|3d\s+portfolio|3d\s+product|3d\s+showcase|3d\s+storefront|3d\s+brand|webild|three\.?js|webgl\s+website|interactive\s+3d|3d\s+hero|3d\s+tunnel)\b/i.test(
+      lower
+    ) ||
+    (/\b3d\b/i.test(lower) &&
+      /\b(website|site|landing\s?page|portfolio|storefront|product\s?page|showcase|brand|hero)\b/i.test(
+        lower
+      ));
+  const hasBuildVerb = /\b(make|build|create|code|write|design|generate|develop|customize|turn|rebrand|clone)\b/i.test(
+    lower
+  );
+  return mentions3D && (hasBuildVerb || /\b(3d\s+website|webild)\b/i.test(lower));
+}
+
 export function detectCodeVerifyIntent(message: string): boolean {
   return (
     /\b(typescript|javascript|python|rust|golang|java\b|c\+\+|sql|react|nextjs|next\.js|node\.js|express|docker|kubernetes|graphql|regex|debug|fix this bug|stack trace|exception|syntax error|refactor|optimize|algorithm|data structure|big-o|unit test|api endpoint|webhook|authentication|jwt|oauth|css grid|tailwind)\b/i.test(
@@ -393,7 +410,8 @@ export function analyzeQueryIntelligence(params: {
 }): QueryIntelligenceResult {
   const trimmed = params.message.trim();
   const isGameRequest = detectGameBuildIntent(trimmed);
-  const isWebBuildRequest = !isGameRequest && detectWebBuildIntent(trimmed);
+  const is3DWebsiteRequest = !isGameRequest && detect3DWebsiteIntent(trimmed);
+  const isWebBuildRequest = !isGameRequest && (is3DWebsiteRequest || detectWebBuildIntent(trimmed));
   const hasUrls = trimmed.includes('http') && /https?:\/\/[^\s]+/i.test(trimmed);
   const needsCodeVerify =
     isGameRequest || isWebBuildRequest || params.mode === 'coding' || detectCodeVerifyIntent(trimmed);
@@ -534,6 +552,8 @@ export function analyzeQueryIntelligence(params: {
     ? 'Frontier XHIGH Reasoning'
     : isGameRequest
     ? 'AAA Game Architect'
+    : is3DWebsiteRequest
+    ? 'Webild-Grade 3D WebGL Architect'
     : isWebBuildRequest
     ? 'Live WebForge Builder'
     : recommendedModel === 'gemini-3.1-flash-lite'
@@ -548,6 +568,7 @@ export function analyzeQueryIntelligence(params: {
     needsCodeVerify,
     isGameRequest,
     isWebBuildRequest,
+    is3DWebsiteRequest,
     recommendedModel,
     recommendedThinking,
     exactVerificationHint,

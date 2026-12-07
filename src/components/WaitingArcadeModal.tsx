@@ -16,6 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import shootingStarImaxImg from '../assets/images/shooting_star_imax_1796394569197.jpg';
 
 export type ArcadeGameId = 'blaster' | 'runner' | 'snake' | '2048' | 'shooting3d';
 
@@ -1323,33 +1324,42 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
             <Nova2048Game onBestChange={() => setBestTick((v) => v + 1)} onEarnXp={onEarnXp} />
           )}
           {activeGame === 'shooting3d' && onOpenShootingStar3D && (
-            <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#070E20] p-5 sm:p-6 text-center space-y-4">
-              <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 flex items-center justify-center shadow-lg">
-                <Flame className="w-7 h-7 text-white" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <div className="text-[11px] font-semibold text-orange-500 dark:text-orange-300">
-                  Waiting Lounge · Interactive 3D Experience
+            <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#070E20] overflow-hidden text-center">
+              <div className="relative h-44 sm:h-52 w-full overflow-hidden bg-black">
+                <img
+                  src={shootingStarImaxImg}
+                  alt="SS-01 to SS-07 Shooting Star interactive 3D game cutscene"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#070E20] via-[#070E20]/30 to-transparent" />
+                <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-left">
+                  <div>
+                    <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-orange-300">
+                      Interactive Game Cutscene · 7 Acts
+                    </div>
+                    <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                      Shooting Star 3D (SS-01 – SS-07)
+                    </h3>
+                  </div>
                 </div>
-                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                  Shooting Star 3D (SS-01 – SS-07)
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-[#9BB0D4] leading-relaxed">
-                  Watch the 7-act galactic orbital cutscene, switch stations SS-01 through SS-07, and free-roam Earth while ApexNova AI prepares your answer in the background. Opens with a dedicated 3D loader so you can return to chat anytime.
-                </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenShootingStar3D();
-                  }}
-                  className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-500 hover:brightness-110 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-md transition-all"
-                >
-                  <Flame className="w-4 h-4 shrink-0" />
-                  <span>Launch Shooting Star 3D</span>
-                </button>
+              <div className="p-5 space-y-4">
+                <p className="text-xs text-slate-600 dark:text-[#9BB0D4] leading-relaxed max-w-md mx-auto">
+                  Play the interactive 7-act galactic cutscene right inside the Games Lounge — switch stations SS-01 through SS-07, enter inside Earth, and free-roam space while ApexNova AI works in the background.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenShootingStar3D();
+                    }}
+                    className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-500 hover:brightness-110 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-md transition-all"
+                  >
+                    <Flame className="w-4 h-4 shrink-0" />
+                    <span>Play SS-01 – SS-07 Game Cutscene</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

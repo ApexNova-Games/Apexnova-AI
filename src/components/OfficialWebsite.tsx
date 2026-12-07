@@ -2,6 +2,14 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { AnimatePresence, motion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import { apiFetch } from '../lib/apiBase';
+import { WEB_3D_TEMPLATES } from '../data/web3dTemplates';
+
+const Apex3DProductStage = lazy(() =>
+  import('./Apex3DProductStage').then((m) => ({ default: m.Apex3DProductStage }))
+);
+const Apex3DShowcaseTunnel = lazy(() =>
+  import('./Apex3DShowcaseTunnel').then((m) => ({ default: m.Apex3DShowcaseTunnel }))
+);
 import {
   ArrowLeft,
   ArrowRight,
@@ -104,10 +112,6 @@ import socialCallsImg from '../assets/images/social_calls_photoreal_179639201524
 import innovationsAtelierImg from '../assets/images/apex_innovations_atelier_1796048438424.jpg';
 import socialMessengerImg from '../assets/images/social_messenger_photoreal_1796392017724.jpg';
 
-const Website3DShowcase = lazy(() =>
-  import('./Website3DShowcase').then((m) => ({ default: m.Website3DShowcase }))
-);
-
 interface ContactInquiryItem {
   id: string;
   name: string;
@@ -127,6 +131,7 @@ export interface OfficialWebsiteProps {
   onOpenSignIn: () => void;
   onOpenCreatorHub?: () => void;
   onOpenMultiplayerHub?: (tab?: 'friends' | 'servers' | 'announcements' | 'showcase' | 'rewards') => void;
+  onOpen3DStudio?: (templateId?: string) => void;
   isDark: boolean;
   onToggleTheme: () => void;
   user: User | null;
@@ -225,6 +230,7 @@ const MODE_VISUALS: Record<
 };
 
 const NAV_LINKS: Array<{ label: string; route: Exclude<WebsiteRoute, '/app'> }> = [
+  { label: 'Home 3D', route: '/' },
   { label: 'Features', route: '/features' },
   { label: 'About', route: '/about' },
   { label: 'Insights', route: '/insights' },
@@ -258,6 +264,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   onOpenSignIn,
   onOpenCreatorHub,
   onOpenMultiplayerHub,
+  onOpen3DStudio,
   isDark,
   onToggleTheme,
   user,
@@ -277,9 +284,6 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [copiedLaunchPitch, setCopiedLaunchPitch] = useState(false);
   const [heroPrompt, setHeroPrompt] = useState('');
-  const [heroVisualMode, setHeroVisualMode] = useState<'3d' | '2d'>('3d');
-  const [fullScreen3DOpen, setFullScreen3DOpen] = useState(false);
-  const [fullScreenAutoPlay, setFullScreenAutoPlay] = useState(false);
 
   const activeRegion = REGION_PROFILES[regionCode] ?? REGION_PROFILES.US;
 
@@ -553,39 +557,6 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
     onNavigate(target);
   };
 
-  const handleLaunchFrom3D = (opts: {
-    action: 'ai' | 'creator' | 'multiplayer' | 'contact';
-    mode?: AIModeId;
-    prompt?: string;
-  }) => {
-    playUiSound('open');
-    setFullScreen3DOpen(false);
-    if (opts.action === 'creator') {
-      if (onOpenCreatorHub) onOpenCreatorHub();
-      else onLaunchApp();
-      return;
-    }
-    if (opts.action === 'multiplayer') {
-      if (onOpenMultiplayerHub) onOpenMultiplayerHub('servers');
-      else onLaunchApp();
-      return;
-    }
-    if (opts.action === 'contact') {
-      onNavigate('/contact');
-      return;
-    }
-    onLaunchApp({ mode: opts.mode, prompt: opts.prompt, autoRun: Boolean(opts.prompt) });
-  };
-
-  useEffect(() => {
-    if (!fullScreen3DOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullScreen3DOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [fullScreen3DOpen]);
-
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#F8FAFD] dark:bg-[#050914] text-slate-900 dark:text-[#F4F7FC] selection:bg-[#2E7BFF]/25">
       {/* Strict 3-Zone Top Bar (Brand Wordmark · 5 Concise Text Nav Links · 1 Primary CTA) */}
@@ -631,17 +602,6 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
               className="text-sm font-medium whitespace-nowrap text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white transition-colors"
             >
               Plans
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playUiSound('open');
-                setFullScreen3DOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-[#1D64E8] dark:text-[#7EB0FF] hover:text-[#2E7BFF] dark:hover:text-white transition-colors"
-            >
-              <Orbit className="w-4 h-4" />
-              <span>3D World</span>
             </button>
           </nav>
 
@@ -729,18 +689,6 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                 >
                   Plans & Subscriptions
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    playUiSound('open');
-                    setFullScreen3DOpen(true);
-                  }}
-                  className="min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-left text-sm font-semibold text-[#1D64E8] dark:text-[#7EB0FF] hover:bg-slate-100 dark:hover:bg-[#131C33]"
-                >
-                  <Orbit className="w-4 h-4" />
-                  <span>Explore Full-Screen 3D World</span>
-                </button>
                 {!user && (
                   <button
                     type="button"
@@ -772,281 +720,301 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
         {/* ================= HOME PAGE (/) ================= */}
         {route === '/' && (
           <div>
-            {/* Hero Section — Razor-Sharp Architectural Gallery Depth */}
-            <section className="relative overflow-hidden pt-14 sm:pt-20 pb-16 sm:pb-24 px-4 sm:px-6">
-              {/* Crisp 1px Architectural Studio Grid (zero blurry smog) */}
-              <div
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  backgroundImage: isDark
-                    ? 'linear-gradient(to right, rgba(148,176,225,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,176,225,0.06) 1px, transparent 1px)'
-                    : 'linear-gradient(to right, rgba(30,64,175,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(30,64,175,0.05) 1px, transparent 1px)',
-                  backgroundSize: '56px 56px',
-                  maskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.2) 68%, transparent 100%)',
-                  WebkitMaskImage:
-                    'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.2) 68%, transparent 100%)',
-                }}
-                aria-hidden="true"
-              />
-              {/* Clean Overhead Studio Key Spotlight */}
-              <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-[420px]"
-                style={{
-                  background: isDark
-                    ? 'radial-gradient(ellipse 60% 70% at 50% 0%, rgba(56,118,255,0.16) 0%, transparent 72%)'
-                    : 'radial-gradient(ellipse 60% 70% at 50% 0%, rgba(46,123,255,0.09) 0%, transparent 70%)',
-                }}
-                aria-hidden="true"
-              />
-
-              <div className="relative max-w-6xl mx-auto">
-                <div className="max-w-3xl mx-auto text-center">
-                  <div className="inline-flex items-center gap-2 text-xs font-bold font-cinematic tracking-[0.26em] bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] bg-clip-text text-transparent uppercase">
-                    <span>{BRAND_CONFIG.productName} · ELECTRIC BLUE-PURPLE AI &amp; SOCIAL UNIVERSE</span>
+            {/* Flagship Full-Bleed Webild-Grade 100vh Interactive 3D Hero Stage — Exact 3D ApexNova Neon Robot Logo */}
+            <section className="relative overflow-hidden bg-[#04060e]">
+              <Suspense
+                fallback={
+                  <div className="min-h-[calc(100vh-64px)] w-full flex flex-col items-center justify-center bg-[#04060e] text-white px-6 text-center">
+                    <img
+                      src="/assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png"
+                      alt="ApexNova AI 3D Neon Robot Mascot"
+                      className="w-36 h-36 object-contain"
+                    />
+                    <p className="mt-4 text-xs uppercase tracking-[0.26em] text-[#5ce1ff]">
+                      Initializing 3D ApexNova Mascot Stage…
+                    </p>
                   </div>
+                }
+              >
+                <Apex3DProductStage
+                  fullBleed
+                  posterSrc="/assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png"
+                  tagline={BRAND_CONFIG.tagline}
+                  onLaunchApp={() => {
+                    playUiSound('open');
+                    onLaunchApp();
+                  }}
+                  onOpen3DStudio={() => {
+                    playUiSound('open');
+                    if (onOpen3DStudio) {
+                      onOpen3DStudio('headphones-3d');
+                    } else {
+                      onLaunchApp({
+                        mode: 'coding',
+                        prompt:
+                          'Build a Webild-grade full-bleed interactive Three.js 3D product launch website with composite multi-part 3D geometry, RoomEnvironment lighting, giant display typography behind the 3D subject, and live finish swatches.',
+                      });
+                    }
+                  }}
+                />
+              </Suspense>
+            </section>
 
-                  <h1
-                    className="mt-4 font-display text-4xl sm:text-5xl lg:text-[64px] font-bold tracking-tight leading-[1.05] text-slate-950 dark:text-white"
-                    style={{ textWrap: 'balance' }}
-                  >
-                    {BRAND_CONFIG.tagline}
-                  </h1>
-
-                  <p className="mt-5 text-base sm:text-lg text-slate-600 dark:text-[#B4C4E6] leading-relaxed max-w-2xl mx-auto">
-                    One bold, electric blue-purple platform uniting ultra-fast AI, <strong className="text-slate-900 dark:text-white">Unique @Usernames &amp; 1-on-1 Calling</strong>, <strong className="text-slate-900 dark:text-white">Camera Snap, Stickers &amp; Trusted Friends</strong>, <strong className="text-slate-900 dark:text-white">Infinite Creator Channels</strong>, and <strong className="text-slate-900 dark:text-white">True Offline Edge AI</strong>.
-                  </p>
-
-                  {/* Primary + Secondary + Blazing Shooting Star 3D CTAs */}
-                  <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiSound('open');
-                        onLaunchApp();
-                      }}
-                      className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] hover:brightness-110 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 transition-all shadow-[0_12px_34px_rgba(109,74,255,0.45)]"
-                    >
-                      <span>Start Using ApexNova AI</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiSound('open');
-                        setFullScreenAutoPlay(true);
-                        setFullScreen3DOpen(true);
-                      }}
-                      className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 transition-all shadow-[0_10px_32px_rgba(239,68,68,0.5)]"
-                    >
-                      <Flame className="w-4 h-4" />
-                      <span>Fire Shooting Star 3D (SS-01..07)</span>
-                    </button>
-
-                    {onOpenMultiplayerHub ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('open');
-                          onOpenMultiplayerHub('friends');
-                        }}
-                        className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-indigo-400/60 dark:border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-800 dark:text-indigo-100 text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <AtSign className="w-4 h-4 text-[#6D4AFF]" />
-                        <span>Claim @Username &amp; Friends</span>
-                      </button>
-                    ) : onOpenCreatorHub ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('open');
-                          onOpenCreatorHub();
-                        }}
-                        className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-indigo-400/50 dark:border-purple-500/40 bg-white/90 dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <Tv className="w-4 h-4 text-[#7C5CFF]" />
-                        <span>Explore Creator Channels</span>
-                      </button>
-                    ) : (
-                      <a
-                        href="/features"
-                        onClick={(e) => handleNavClick(e, '/features')}
-                        className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl border border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <span>Explore Features</span>
-                      </a>
-                    )}
-                  </div>
-
-                  {/* Interactive Quick-Try Live Prompt Launcher */}
-                  <form
-                    onSubmit={handleHeroPromptSubmit}
-                    className="mt-7 max-w-2xl mx-auto rounded-2xl border border-slate-200/90 dark:border-[#24355E] bg-white/95 dark:bg-[#0A1328]/95 p-2 shadow-lg shadow-blue-950/10 dark:shadow-blue-950/40"
-                  >
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                      <div className="relative flex-1">
-                        <Sparkles className="w-4 h-4 text-[#2E7BFF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={heroPrompt}
-                          onChange={(e) => setHeroPrompt(e.target.value)}
-                          placeholder="Ask ApexNova AI anything, build a game, or research live..."
-                          aria-label="Try a prompt in ApexNova AI"
-                          className="w-full h-11 pl-10 pr-3 rounded-xl bg-transparent text-sm text-slate-950 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#7D90B5] focus:outline-none"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        className="h-11 px-5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <span>Ask APEXNOVA</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-[#182545] flex flex-wrap items-center justify-center gap-1.5 px-1">
-                      {[
-                        {
-                          label: 'Build a Neon Game',
-                          mode: 'coding' as AIModeId,
-                          prompt:
-                            'Build a smooth single-file HTML5 neon space arcade game with keyboard and touch controls, high scores, and sound effects.',
-                        },
-                        {
-                          label: 'Live Web Research',
-                          mode: 'research' as AIModeId,
-                          prompt:
-                            'Compare the biggest breakthroughs in AI and renewable energy this year with verified citations.',
-                        },
-                        {
-                          label: 'Study Tutor',
-                          mode: 'study' as AIModeId,
-                          prompt:
-                            'Explain how neural networks learn step-by-step in simple language, then quiz me with 3 quick questions.',
-                        },
-                        {
-                          label: 'Contact Us',
-                          mode: null,
-                          prompt: '',
-                        },
-                      ].map((starter) => (
-                        <button
-                          key={starter.label}
-                          type="button"
-                          onClick={() => {
-                            playUiSound('click');
-                            if (starter.mode === null) {
-                              onNavigate('/contact');
-                            } else {
-                              onLaunchApp({
-                                mode: starter.mode,
-                                prompt: starter.prompt,
-                                autoRun: true,
-                              });
-                            }
-                          }}
-                          className="min-h-[34px] px-3 rounded-lg bg-slate-100/90 dark:bg-[#121D39] hover:bg-[#2E7BFF]/15 dark:hover:bg-[#2E7BFF]/25 text-slate-700 dark:text-[#C8D6F0] hover:text-[#1D64E8] dark:hover:text-white text-xs font-medium transition-colors"
-                        >
-                          {starter.label}
-                        </button>
-                      ))}
-                    </div>
-                  </form>
-
-                  {/* Clean typographic metadata strip — zero pills */}
-                  <p className="mt-6 text-xs sm:text-sm text-slate-500 dark:text-indigo-200/80">
-                    Unique @Usernames · Friends &amp; Trusted Stories · Camera Snap &amp; Custom Stickers · 1-Click Translation · {availableEngineCount} AI Engines · Infinite Creator Channels · Support: {BRAND_CONFIG.contact.email}
-                  </p>
+            {/* Interactive Quick-Try Live Prompt Launcher & Primary Actions Strip */}
+            <section className="relative py-12 sm:py-16 px-4 sm:px-6 border-t border-slate-200/80 dark:border-[#141E36] bg-white dark:bg-[#060a16]">
+              <div className="max-w-5xl mx-auto text-center">
+                <div className="inline-flex items-center gap-2 text-xs font-bold font-cinematic tracking-[0.26em] bg-gradient-to-r from-[#00d4ff] via-[#6D4AFF] to-[#ff2ad4] bg-clip-text text-transparent uppercase">
+                  <span>{BRAND_CONFIG.productName} · INTERACTIVE 3D AI &amp; STUDIO PLATFORM</span>
                 </div>
 
-                {/* Interactive 3D APEXNOVA Universe Hero Stage (with Instant 3D / 2D & Full-Screen 3D Mode Switcher) */}
-                <div className="mt-10 sm:mt-14 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0A1122]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('click');
-                          setHeroVisualMode('3d');
-                        }}
-                        className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                          heroVisualMode === '3d'
-                            ? 'bg-[#2E7BFF] text-white'
-                            : 'text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white'
-                        }`}
-                      >
-                        <Orbit className="w-3.5 h-3.5" />
-                        <span>Live 3D Universe</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('click');
-                          setHeroVisualMode('2d');
-                        }}
-                        className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                          heroVisualMode === '2d'
-                            ? 'bg-slate-900 dark:bg-[#1B2B4E] text-white'
-                            : 'text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white'
-                        }`}
-                      >
-                        <span>2D Artwork</span>
-                      </button>
-                    </div>
+                <h2
+                  className="mt-3 font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight leading-[1.08] text-slate-950 dark:text-white"
+                  style={{ textWrap: 'balance' }}
+                >
+                  {BRAND_CONFIG.tagline}
+                </h2>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('open');
-                          setFullScreenAutoPlay(true);
-                          setFullScreen3DOpen(true);
-                        }}
-                        className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-orange-500 hover:brightness-115 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(239,68,68,0.45)] transition-all"
-                      >
-                        <Flame className="w-3.5 h-3.5" />
-                        <span>Watch SS-01..07 Cutscene</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiSound('open');
-                          setFullScreenAutoPlay(false);
-                          setFullScreen3DOpen(true);
-                        }}
-                        className="h-9 px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <Orbit className="w-3.5 h-3.5" />
-                        <span>Launch Full-Screen 3D World</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                <p className="mt-3.5 text-sm sm:text-base text-slate-600 dark:text-[#B4C4E6] leading-relaxed max-w-2xl mx-auto">
+                  One electric platform uniting world-class AI reasoning, <strong className="text-slate-900 dark:text-white">Webild-Grade 3D Website &amp; App Studio</strong>, <strong className="text-slate-900 dark:text-white">Unique @Usernames &amp; Calling</strong>, <strong className="text-slate-900 dark:text-white">Creator Channels</strong>, and <strong className="text-slate-900 dark:text-white">True Offline Edge AI</strong>.
+                </p>
 
-                  {heroVisualMode === '3d' && !fullScreen3DOpen ? (
-                    <Suspense
-                      fallback={
-                        <div className="w-full h-[460px] sm:h-[560px] rounded-2xl border border-indigo-500/30 bg-[#050916] flex flex-col items-center justify-center gap-3 text-slate-300">
-                          <Loader2 className="w-7 h-7 animate-spin text-[#2E7BFF]" />
-                          <span className="text-xs font-medium">Loading Interactive 3D APEXNOVA Universe...</span>
-                        </div>
-                      }
+                {/* Primary + Secondary CTAs */}
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSound('open');
+                      onLaunchApp();
+                    }}
+                    className="w-full sm:w-auto min-h-[46px] px-7 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] hover:brightness-110 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 transition-all shadow-[0_12px_34px_rgba(109,74,255,0.45)]"
+                  >
+                    <span>Start Using ApexNova AI</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  {onOpenMultiplayerHub ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiSound('open');
+                        onOpenMultiplayerHub('friends');
+                      }}
+                      className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl border border-indigo-400/60 dark:border-indigo-400/50 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-800 dark:text-indigo-100 text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                     >
-                      <Website3DShowcase
-                        isDark={isDark}
-                        onToggleFullScreen={() => setFullScreen3DOpen(true)}
-                        onLaunchFeature={handleLaunchFrom3D}
-                      />
-                    </Suspense>
+                      <AtSign className="w-4 h-4 text-[#6D4AFF]" />
+                      <span>Claim @Username &amp; Friends</span>
+                    </button>
+                  ) : onOpenCreatorHub ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiSound('open');
+                        onOpenCreatorHub();
+                      }}
+                      className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl border border-indigo-400/50 dark:border-purple-500/40 bg-white/90 dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Tv className="w-4 h-4 text-[#7C5CFF]" />
+                      <span>Explore Creator Channels</span>
+                    </button>
                   ) : (
-                    <SafeFigureImage
-                      src={heroPlatformImg}
-                      alt="ApexNova AI precision CNC-milled smoked sapphire-obsidian hexagonal monolith suspended inside a dark concrete gallery"
-                      aspectClass="aspect-[16/9]"
-                      priority
-                      caption="APEXNOVA Architectural Core · Optical Monolith"
-                      specLabel="2.5D DEPTH STAGE"
-                    />
+                    <a
+                      href="/features"
+                      onClick={(e) => handleNavClick(e, '/features')}
+                      className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl border border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0B1224] hover:border-[#6D4AFF] text-slate-900 dark:text-[#F4F7FC] text-sm sm:text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <span>Explore Features</span>
+                    </a>
                   )}
+                </div>
+
+                {/* Interactive Quick-Try Live Prompt Launcher */}
+                <form
+                  onSubmit={handleHeroPromptSubmit}
+                  className="mt-6 max-w-2xl mx-auto rounded-2xl border border-slate-200/90 dark:border-[#24355E] bg-white/95 dark:bg-[#0A1328]/95 p-2 shadow-lg shadow-blue-950/10 dark:shadow-blue-950/40"
+                >
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <div className="relative flex-1">
+                      <Sparkles className="w-4 h-4 text-[#2E7BFF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={heroPrompt}
+                        onChange={(e) => setHeroPrompt(e.target.value)}
+                        placeholder="Ask ApexNova AI anything, build a 3D website, or research live..."
+                        aria-label="Try a prompt in ApexNova AI"
+                        className="w-full h-11 pl-10 pr-3 rounded-xl bg-transparent text-sm text-slate-950 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#7D90B5] focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="h-11 px-5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>Ask APEXNOVA</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-[#182545] flex flex-wrap items-center justify-center gap-1.5 px-1">
+                    {[
+                      {
+                        label: 'Build a 3D Product Site',
+                        mode: 'coding' as AIModeId,
+                        prompt:
+                          'Build a full-bleed Webild-grade Three.js 3D flagship product website with a rotatable multi-part 3D subject, giant background display headline, RoomEnvironment lighting, and live color/finish swatches.',
+                      },
+                      {
+                        label: 'Build a Neon Game',
+                        mode: 'coding' as AIModeId,
+                        prompt:
+                          'Build a smooth single-file HTML5 neon space arcade game with keyboard and touch controls, high scores, and sound effects.',
+                      },
+                      {
+                        label: 'Live Web Research',
+                        mode: 'research' as AIModeId,
+                        prompt:
+                          'Compare the biggest breakthroughs in AI and renewable energy this year with verified citations.',
+                      },
+                      {
+                        label: 'Study Tutor',
+                        mode: 'study' as AIModeId,
+                        prompt:
+                          'Explain how neural networks learn step-by-step in simple language, then quiz me with 3 quick questions.',
+                      },
+                    ].map((starter) => (
+                      <button
+                        key={starter.label}
+                        type="button"
+                        onClick={() => {
+                          playUiSound('click');
+                          onLaunchApp({
+                            mode: starter.mode,
+                            prompt: starter.prompt,
+                            autoRun: true,
+                          });
+                        }}
+                        className="min-h-[34px] px-3 rounded-lg bg-slate-100/90 dark:bg-[#121D39] hover:bg-[#2E7BFF]/15 dark:hover:bg-[#2E7BFF]/25 text-slate-700 dark:text-[#C8D6F0] hover:text-[#1D64E8] dark:hover:text-white text-xs font-medium transition-colors"
+                      >
+                        {starter.label}
+                      </button>
+                    ))}
+                  </div>
+                </form>
+
+                {/* Clean typographic metadata strip */}
+                <p className="mt-5 text-xs sm:text-sm text-slate-500 dark:text-indigo-200/80">
+                  Interactive 3D Websites · Unique @Usernames · Friends &amp; Stories · {availableEngineCount} AI Engines · Offline Edge AI · Support: {BRAND_CONFIG.contact.email}
+                </p>
+              </div>
+            </section>
+
+            {/* Section 1B: Full-Width Interactive 3D Cylindrical Showcase Tunnel & Webild-Grade 3D Website Builder */}
+            <section className="py-16 sm:py-24 border-t border-slate-200/80 dark:border-[#141E36] bg-[#04060e] text-white">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                  <div className="max-w-2xl">
+                    <div className="text-xs font-semibold tracking-[0.2em] uppercase text-[#5ce1ff]">
+                      Interactive 3D Website Builder
+                    </div>
+                    <h2
+                      className="mt-2.5 font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-tight text-white"
+                      style={{ textWrap: 'balance' }}
+                    >
+                      Build Webild-grade 3D websites you can rotate, switch, and dive into.
+                    </h2>
+                    <p className="mt-3 text-sm sm:text-base text-[#A7B7D6] leading-relaxed">
+                      Generate full-bleed Three.js WebGL product stages, cylindrical portfolio tunnels, and sculptural brand launches in ApexNova Studio—complete with live preview, AI editing, and 1-click ZIP export.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSound('open');
+                      if (onOpen3DStudio) {
+                        onOpen3DStudio('soda-brand-3d');
+                      } else {
+                        onLaunchApp({
+                          mode: 'coding',
+                          prompt:
+                            'Build a full-bleed Webild-grade 3D beverage brand website with a rotatable 3D aluminum can, floating fruit, giant headline behind the can, and 3 interactive flavor buttons.',
+                        });
+                      }
+                    }}
+                    className="self-start lg:self-auto min-h-[46px] px-5 rounded-xl bg-gradient-to-r from-[#2E7BFF] to-[#7c3aed] hover:brightness-110 text-white text-sm font-semibold inline-flex items-center gap-2 transition-all shrink-0"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Launch 3D Website Studio</span>
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Edge-to-Edge Live 3D Cylindrical Showcase Tunnel */}
+              <div className="mt-10 w-full px-2 sm:px-4 max-w-[1600px] mx-auto">
+                <Suspense
+                  fallback={
+                    <div className="w-full h-[500px] sm:h-[580px] rounded-[24px] border border-white/10 bg-[#05070e] flex items-center justify-center text-sm text-white/60">
+                      Initializing 3D Showcase Tunnel...
+                    </div>
+                  }
+                >
+                  <Apex3DShowcaseTunnel
+                    onSelectTemplate={(templateId) => {
+                      playUiSound('open');
+                      if (onOpen3DStudio) {
+                        onOpen3DStudio(templateId);
+                      } else {
+                        onLaunchApp({ mode: 'coding' });
+                      }
+                    }}
+                    onLaunchCapability={({ mode, prompt }) => {
+                      playUiSound('open');
+                      onLaunchApp({ mode, prompt, autoRun: true });
+                    }}
+                  />
+                </Suspense>
+              </div>
+
+              <div className="max-w-7xl mx-auto px-4 sm:px-6">
+                {/* 4 Webild-Grade 3D Website Starter Blueprints */}
+                <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {WEB_3D_TEMPLATES.map((tpl, idx) => (
+                    <div
+                      key={tpl.id}
+                      className="rounded-2xl border border-white/10 bg-[#0a1020] overflow-hidden flex flex-col justify-between hover:border-[#2E7BFF]/70 transition-colors"
+                    >
+                      <div>
+                        <div
+                          className="h-28 p-4 flex flex-col justify-between"
+                          style={{ background: tpl.previewGradient }}
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/75">
+                            0{idx + 1} · {tpl.category}
+                          </span>
+                          <span className="font-display text-lg font-extrabold tracking-tight text-white">
+                            {tpl.name}
+                          </span>
+                        </div>
+                        <p className="p-4 text-xs text-[#A7B7D6] leading-relaxed">
+                          {tpl.tagline}
+                        </p>
+                      </div>
+                      <div className="px-4 pb-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiSound('open');
+                            if (onOpen3DStudio) {
+                              onOpen3DStudio(tpl.id);
+                            } else {
+                              onLaunchApp({ mode: 'coding', prompt: tpl.promptHint });
+                            }
+                          }}
+                          className="w-full h-10 rounded-xl bg-white/10 hover:bg-[#2E7BFF] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <span>Customize 3D Site</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </section>
@@ -1993,10 +1961,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       Access & Memberships · {activeRegion.name} ({activeRegion.currency})
                     </div>
                     <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
-                      Start free today. Try any paid tier free for {FREE_TRIAL_DAYS} days.
+                      Start free today. Save {YEARLY_DISCOUNT_PERCENT}% on 12-month Yearly plans.
                     </h2>
                     <p className="mt-2 text-sm text-slate-600 dark:text-[#9AA9C6]">
-                      Prices automatically adapt to your region. Yearly billing saves {YEARLY_DISCOUNT_PERCENT}%, and every {FREE_TRIAL_DAYS}-day free trial gives you 2 full months for the price of 1 after your first renewal — cancel anytime in one click.
+                      Prices automatically adapt to your region. Monthly plans include a {FREE_TRIAL_DAYS}-day free trial (cancel anytime). Yearly plans bill all 12 months upfront at {YEARLY_DISCOUNT_PERCENT}% off (no free trial on yearly).
                     </p>
                   </div>
 
@@ -2043,7 +2011,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                             : 'text-slate-600 dark:text-[#9AA9C6] hover:text-slate-950 dark:hover:text-white'
                         }`}
                       >
-                        <span>Yearly</span>
+                        <span>Yearly (12 Months)</span>
                         <span
                           className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                             billingCycle === 'yearly'
@@ -2064,6 +2032,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     {
                       name: 'Free Workspace',
                       price: formatRegionalMoney(0, regionCode),
+                      strikePrice: null as string | null,
                       cycle: 'always available',
                       subnote: 'No mandate required',
                       desc: 'Core fast engines, live website previewing, Calm Planner, and cloud-synced history.',
@@ -2082,23 +2051,30 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       .slice(0, 3)
                       .map((it) => {
                         const monthlyLocal = convertShopItemPriceToRegion(it, regionCode);
+                        const full12MonthsLocal = monthlyLocal * 12;
                         const yearlyLocal = computeYearlyPriceWith14Off(monthlyLocal, regionCode);
-                        const perMonthWhenYearly = Math.round(yearlyLocal / 12);
                         const shownPrice =
                           billingCycle === 'yearly'
-                            ? formatRegionalMoney(perMonthWhenYearly, regionCode)
+                            ? formatRegionalMoney(yearlyLocal, regionCode)
                             : formatRegionalMoney(monthlyLocal, regionCode);
                         const subnote =
                           billingCycle === 'yearly'
-                            ? `Billed ${formatRegionalMoney(yearlyLocal, regionCode)}/yr (Save ${YEARLY_DISCOUNT_PERCENT}%)`
-                            : `${FREE_TRIAL_DAYS} days free · then ${shownPrice}/mo`;
+                            ? `12 months upfront · Save ${YEARLY_DISCOUNT_PERCENT}% · No free trial`
+                            : `${FREE_TRIAL_DAYS}-day free trial · then ${shownPrice}/mo`;
                         return {
                           name: it.name,
                           price: shownPrice,
-                          cycle: '/ month',
+                          strikePrice:
+                            billingCycle === 'yearly'
+                              ? formatRegionalMoney(full12MonthsLocal, regionCode)
+                              : null,
+                          cycle: billingCycle === 'yearly' ? '/ year' : '/ month',
                           subnote,
                           desc: it.description,
-                          cta: `Start ${FREE_TRIAL_DAYS}-Day Free Trial`,
+                          cta:
+                            billingCycle === 'yearly'
+                              ? `Subscribe Yearly (${YEARLY_DISCOUNT_PERCENT}% Off)`
+                              : `Start ${FREE_TRIAL_DAYS}-Day Free Trial`,
                           action: () => onOpenShop('store'),
                           highlight: it.grantTier === 'plus' || it.grantTier === 'sovereign',
                           badge:
@@ -2129,13 +2105,18 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="mt-3 flex items-baseline gap-1.5">
+                        <div className="mt-3 flex items-baseline gap-1.5 flex-wrap">
                           <span className="font-display text-3xl font-bold text-slate-950 dark:text-white tabular-nums">
                             {tier.price}
                           </span>
                           <span className="text-xs text-slate-500 dark:text-[#8E9FBE]">
                             {tier.cycle}
                           </span>
+                          {tier.strikePrice && (
+                            <span className="text-xs text-slate-400 dark:text-[#6E80A4] line-through tabular-nums">
+                              {tier.strikePrice}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
                           {tier.subnote}
@@ -2362,21 +2343,83 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
 
         {/* ================= FEATURES PAGE (/features) ================= */}
         {route === '/features' && (
-          <div className="py-14 sm:py-20 px-4 sm:px-6">
-            <div className="max-w-6xl mx-auto space-y-16">
-              <div className="max-w-3xl">
-                <div className="text-xs font-semibold tracking-[0.18em] uppercase text-[#1D64E8] dark:text-[#68A2FF]">
-                  Platform Capabilities
+          <div className="pb-16 sm:pb-24">
+            {/* Spatial 3D Features Hero Strip */}
+            <div className="relative overflow-hidden border-b border-slate-200/80 dark:border-[#141E36] bg-[#04060e] text-white">
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 65% 75% at 78% 45%, rgba(0, 212, 255, 0.16), transparent 62%), radial-gradient(ellipse 55% 65% at 24% 80%, rgba(255, 42, 212, 0.14), transparent 60%)',
+                }}
+                aria-hidden="true"
+              />
+              <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div className="lg:col-span-7">
+                  <div className="text-xs font-semibold tracking-[0.2em] uppercase text-[#5ce1ff]">
+                    Platform Capabilities · Spatial 3D Architecture
+                  </div>
+                  <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-tight text-white">
+                    Built to think, research, build 3D websites, analyze, and organize.
+                  </h1>
+                  <p className="mt-4 text-base text-[#A8B9DA] leading-relaxed">
+                    Every capability listed below is live and working inside the ApexNova AI workspace today—backed by real streaming models, Webild-grade Three.js 3D website generation, secure server-side parsing, and true offline Edge AI.
+                  </p>
+                  <div className="mt-6 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiSound('open');
+                        onNavigate('/');
+                      }}
+                      className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-[#00d4ff] via-[#6D4AFF] to-[#ff2ad4] hover:brightness-110 text-white text-sm font-bold inline-flex items-center gap-2 transition-all"
+                    >
+                      <Orbit className="w-4 h-4" />
+                      <span>Explore Interactive 3D Home Stage</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiSound('open');
+                        if (onOpen3DStudio) {
+                          onOpen3DStudio('headphones-3d');
+                        } else {
+                          onLaunchApp({ mode: 'coding' });
+                        }
+                      }}
+                      className="min-h-[44px] px-5 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#5ce1ff]" />
+                      <span>Open 3D Website Studio</span>
+                    </button>
+                  </div>
                 </div>
-                <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-tight text-slate-950 dark:text-white">
-                  Built to think, research, build, analyze, and organize.
-                </h1>
-                <p className="mt-4 text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                  Every capability listed below is live and working inside the ApexNova AI workspace today—backed by real streaming models, secure server-side parsing, and clean export tools.
-                </p>
+                <div className="lg:col-span-5">
+                  <div className="rounded-3xl border border-white/12 bg-[#070b17] p-4 shadow-[0_24px_70px_rgba(0,0,0,0.6)]">
+                    <Suspense
+                      fallback={
+                        <div className="h-[280px] flex items-center justify-center text-xs text-white/60">
+                          Loading 3D Mascot Preview…
+                        </div>
+                      }
+                    >
+                      <Apex3DProductStage
+                        fullBleed={false}
+                        posterSrc="/assets/aistudio/Neon_Robot_Chatbot_Icon_cfaf8223.png"
+                        onLaunchApp={() => onLaunchApp()}
+                        onOpen3DStudio={() => {
+                          if (onOpen3DStudio) onOpen3DStudio('headphones-3d');
+                          else onLaunchApp({ mode: 'coding' });
+                        }}
+                      />
+                    </Suspense>
+                  </div>
+                </div>
               </div>
+            </div>
 
-              {/* 7 Modes Grid */}
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 space-y-16">
+              {/* 7 Modes Grid — Dimensional Tactile Cards */}
               <div className="space-y-6">
                 <h2 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
                   Seven Specialized AI Modes
@@ -2388,11 +2431,13 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     return (
                       <div
                         key={m.id}
-                        className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-white dark:bg-[#0A1122] p-6 flex flex-col justify-between"
+                        className="group rounded-2xl border border-slate-200 dark:border-[#1E2E54] bg-white dark:bg-gradient-to-b dark:from-[#0D162E] dark:to-[#080F20] p-6 flex flex-col justify-between transition-all duration-200 hover:-translate-y-1.5 hover:border-[#2E7BFF]/70 hover:shadow-[0_18px_45px_rgba(46,123,255,0.16)]"
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
-                            <Icon className="w-5 h-5 text-[#2E7BFF]" />
+                            <div className="w-10 h-10 rounded-xl bg-[#2E7BFF]/12 border border-[#2E7BFF]/25 flex items-center justify-center group-hover:scale-105 transition-transform">
+                              <Icon className="w-5 h-5 text-[#2E7BFF]" />
+                            </div>
                             <span className="text-xs text-slate-500 dark:text-[#7E90B0]">
                               {meta.deliverable}
                             </span>
@@ -2428,8 +2473,8 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {[
                     {
-                      title: 'Live Website & Interactive App Preview',
-                      desc: 'Generate full single-file HTML/CSS/JS websites, landing pages, calculators, and browser games with instant sandboxed desktop/mobile preview and one-click file download.',
+                      title: 'Webild-Grade 3D Website & Live App Studio',
+                      desc: 'Generate full-bleed Three.js 3D product launches, rotatable 3D sculptures, cylindrical portfolio tunnels, and single-file HTML/CSS/JS apps with instant sandboxed preview and 1-click ZIP download.',
                     },
                     {
                       title: 'Document, Spreadsheet & Image Understanding',
@@ -2454,7 +2499,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   ].map((feat) => (
                     <div
                       key={feat.title}
-                      className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-white dark:bg-[#0A1122] p-6"
+                      className="rounded-2xl border border-slate-200 dark:border-[#1E2E54] bg-white dark:bg-gradient-to-b dark:from-[#0C1429] dark:to-[#080E1E] p-6 transition-all duration-200 hover:-translate-y-1 hover:border-[#2E7BFF]/60 hover:shadow-[0_14px_34px_rgba(46,123,255,0.14)]"
                     >
                       <h3 className="font-display text-base font-bold text-slate-950 dark:text-white">
                         {feat.title}
@@ -3368,28 +3413,6 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Full-Screen 3D Interactive Website Universe Portal */}
-      {fullScreen3DOpen && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-50 bg-[#050916] flex flex-col items-center justify-center gap-3 text-white">
-              <Loader2 className="w-8 h-8 animate-spin text-[#2E7BFF]" />
-              <span className="text-sm font-medium">Entering Full-Screen 3D APEXNOVA World...</span>
-            </div>
-          }
-        >
-          <Website3DShowcase
-            isDark={isDark}
-            fullScreen
-            autoPlayCutscene={fullScreenAutoPlay}
-            onCloseFullScreen={() => {
-              setFullScreen3DOpen(false);
-              setFullScreenAutoPlay(false);
-            }}
-            onLaunchFeature={handleLaunchFrom3D}
-          />
-        </Suspense>
-      )}
     </div>
   );
 };

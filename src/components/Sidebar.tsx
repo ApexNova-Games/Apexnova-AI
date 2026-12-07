@@ -419,18 +419,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
           ]
         : []),
-      ...(onOpenShootingStar3D
-        ? [
-            {
-              id: 'shooting_star_3d',
-              label: 'Shooting Star 3D',
-              description: 'Waiting Lounge 3D experience while AI works',
-              icon: Flame,
-              iconColor: 'text-orange-500',
-              onClick: () => runAndClose(onOpenShootingStar3D),
-            },
-          ]
-        : []),
     ];
 
     const researchItems: DrawerActionItem[] = [
@@ -658,8 +646,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         : []),
       {
         id: 'website',
-        label: 'Product Overview',
-        description: 'Visit ApexNova AI home page',
+        label: 'Official 3D Website',
+        description: 'Open interactive 3D ApexNova AI home page',
         icon: Globe,
         iconColor: 'text-[#2E7BFF]',
         onClick: () => runAndClose(onOpenWebsite),

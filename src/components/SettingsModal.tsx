@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   Gauge,
+  Globe,
   IndianRupee,
   Info,
   KeyRound,
@@ -66,7 +67,7 @@ import {
   type VoicePlaybackSpeed,
 } from '../types/apex';
 import { evaluateAutoThemeSchedule } from '../lib/sunSchedule';
-import { synthesizeVoiceAudio } from '../lib/aiClient';
+import { hasOfflineFounderVerifier, synthesizeVoiceAudio } from '../lib/aiClient';
 import {
   normalizePlaybackSpeed,
   registerAudioElementPlayback,
@@ -123,6 +124,8 @@ interface SettingsModalProps {
   onOpenDeleteMyData?: () => void;
   onOpenInAppPrivacyPolicy?: () => void;
   onOpenPlayStoreSelfTest?: () => void;
+  onOpenWebsite?: () => void;
+  isOffline?: boolean;
 }
 
 const VOICES: Array<{ id: VoiceName; desc: string }> = [
@@ -182,6 +185,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenDeleteMyData,
   onOpenInAppPrivacyPolicy,
   onOpenPlayStoreSelfTest,
+  onOpenWebsite,
+  isOffline = false,
 }) => {
   const [tab, setTab] = useState<'general' | 'memory' | 'models' | 'voice' | 'financials'>(initialTab);
   const [newMemoryText, setNewMemoryText] = useState('');
@@ -433,6 +438,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ) : null}
               </div>
 
+              {/* Official 3D Website Quick Access Card */}
+              {onOpenWebsite && (
+                <div className="rounded-xl border border-[#2E7BFF]/35 bg-gradient-to-r from-[#2E7BFF]/10 via-[#6D4AFF]/10 to-[#ff2ad4]/10 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#2E7BFF]/18 text-[#2E7BFF] dark:text-[#5ce1ff] flex items-center justify-center shrink-0">
+                      <Globe className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                        Official 3D Website
+                      </div>
+                      <div className="text-xs text-slate-600 dark:text-[#9EB0CE]">
+                        Explore the interactive 3D ApexNova mascot stage, 3D showcase tunnel, features &amp; plans.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSound('open');
+                      onClose();
+                      onOpenWebsite();
+                    }}
+                    className="min-h-[38px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+                  >
+                    <span>Open 3D Website</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Gemini API Key & Access Mode */}
               <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50/80 dark:bg-[#0E162B] p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -516,13 +552,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Remove OpenAI Key
                       </button>
                     )}
-                    {isSignedIn && isOwnerAdmin && onOpenFounderCodeModal && (
+                    {((isSignedIn && isOwnerAdmin) || (isOffline && hasOfflineFounderVerifier())) && onOpenFounderCodeModal && (
                       <button
                         type="button"
                         onClick={onOpenFounderCodeModal}
                         className="min-h-[38px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold transition-colors"
                       >
-                        Founder Code
+                        Founder Code{isOffline ? ' (Offline)' : ''}
                       </button>
                     )}
                   </div>

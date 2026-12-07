@@ -111,6 +111,7 @@ interface HeaderOverflowMenuProps {
   onOpenProjects: () => void;
   onOpenDiscover: () => void;
   // Quick Controls
+  onOpenWebsite: () => void;
   onToggleOffline: () => void;
   onToggleTheme: () => void;
   onOpenShop: () => void;
@@ -199,6 +200,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   onOpenPrompts,
   onOpenProjects,
   onOpenDiscover,
+  onOpenWebsite,
   onToggleOffline,
   onToggleTheme,
   onOpenShop,
@@ -294,24 +296,15 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
 
     list.push({
       id: 'games',
-      title: 'Games, 3D Cutscene & Arcade',
-      subtitle: 'Shooting Star 3D & 4 instant mini-games',
+      title: 'Games & Arcade',
+      subtitle: '4 instant mini-games & SS-01..07 cutscene',
       icon: Gamepad2,
       iconClass: 'text-orange-500',
       items: [
         {
-          id: 'game-shooting-star-3d',
-          label: 'Shooting Star 3D Cutscene',
-          keywords: 'shooting star 3d cutscene ss-01 ss-07 galaxy earth planet space',
-          icon: Flame,
-          iconClass: 'text-orange-500',
-          badge: '3D · 7 Acts',
-          onClick: onOpenShootingStar3D,
-        },
-        {
           id: 'game-arcade-all',
-          label: 'Waiting Lounge Arcade (All Games)',
-          keywords: 'arcade waiting lounge games play while ai works',
+          label: 'Waiting Lounge Arcade (Games & Cutscene)',
+          keywords: 'arcade waiting lounge games play while ai works shooting star ss-01 ss-07 cutscene',
           icon: Gamepad2,
           iconClass: 'text-[#2E7BFF]',
           badge: '5 Modes',
@@ -567,6 +560,16 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
       iconClass: 'text-amber-500',
       items: [
         {
+          id: 'ctrl-website',
+          label: 'Official 3D Website',
+          keywords: 'website 3d official homepage landing overview showcase',
+          icon: Globe,
+          iconClass: 'text-[#00d4ff]',
+          badge: '3D',
+          accent: true,
+          onClick: onOpenWebsite,
+        },
+        {
           id: 'ctrl-offline',
           label: manualOfflineMode ? 'Switch Back to Online AI' : 'Offline Edge AI Mode',
           keywords: 'offline edge ai wifi local no internet',
@@ -759,6 +762,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
     onOpenTrustCentre,
     onOpenVoiceTalk,
     onOpenWaitingArcade,
+    onOpenWebsite,
     onOpenWorkspaceHub,
     onRestartApp,
     onShareSocial,
@@ -800,7 +804,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
             ? 'border-[#2E7BFF] bg-[#2E7BFF]/18 text-[#1D64E8] dark:text-[#86B6FF] shadow-[0_0_16px_rgba(46,123,255,0.28)]'
             : 'border-[#2E7BFF]/30 dark:border-[#253763] bg-white/95 dark:bg-[#0E172E] text-slate-700 dark:text-[#D5E1F8] hover:border-[#2E7BFF] hover:text-slate-950 dark:hover:text-white hover:shadow-[0_0_14px_rgba(46,123,255,0.2)]'
         }`}
-        title="All Tools, Games, Shooting Star 3D Cutscene, Studios, Friends & Settings"
+        title="All Tools, Games, Studios, Friends & Settings"
         aria-label="Open workspace menu"
         aria-expanded={open}
         aria-haspopup="menu"
@@ -844,6 +848,30 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto apex-scroll p-2 space-y-1">
+            {!trimmedQuery && (
+              <button
+                type="button"
+                onClick={() => runAndClose(onOpenWebsite)}
+                className="w-full min-h-[46px] px-3 py-2.5 mb-1 rounded-xl border border-[#2E7BFF]/40 bg-gradient-to-r from-[#2E7BFF]/14 via-[#6D4AFF]/14 to-[#ff2ad4]/12 hover:from-[#2E7BFF]/24 hover:to-[#ff2ad4]/22 text-left flex items-center justify-between gap-2.5 transition-all"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-[#2E7BFF]/20 border border-[#2E7BFF]/35 flex items-center justify-center shrink-0">
+                    <Globe className="w-4 h-4 text-[#2E7BFF] dark:text-[#5ce1ff]" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">
+                      Official 3D Website
+                    </span>
+                    <span className="block text-[10px] text-slate-600 dark:text-[#9BB0D4] truncate mt-0.5">
+                      Interactive 3D Mascot, Tunnel &amp; Plans
+                    </span>
+                  </span>
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#2E7BFF] text-white shrink-0">
+                  Open 3D
+                </span>
+              </button>
+            )}
             {(activeBuildStatus.busy || activeBuildStatus.logs.length > 0) && (
               <div className="pb-1.5">
                 <StudioBuildProgressCard

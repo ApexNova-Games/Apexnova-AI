@@ -716,16 +716,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   };
 
   const openTrialFlow = (item: ShopItem) => {
-    // Inside Android Play Store app, free trial offers are fulfilled natively via Play Console subscription offers
+    // Inside Android Play Store app, free trial offers are fulfilled natively via Play Console monthly subscription offers
     if (isAndroidPlayApp) {
-      handlePlayPurchaseClick(item, billingToggle === 'yearly' ? 'yearly' : 'monthly');
+      handlePlayPurchaseClick(item, 'monthly');
       return;
     }
     setCheckoutItem(null);
     setOrderSuccessId(null);
     setActiveTab('store');
     setTrialItem(item);
-    setTrialBilling(billingToggle);
+    // 30-day free trial is strictly Monthly-only; Yearly plans are billed upfront for 12 months at 14% off with no trial
+    setTrialBilling('monthly');
     setMandateHolderName(user?.displayName || '');
     setMandateHandle('');
     setMandateConsent(false);
@@ -1471,16 +1472,20 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               <span className="line-through opacity-75">
                                 {formatRegionalMoney(fullYearLocal, regionCode)}
                               </span>{' '}
-                              · ~{formatRegionalMoney(Math.round(displayPriceLocal / 12), regionCode)}/mo billed yearly
+                              · Full 12 months paid upfront ({YEARLY_DISCOUNT_PERCENT}% off)
                             </div>
                           )}
                           {isSub && (
                             <div className="text-[11px] font-medium text-[#1D64E8] dark:text-[#7EB0FF]">
                               {livePlayPrice
-                                ? livePlayPrice.hasFreeTrial
+                                ? showingAnnual
+                                  ? 'Full 12-month upfront plan via Google Play · No free trial on yearly'
+                                  : livePlayPrice.hasFreeTrial
                                   ? 'Includes Google Play Free Trial · Cancel anytime in Play'
                                   : 'Billed securely via Google Play · Cancel anytime'
-                                : `30 days free (${formatRegionalMoney(0, regionCode)} today) · 2 months for price of 1`}
+                                : showingAnnual
+                                ? `Full 12 months billed upfront (Save ${YEARLY_DISCOUNT_PERCENT}%) · No free trial on yearly`
+                                : `30-day free trial (${formatRegionalMoney(0, regionCode)} today) · Monthly plans only`}
                             </div>
                           )}
                         </div>
@@ -1557,28 +1562,45 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             </span>
                           </button>
                         ) : isSub ? (
-                          <>
+                          showingAnnual ? (
                             <button
                               type="button"
-                              onClick={() => openTrialFlow(item)}
+                              onClick={() => openCheckout(item)}
                               className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
                                 item.featured
                                   ? 'bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white'
                                   : 'bg-slate-900 dark:bg-[#2E7BFF] hover:bg-slate-800 dark:hover:bg-[#1E6BFF] text-white'
                               }`}
                             >
-                              <CalendarClock className="w-4 h-4" />
-                              <span>Start 30-Day Free Trial</span>
+                              <span>
+                                Subscribe Yearly ({formatRegionalMoney(displayPriceLocal, regionCode)}/yr)
+                              </span>
+                              <ArrowUpRight className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => openCheckout(item)}
-                              className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-[#C5D2E8] inline-flex items-center justify-center gap-1.5 transition-colors"
-                            >
-                              <span>Pay Directly Now ({formatRegionalMoney(displayPriceLocal, regionCode)})</span>
-                              <ArrowUpRight className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openTrialFlow(item)}
+                                className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                                  item.featured
+                                    ? 'bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white'
+                                    : 'bg-slate-900 dark:bg-[#2E7BFF] hover:bg-slate-800 dark:hover:bg-[#1E6BFF] text-white'
+                                }`}
+                              >
+                                <CalendarClock className="w-4 h-4" />
+                                <span>Start 30-Day Free Trial</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openCheckout(item)}
+                                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-[#C5D2E8] inline-flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <span>Pay Directly Now ({formatRegionalMoney(displayPriceLocal, regionCode)})</span>
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )
                         ) : (
                           <button
                             type="button"
@@ -1720,49 +1742,21 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         Pay {formatRegionalMoney(0, regionCode)} Today — Auto-Renews After 30 Days
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-1 leading-relaxed">
-                        Authorize a compliant recurring mandate for Month 2 (giving you 2 months of access for the price of 1 on monthly, or save {YEARLY_DISCOUNT_PERCENT}% on yearly). For PCI-DSS &amp; platform security, APEXNOVA never asks for or stores raw card numbers, CVVs, or bank account numbers.
+                        Authorize a compliant recurring mandate for Month 2 on Monthly billing (free trials apply to Monthly subscriptions only; Yearly plans bill all 12 months upfront at {YEARLY_DISCOUNT_PERCENT}% off with no trial). For PCI-DSS &amp; platform security, APEXNOVA never asks for or stores raw card numbers, CVVs, or bank account numbers.
                       </p>
                     </div>
 
-                    {/* Billing Cadence Choice */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setTrialBilling('monthly')}
-                        className={`p-3 rounded-xl border text-left transition-colors ${
-                          trialBilling === 'monthly'
-                            ? 'border-[#2E7BFF] bg-[#2E7BFF]/10 text-slate-950 dark:text-white'
-                            : 'border-slate-200 dark:border-[#1E2B4A] text-slate-600 dark:text-[#94A3C2]'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold">Monthly After Trial</div>
-                        <div className="text-sm font-bold font-display tabular-nums mt-0.5">
-                          {formatRegionalMoney(getRegionalMinorCents(trialItem, 'monthly'), regionCode)}/mo
+                    {/* Monthly-Only Trial Billing Summary */}
+                    <div className="p-3.5 rounded-xl border border-[#2E7BFF] bg-[#2E7BFF]/10 text-slate-950 dark:text-white flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold">Monthly Plan After 30-Day Free Trial</div>
+                        <div className="text-[11px] text-slate-600 dark:text-[#9BB0D4] mt-0.5">
+                          Free trials apply to Monthly subscriptions only · Cancel anytime before renewal
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">
-                          2 months for price of 1
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTrialBilling('yearly')}
-                        className={`p-3 rounded-xl border text-left transition-colors ${
-                          trialBilling === 'yearly'
-                            ? 'border-[#2E7BFF] bg-[#2E7BFF]/10 text-slate-950 dark:text-white'
-                            : 'border-slate-200 dark:border-[#1E2B4A] text-slate-600 dark:text-[#94A3C2]'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold flex items-center justify-between">
-                          <span>Yearly After Trial</span>
-                          <span className="text-emerald-600 dark:text-emerald-400">-{YEARLY_DISCOUNT_PERCENT}%</span>
-                        </div>
-                        <div className="text-sm font-bold font-display tabular-nums mt-0.5">
-                          {formatRegionalMoney(getRegionalMinorCents(trialItem, 'yearly'), regionCode)}/yr
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">
-                          13 months total with trial
-                        </div>
-                      </button>
+                      </div>
+                      <div className="text-base font-bold font-display tabular-nums">
+                        {formatRegionalMoney(getRegionalMinorCents(trialItem, 'monthly'), regionCode)}/mo
+                      </div>
                     </div>
 
                     {/* Regional Compliant Mandate Method */}
@@ -1923,9 +1917,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       <div className="flex justify-between gap-2">
                         <span className="text-slate-500 dark:text-[#7E90B0]">Effective Offer</span>
                         <span className="font-medium text-[#1D64E8] dark:text-[#7EB0FF]">
-                          {trialBilling === 'yearly'
-                            ? `13 months · Save ${YEARLY_DISCOUNT_PERCENT}%`
-                            : '2 months for price of 1'}
+                          30-Day Monthly Trial · Cancel anytime
                         </span>
                       </div>
                     </div>
@@ -1953,7 +1945,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     Compare All APEXNOVA Plans ({regionProfile.name} · {regionProfile.currency})
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-0.5">
-                    Side-by-side breakdown across Free and all 5 paid tiers. Every paid tier includes a 30-day free trial and {YEARLY_DISCOUNT_PERCENT}% off yearly billing.
+                    Side-by-side breakdown across Free and all 5 paid tiers. Monthly plans include a 30-day free trial; Yearly plans bill all 12 months upfront at {YEARLY_DISCOUNT_PERCENT}% off (no free trial).
                   </p>
                 </div>
 
@@ -2048,10 +2040,20 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               {subItem && (
                                 <button
                                   type="button"
-                                  onClick={() => openTrialFlow(subItem)}
+                                  onClick={() =>
+                                    billingToggle === 'yearly'
+                                      ? isAndroidPlayApp
+                                        ? handlePlayPurchaseClick(subItem, 'yearly')
+                                        : openCheckout(subItem)
+                                      : openTrialFlow(subItem)
+                                  }
                                   className="w-full min-h-[30px] px-2 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-[11px] font-semibold whitespace-nowrap transition-colors"
                                 >
-                                  {isAndroidPlayApp ? 'Subscribe via Play' : '30-Day Free Trial'}
+                                  {isAndroidPlayApp
+                                    ? 'Subscribe via Play'
+                                    : billingToggle === 'yearly'
+                                    ? `Subscribe Yearly (-${YEARLY_DISCOUNT_PERCENT}%)`
+                                    : '30-Day Free Trial'}
                                 </button>
                               )}
                             </div>

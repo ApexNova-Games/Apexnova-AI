@@ -407,15 +407,15 @@ export const PLAN_COMPARISON_ROWS: PlanComparisonRow[] = [
     },
   },
   {
-    feature: '30-Day Free Trial & 14% Off Yearly',
+    feature: '30-Day Free Trial (Monthly) & 14% Off Yearly',
     category: 'Governance & Billing',
     values: {
       free: 'Always Free',
-      starter: '30-Day Trial · 14% Off Yearly',
-      plus: '30-Day Trial · 14% Off Yearly',
-      pro: '30-Day Trial · 14% Off Yearly',
-      ultra: '30-Day Trial · 14% Off Yearly',
-      sovereign: '30-Day Trial · 14% Off Yearly',
+      starter: '30-Day Monthly Trial · 14% Off Yearly (No Trial)',
+      plus: '30-Day Monthly Trial · 14% Off Yearly (No Trial)',
+      pro: '30-Day Monthly Trial · 14% Off Yearly (No Trial)',
+      ultra: '30-Day Monthly Trial · 14% Off Yearly (No Trial)',
+      sovereign: '30-Day Monthly Trial · 14% Off Yearly (No Trial)',
     },
   },
 ];

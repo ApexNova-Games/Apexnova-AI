@@ -33,7 +33,22 @@ import {
 import {
   analyzeQueryIntelligence,
   compactConversationHistory,
+  detect3DWebsiteIntent,
 } from './queryIntelligence.ts';
+
+const WEBILD_3D_WEBSITE_PROMPT = `APEXNOVA 3D WEBFORGE ARCHITECT (WEBILD-GRADE FULL-BLEED INTERACTIVE 3D WEBSITES):
+When building a 3D website, interactive 3D landing page, 3D product showcase, or 3D portfolio tunnel:
+1. REAL THREE.JS ES MODULE ARCHITECTURE & FULL-BLEED 100VH STAGE:
+   - Include a valid <script type="importmap"> mapping "three": "https://esm.sh/three@0.170.0" and "three/addons/": "https://esm.sh/three@0.170.0/examples/jsm/", and load the 3D scene via <script type="module">.
+   - Make the Hero section a FULL-BLEED 100vw × 100vh edge-to-edge interactive 3D stage (NEVER trap the 3D canvas inside a small boxed card or push it below a wall of 2D text!).
+   - Initialize THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }), ACESFilmicToneMapping, SRGBColorSpace, and populate scene.environment with PMREMGenerator + RoomEnvironment so metallic, glass, and lacquer surfaces look museum-grade.
+2. COMPOSITE MULTI-PART 3D HERO SUBJECT (ZERO SINGLE PRIMITIVES OR RANDOM SHAPES):
+   - Sculpt the exact requested hero product/character/mascot/object as a recognizable THREE.Group of 8–16 distinct beveled/sculpted sub-parts (ExtrudeGeometry, LatheGeometry, TubeGeometry, TorusGeometry, InstancedMesh orbiting accents) with contrasting PBR roughness/metalness/clearcoat values and crisp procedural CanvasTexture labels or details.
+   - NEVER use placeholder cubes, spheres, or abstract random shapes when the user asks for a specific product, logo, or character. NEVER reference external .glb/.hdr/.jpg/.png URLs that could 404 — generate all geometry and textures procedurally!
+3. MONUMENTAL EDITORIAL COMPOSITION + SCROLL-DRIVEN 3D CHOREOGRAPHY (WEBILD STYLE):
+   - Layer bold, crisp oversized display typography behind the transparent WebGL 3D canvas (e.g. hero product name in clamp(4.5rem, 15vw, 13rem)) so the interactive 3D subject floats dramatically in front of the headline.
+   - Bind subtle scroll-driven 3D camera motion and/or pointer parallax plus OrbitControls (enableDamping: true, enableZoom: false so vertical page scrolling stays buttery-smooth).
+   - Include a sleek interactive variant/color/flavor/finish switcher dock at the bottom (opaque dark pill/panel, no backdrop-blur over WebGL) that smoothly transitions BOTH the 3D materials/CanvasTexture label AND the studio backdrop palette in real time, plus editorial feature/spec sections below the 100vh hero.`;
 
 const cachedClientsByKey = new Map<string, GoogleGenAI>();
 const cachedBetaClientsByKey = new Map<string, GoogleGenAI>();
@@ -1418,6 +1433,8 @@ export class GeminiProvider implements AIProviderAdapter {
     if (perfMode !== 'plan') {
       if (isGameRequest && !systemInstruction.includes('APEXNOVA Game Studio')) {
         systemInstruction = `${systemInstruction}\n\n${GAME_STUDIO_PROMPT}`;
+      } else if (intelligence.is3DWebsiteRequest) {
+        systemInstruction = `${systemInstruction}\n\n${DIRECT_WEB_BUILDER_PROMPT}\n\n${WEBILD_3D_WEBSITE_PROMPT}`;
       } else if (isWebBuildRequest && !systemInstruction.includes('APEXNOVA WebForge Studio')) {
         systemInstruction = `${systemInstruction}\n\n${DIRECT_WEB_BUILDER_PROMPT}`;
       }
@@ -2955,14 +2972,20 @@ Evaluate honestly and constructively:
         : '';
 
     const isGameStudioBuild = isGameBuildPrompt(params.prompt);
+    const is3DWebStudioBuild =
+      !isGameStudioBuild &&
+      (detect3DWebsiteIntent(params.prompt) ||
+        params.files.some((f) => f.content.includes('importmap') && f.content.includes('three')));
     const gameStudioExtra = isGameStudioBuild
       ? `\n\nAAA GAME ARCHITECTURE DIRECTIVE (MANDATORY):
 - NEVER build a tiny 50-200 line toy game! Build a deep, studio-grade, modular multi-file HTML5 Canvas game (600–1,400+ total lines across index.html, styles.css, audio.js, engine.js, app.js).
 - Load scripts in exact dependency order in index.html: <script src="./audio.js"></script>, <script src="./engine.js"></script>, <script src="./app.js"></script>. NEVER use ES module import/export syntax — attach shared modules cleanly to \`window\`.
 - Include: animated multi-layer parallax Title Screen (with Difficulty selector + High Score + Controls), custom procedural sprites (never plain boxes), 4+ unique enemy archetypes + Boss encounter with HP bar, between-wave Upgrade Shop, procedural Web Audio SFX + mute toggle, keyboard (WASD/Arrows/Space/P/R) + Mouse/Touch controls, HiDPI resize, complete state transitions (title -> playing -> paused -> shop -> gameover -> clean restart), and try/catch localStorage.`
+      : is3DWebStudioBuild
+      ? `\n\n${WEBILD_3D_WEBSITE_PROMPT}\n- Split cleanly across index.html (with <script type="importmap"> and <script type="module" src="./scene.js"></script>), styles.css, and scene.js.`
       : '';
 
-    const fullPrompt = `You are APEXNOVA STUDIO — an elite team of software architects, game developers, and QA engineers.
+    const fullPrompt = `You are APEXNOVA STUDIO — an elite team of software architects, 3D WebGL designers, game developers, and QA engineers.
 
 ACTION: ${params.action.toUpperCase()}
 DIRECTIVE: ${actionInstructions[params.action] || actionInstructions.edit}${gameStudioExtra}
@@ -2976,7 +2999,8 @@ CURRENT WORKSPACE FILES:
 ${filesContext || '(Empty workspace)'}
 
 CRITICAL OUTPUT & QA RULES (YOUR OUTPUT WILL BE AUTOMATICALLY PARSED BY NODE V8 & AUDITED):
-- For web projects, ensure index.html links ./styles.css and every JS module in exact dependency order (e.g. ./audio.js, ./engine.js, ./app.js) cleanly with ZERO ES module import/export statements so it runs identically in a sandboxed iframe preview.
+- For classic web/game projects, link ./styles.css and plain scripts in dependency order with ZERO ES module import/export statements.
+- For 3D Three.js websites, ALWAYS declare <script type="importmap"> for three@0.170.0 and load ./scene.js with <script type="module" src="./scene.js"></script>.
 - Every document.getElementById('...') call in JS MUST match an actual id="..." in index.html (or be guarded cleanly).
 - Wrap all localStorage calls inside try { ... } catch (e) {} so sandboxed iframes never throw SecurityError.
 - NEVER write "// TODO", "// ... rest of file", or truncate code. Every file returned in "files" MUST contain its complete, runnable, V8-valid source code formatted cleanly across multiple indented lines (use real newline characters — NEVER minify a file onto a single line).

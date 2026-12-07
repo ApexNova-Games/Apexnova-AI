@@ -43,7 +43,12 @@ import type {
   StudioCheckpoint,
   StudioFile,
 } from '../types/apex';
-import { downloadStudioProjectZip, requestStudioCodeAssist } from '../lib/aiClient';
+import {
+  downloadStudioProjectZip,
+  executeStudioCodeInSandbox,
+  requestStudioCodeAssist,
+  type StudioSandboxExecutionResult,
+} from '../lib/aiClient';
 import { getPromptAvoidanceRules, recordFailureLesson } from '../lib/errorLearning';
 import {
   createSafeId,
@@ -52,6 +57,7 @@ import {
   saveStudioCheckpoints,
   saveStudioFiles,
 } from '../lib/storage';
+import { WEB_3D_TEMPLATES, type Web3DTemplate } from '../data/web3dTemplates';
 
 interface ApexStudioModalProps {
   open: boolean;
@@ -165,6 +171,11 @@ if (btn && counter) {
 
 const STARTER_PRESETS: Array<{ label: string; prompt: string }> = [
   {
+    label: '3D Product Website',
+    prompt:
+      'Build a Webild-grade interactive Three.js 3D product launch website for a luxury wireless smartwatch with a composite multi-part 3D watch model, giant display typography layered behind the 3D canvas, RoomEnvironment metallic reflections, 3 finish swatches, and responsive spec sections.',
+  },
+  {
     label: 'SaaS Landing Page',
     prompt:
       'Build a sleek, conversion-ready SaaS startup landing page with an animated hero, interactive monthly/annual pricing switcher, live ROI calculator, FAQ accordion, and working waitlist form.',
@@ -178,11 +189,6 @@ const STARTER_PRESETS: Array<{ label: string; prompt: string }> = [
     label: 'Analytics Dashboard',
     prompt:
       'Build an interactive Financial & KPI Analytics Dashboard with live Canvas charts, timeframe filters, sortable transaction table, dark/light theme switcher, and CSV export button.',
-  },
-  {
-    label: 'Focus & Kanban App',
-    prompt:
-      'Build a complete Pomodoro Focus Timer + Drag-or-Move Kanban Task Board web app with localStorage persistence, priority labels, completion stats, and completion sound chime.',
   },
 ];
 
@@ -313,18 +319,23 @@ function bundleStudioPreviewHtml(files: StudioFile[], runVerification = false): 
     }
   }
 
+  const isEsmSource = (src: string) =>
+    /^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?['"][^'"]+['"]/m.test(src) ||
+    /^\s*export\s+(?:default\s+|const\s+|let\s+|var\s+|function\s+|class\s+|\{)/m.test(src);
+
   for (const js of jsFiles) {
     const escaped = js.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(
-      `<script[^>]+src=["'](?:\\./|/)?${escaped}["'][^>]*>\\s*</script>`,
+      `<script([^>]+)src=["'](?:\\./|/)?${escaped}["']([^>]*)>\\s*</script>`,
       'gi'
     );
     if (regex.test(html)) {
       inlinedJs.add(js.path);
-      html = html.replace(
-        regex,
-        () => `<script data-file="${js.path}">\n${js.content}\n</script>`
-      );
+      html = html.replace(regex, (fullMatch) => {
+        const useModule = /type\s*=\s*["']module["']/i.test(fullMatch) || isEsmSource(js.content);
+        const typeAttr = useModule ? ' type="module"' : '';
+        return `<script${typeAttr} data-file="${js.path}">\n${js.content}\n</script>`;
+      });
     }
   }
 
@@ -335,7 +346,10 @@ function bundleStudioPreviewHtml(files: StudioFile[], runVerification = false): 
 
   const remainingScripts = jsFiles
     .filter((f) => !inlinedJs.has(f.path))
-    .map((f) => `<script data-file="${f.path}">\n${f.content}\n</script>`)
+    .map((f) => {
+      const typeAttr = isEsmSource(f.content) ? ' type="module"' : '';
+      return `<script${typeAttr} data-file="${f.path}">\n${f.content}\n</script>`;
+    })
     .join('\n');
 
   if (html.includes('</head>')) {
@@ -384,6 +398,8 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
   const [verifyOnReload, setVerifyOnReload] = useState(false);
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([]);
   const [showConsole, setShowConsole] = useState(false);
+  const [sandboxRunning, setSandboxRunning] = useState(false);
+  const [sandboxResult, setSandboxResult] = useState<StudioSandboxExecutionResult | null>(null);
 
   // Copilot / AI Builder state
   const [copilotPrompt, setCopilotPrompt] = useState(initialPrompt || '');
@@ -399,10 +415,35 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
   const [newFileName, setNewFileName] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [show3DTemplatesDrawer, setShow3DTemplatesDrawer] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const lastExternalNonceRef = useRef<number>(0);
+
+  const handleLoad3DTemplate = (tpl: Web3DTemplate) => {
+    const clonedFiles = tpl.files.map((f) => ({ ...f }));
+    setFiles(clonedFiles);
+    setActivePath(clonedFiles.some((f) => f.path === 'scene.js') ? 'scene.js' : 'index.html');
+    setProjectName(tpl.id);
+    setRightMode('preview');
+    setConsoleLogs([]);
+    setPreviewKey((k) => k + 1);
+    setCopilotPrompt(tpl.promptHint);
+    setCopilotAction('edit');
+    setShow3DTemplatesDrawer(false);
+    const cp: StudioCheckpoint = {
+      id: createSafeId('cp'),
+      label: `3D Template: ${tpl.name}`,
+      summary: tpl.tagline,
+      prompt: tpl.promptHint,
+      createdAt: Date.now(),
+      changedPaths: clonedFiles.map((f) => f.path),
+      files: clonedFiles,
+    };
+    setCheckpoints((prev) => [cp, ...prev.slice(0, 19)]);
+    setRestoredNotice(`Loaded 3D Website Template: ${tpl.name}`);
+  };
 
   // Sync native Fullscreen API state (supports standard + webkit prefix)
   useEffect(() => {
@@ -421,6 +462,74 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
       document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
     };
   }, []);
+
+  const handleRunInVmSandbox = async () => {
+    if (sandboxRunning) return;
+    setSandboxRunning(true);
+    setShowConsole(true);
+    const nowTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const entryCandidate =
+      /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(activePath) ? activePath : undefined;
+
+    try {
+      const res = await executeStudioCodeInSandbox({
+        files,
+        entryFile: entryCandidate,
+        timeoutMs: 2500,
+      });
+      setSandboxResult(res);
+      const nextEntries: ConsoleEntry[] = [
+        {
+          id: `vm_hdr_${Date.now()}`,
+          level: res.ok ? 'pass' : 'error',
+          message: `[Isolated VM Sandbox · ${res.entryFile} · ${res.durationMs}ms] ${
+            res.ok
+              ? res.testResults.length > 0
+                ? `PASSED (${res.testsPassed}/${res.testResults.length} tests)`
+                : 'Executed cleanly with 0 runtime errors'
+              : res.error || 'Execution failed'
+          }`,
+          time: nowTime(),
+        },
+        ...res.stdout.map((line, i) => ({
+          id: `vm_out_${Date.now()}_${i}`,
+          level: 'log' as const,
+          message: line,
+          time: nowTime(),
+        })),
+        ...res.testResults.map((tc, i) => ({
+          id: `vm_tc_${Date.now()}_${i}`,
+          level: tc.passed ? ('pass' as const) : ('error' as const),
+          message: `${tc.passed ? 'PASS' : 'FAIL'} ${tc.name} (${tc.durationMs}ms)${
+            tc.error ? ` — ${tc.error}` : ''
+          }`,
+          time: nowTime(),
+        })),
+        ...res.stderr.map((line, i) => ({
+          id: `vm_err_${Date.now()}_${i}`,
+          level: 'error' as const,
+          message: line,
+          time: nowTime(),
+        })),
+      ];
+      setConsoleLogs((prev) => [...prev, ...nextEntries].slice(-120));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Isolated VM Sandbox request failed.';
+      setConsoleLogs((prev) =>
+        [
+          ...prev,
+          {
+            id: `vm_fail_${Date.now()}`,
+            level: 'error' as const,
+            message: `[Isolated VM Sandbox] ${msg}`,
+            time: nowTime(),
+          },
+        ].slice(-120)
+      );
+    } finally {
+      setSandboxRunning(false);
+    }
+  };
 
   const handleTogglePreviewFullscreen = async () => {
     const docWithWebkit = document as Document & {
@@ -1343,6 +1452,36 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                 <div className="rounded-xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0D152B] p-3.5 text-xs text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
                   Describe any app, website, dashboard, or HTML5 game below. <strong className="text-slate-900 dark:text-white">Code Titan</strong> builds multi-file code, previews it live on the right, verifies the sandbox, and creates a restorable <strong className="text-slate-900 dark:text-white">Checkpoint</strong> after every turn.
                 </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#2E7BFF] dark:text-[#68A2FF]">
+                      3D Website Blueprints (Webild-Grade)
+                    </span>
+                    <span className="text-[10px] text-slate-400">1-Click Live 3D</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {WEB_3D_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        disabled={copilotLoading}
+                        onClick={() => handleLoad3DTemplate(tpl)}
+                        className="group p-2.5 rounded-xl border border-slate-200 dark:border-[#1C2742] hover:border-[#2E7BFF] text-left transition-colors overflow-hidden relative"
+                      >
+                        <div
+                          className="h-1.5 w-full rounded-full mb-2"
+                          style={{ background: tpl.previewGradient }}
+                        />
+                        <div className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">
+                          {tpl.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-[#8E9FBE] mt-0.5 line-clamp-2">
+                          {tpl.category}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {STARTER_PRESETS.map((preset) => (
                     <button
@@ -1359,6 +1498,41 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Quick 3D Template Switcher Bar (Always Accessible Even With Active Checkpoints) */}
+          <div className="shrink-0 px-3 pt-2 border-t border-slate-200/80 dark:border-[#16213D] bg-slate-50/70 dark:bg-[#080D1B]">
+            <button
+              type="button"
+              onClick={() => setShow3DTemplatesDrawer((v) => !v)}
+              className="w-full py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-[11px] font-semibold text-slate-700 dark:text-[#C5D2E8] flex items-center justify-between transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                <span>3D Website Templates ({WEB_3D_TEMPLATES.length})</span>
+              </span>
+              <span className="text-[10px] text-[#2E7BFF]">{show3DTemplatesDrawer ? 'Hide' : 'Browse'}</span>
+            </button>
+            {show3DTemplatesDrawer && (
+              <div className="mt-2 grid grid-cols-2 gap-1.5 pb-1">
+                {WEB_3D_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => handleLoad3DTemplate(tpl)}
+                    className="p-2 rounded-lg border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] bg-white dark:bg-[#0D152B] text-left transition-colors"
+                  >
+                    <div
+                      className="h-1 w-full rounded-full mb-1.5"
+                      style={{ background: tpl.previewGradient }}
+                    />
+                    <div className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">
+                      {tpl.name}
+                    </div>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -1503,6 +1677,21 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                   })}
                 </div>
               )}
+
+              <button
+                type="button"
+                disabled={sandboxRunning}
+                onClick={() => void handleRunInVmSandbox()}
+                title="Execute JavaScript/TypeScript code & unit tests inside isolated server VM sandbox"
+                className="h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                {sandboxRunning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" />
+                )}
+                <span>{sandboxRunning ? 'Running VM...' : 'Run in VM Sandbox'}</span>
+              </button>
 
               <button
                 type="button"
@@ -1729,12 +1918,55 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
           {/* Live Console & Automated Sandbox Verification Output */}
           {showConsole && (
             <div className="shrink-0 h-40 border-t border-slate-200 dark:border-[#18223C] bg-slate-50 dark:bg-[#080D1B] flex flex-col">
-              <div className="px-3 py-1.5 border-b border-slate-200 dark:border-[#16213D] flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                  <span>Runtime &amp; Sandbox Verification Console</span>
-                </span>
+              <div className="px-3 py-1.5 border-b border-slate-200 dark:border-[#16213D] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                    <span>Runtime &amp; Sandbox Verification Console</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                      sandboxResult
+                        ? sandboxResult.ok
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-red-500/15 text-red-700 dark:text-red-300'
+                        : 'bg-slate-200/80 dark:bg-[#16213D] text-slate-600 dark:text-[#94A3C2]'
+                    }`}
+                  >
+                    {sandboxResult
+                      ? `Executed in Isolated VM (${sandboxResult.durationMs}ms${
+                          sandboxResult.testResults.length > 0
+                            ? ` · ${sandboxResult.testsPassed}/${sandboxResult.testResults.length} tests`
+                            : ''
+                        })`
+                      : 'Static / Browser Preview Only (Not Yet VM-Executed)'}
+                  </span>
+                </div>
                 <div className="flex items-center gap-2">
+                  {sandboxResult && !sandboxResult.ok && (
+                    <button
+                      type="button"
+                      disabled={copilotLoading}
+                      onClick={() => {
+                        const diag = [
+                          sandboxResult.error,
+                          sandboxResult.stack,
+                          ...sandboxResult.stderr.slice(0, 4),
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        setCopilotAction('debug');
+                        void runCopilot(
+                          'debug',
+                          `Fix the real Isolated VM Sandbox execution failure in ${sandboxResult.entryFile}:\n${diag}`
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Fix Real Sandbox Error</span>
+                    </button>
+                  )}
                   {errorCount > 0 && (
                     <button
                       type="button"
@@ -1754,7 +1986,10 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setConsoleLogs([])}
+                    onClick={() => {
+                      setConsoleLogs([]);
+                      setSandboxResult(null);
+                    }}
                     className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white"
                   >
                     Clear
