@@ -3,6 +3,7 @@ import {
   browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
+  onAuthStateChanged,
   setPersistence,
   signInWithPopup,
   signOut,
@@ -15,6 +16,126 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 const ACTIVE_AUTH_SESSION_KEY = 'apexnova_explicit_auth_session_v1';
+
+// ============================================================================
+// Google Workspace Client-Side OAuth (All 14 Apps — Strictly In-Memory Token)
+// ============================================================================
+export type WorkspaceServiceId =
+  | 'drive'
+  | 'sheets'
+  | 'gmail'
+  | 'calendar'
+  | 'docs'
+  | 'slides'
+  | 'tasks'
+  | 'chat'
+  | 'forms'
+  | 'keep'
+  | 'meet'
+  | 'contacts'
+  | 'picker'
+  | 'classroom';
+
+export const WORKSPACE_SERVICE_SCOPES: Record<WorkspaceServiceId, string[]> = {
+  drive: ['https://www.googleapis.com/auth/drive'],
+  sheets: ['https://www.googleapis.com/auth/spreadsheets'],
+  gmail: [
+    'https://www.googleapis.com/auth/gmail.readonly',
+    'https://www.googleapis.com/auth/gmail.compose',
+    'https://www.googleapis.com/auth/gmail.send',
+  ],
+  calendar: ['https://www.googleapis.com/auth/calendar'],
+  docs: ['https://www.googleapis.com/auth/documents'],
+  slides: ['https://www.googleapis.com/auth/presentations'],
+  tasks: ['https://www.googleapis.com/auth/tasks'],
+  chat: [
+    'https://www.googleapis.com/auth/chat.spaces.readonly',
+    'https://www.googleapis.com/auth/chat.messages',
+  ],
+  forms: [
+    'https://www.googleapis.com/auth/forms.body',
+    'https://www.googleapis.com/auth/forms.responses.readonly',
+  ],
+  keep: ['https://www.googleapis.com/auth/keep'],
+  meet: [
+    'https://www.googleapis.com/auth/meetings.space.created',
+    'https://www.googleapis.com/auth/meetings.space.readonly',
+  ],
+  contacts: ['https://www.googleapis.com/auth/contacts'],
+  picker: ['https://www.googleapis.com/auth/drive.file'],
+  classroom: [
+    'https://www.googleapis.com/auth/classroom.courses',
+    'https://www.googleapis.com/auth/classroom.coursework.me',
+    'https://www.googleapis.com/auth/classroom.announcements',
+  ],
+};
+
+export const WORKSPACE_CORE_SERVICES: WorkspaceServiceId[] = [
+  'drive',
+  'sheets',
+  'gmail',
+  'calendar',
+  'docs',
+  'slides',
+  'tasks',
+  'forms',
+  'meet',
+  'contacts',
+  'picker',
+  'classroom',
+];
+
+export const WORKSPACE_ALL_14_SERVICES: WorkspaceServiceId[] = [
+  'drive',
+  'sheets',
+  'gmail',
+  'calendar',
+  'docs',
+  'slides',
+  'tasks',
+  'chat',
+  'forms',
+  'keep',
+  'meet',
+  'contacts',
+  'picker',
+  'classroom',
+];
+
+// Security invariant: Google Workspace OAuth access tokens live strictly in JS memory
+// and are NEVER persisted to localStorage, sessionStorage, cookies, or Firestore.
+let cachedWorkspaceAccessToken: string | null = null;
+let cachedWorkspaceTokenIssuedAt = 0;
+let cachedWorkspaceGrantedServices = new Set<WorkspaceServiceId>();
+
+export function getWorkspaceAccessToken(): string | null {
+  // Google OAuth access tokens typically expire in ~3600s; treat >55min as expired.
+  if (
+    cachedWorkspaceAccessToken &&
+    Date.now() - cachedWorkspaceTokenIssuedAt > 55 * 60 * 1000
+  ) {
+    cachedWorkspaceAccessToken = null;
+    cachedWorkspaceTokenIssuedAt = 0;
+    return null;
+  }
+  return cachedWorkspaceAccessToken;
+}
+
+export function getConnectedWorkspaceServices(): WorkspaceServiceId[] {
+  return Array.from(cachedWorkspaceGrantedServices);
+}
+
+export function clearWorkspaceAccessToken(): void {
+  cachedWorkspaceAccessToken = null;
+  cachedWorkspaceTokenIssuedAt = 0;
+  cachedWorkspaceGrantedServices = new Set<WorkspaceServiceId>();
+}
+
+onAuthStateChanged(auth, (currentUser) => {
+  if (!currentUser) {
+    clearWorkspaceAccessToken();
+  }
+});
 
 let freshVisitGuardPromise: Promise<void> | null = null;
 
@@ -144,7 +265,70 @@ export async function signInWithGoogle() {
   return cred;
 }
 
+/**
+ * Client-side Google Workspace OAuth via Firebase Auth popup (no server redirect flows).
+ * Requests incremental or multi-app Workspace scopes and keeps the OAuth access token strictly in memory.
+ */
+export async function connectGoogleWorkspace(
+  services: WorkspaceServiceId[] = WORKSPACE_CORE_SERVICES
+): Promise<{
+  accessToken: string;
+  email: string | null;
+  displayName: string | null;
+  connectedServices: WorkspaceServiceId[];
+}> {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch {
+    // Continue with default persistence if restricted
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
+    prompt: 'consent select_account',
+    include_granted_scopes: 'true',
+  });
+
+  const uniqueScopes = new Set<string>();
+  for (const svc of services) {
+    for (const scope of WORKSPACE_SERVICE_SCOPES[svc] || []) {
+      uniqueScopes.add(scope);
+    }
+  }
+  uniqueScopes.forEach((scope) => provider.addScope(scope));
+
+  const result = await signInWithPopup(auth, provider);
+  const oauthCred = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = oauthCred?.accessToken || '';
+  if (!accessToken) {
+    throw new Error(
+      'Google sign-in completed without returning a Workspace access token. Please allow permissions in the Google consent prompt and try again.'
+    );
+  }
+
+  cachedWorkspaceAccessToken = accessToken;
+  cachedWorkspaceTokenIssuedAt = Date.now();
+  for (const svc of services) {
+    cachedWorkspaceGrantedServices.add(svc);
+  }
+
+  try {
+    window.localStorage.setItem(ACTIVE_AUTH_SESSION_KEY, '1');
+    window.sessionStorage.setItem(ACTIVE_AUTH_SESSION_KEY, '1');
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+
+  return {
+    accessToken,
+    email: result.user.email,
+    displayName: result.user.displayName,
+    connectedServices: Array.from(cachedWorkspaceGrantedServices),
+  };
+}
+
 export async function signOutUser() {
+  clearWorkspaceAccessToken();
   try {
     window.localStorage.removeItem(ACTIVE_AUTH_SESSION_KEY);
     window.sessionStorage.removeItem(ACTIVE_AUTH_SESSION_KEY);

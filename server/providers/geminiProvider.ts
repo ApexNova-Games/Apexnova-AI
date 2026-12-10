@@ -425,19 +425,24 @@ function shouldSuggestInlineWebImages(mode: AIModeId, message: string): boolean 
 function resolveServerGeminiKey(preferGuestKey = false): string {
   const founderKey = process.env.GEMINI_API_KEY?.trim() || '';
   const guestKey = process.env.GUEST_GEMINI_API_KEY?.trim() || '';
-  return preferGuestKey ? guestKey || founderKey : founderKey || guestKey;
+  // Strict key isolation: Guest Mode must NEVER fall back to the owner's private GEMINI_API_KEY.
+  return preferGuestKey ? guestKey : founderKey;
 }
 
 export function createGeminiClient(options?: {
   preferGuestKey?: boolean;
   apiKeyOverride?: string;
+  apiVersion?: 'v1' | 'v1beta';
 }): GoogleGenAI {
   const override = typeof options?.apiKeyOverride === 'string' ? options.apiKeyOverride.trim() : '';
+  const requestedApiVersion =
+    options?.apiVersion || (override || options?.preferGuestKey ? 'v1beta' : undefined);
   if (override) {
     // Ephemeral per-request client for user-provided key — never cached in global server map
     return wrapClientWithResilience(
       new GoogleGenAI({
         apiKey: override,
+        ...(requestedApiVersion ? { apiVersion: requestedApiVersion } : {}),
         httpOptions: {
           headers: {
             'User-Agent': 'aistudio-build',
@@ -449,10 +454,13 @@ export function createGeminiClient(options?: {
   const apiKey = resolveServerGeminiKey(Boolean(options?.preferGuestKey));
   if (!apiKey) {
     throw new Error(
-      'The shared guest AI service is not configured right now. Add your own Gemini API key to continue.'
+      options?.preferGuestKey
+        ? 'Gemini Guest Mode is not configured right now. Add your own Gemini API key (BYOK) or switch providers.'
+        : 'Owner Gemini API key is not configured on the server.'
     );
   }
-  const existing = cachedClientsByKey.get(apiKey);
+  const cacheKey = `${apiKey}::${requestedApiVersion || 'default'}`;
+  const existing = cachedClientsByKey.get(cacheKey);
   if (existing) {
     return existing;
   }
@@ -462,6 +470,7 @@ export function createGeminiClient(options?: {
   const client = wrapClientWithResilience(
     new GoogleGenAI({
       apiKey,
+      ...(requestedApiVersion ? { apiVersion: requestedApiVersion } : {}),
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
@@ -469,7 +478,7 @@ export function createGeminiClient(options?: {
       },
     })
   );
-  cachedClientsByKey.set(apiKey, client);
+  cachedClientsByKey.set(cacheKey, client);
   return client;
 }
 
@@ -1317,19 +1326,24 @@ export class GeminiProvider implements AIProviderAdapter {
   id = 'apexnova' as const;
 
   getStatus(): ProviderStatus {
-    const configured = Boolean(
+    const guestConfigured = Boolean(
       (process.env.GUEST_GEMINI_API_KEY && process.env.GUEST_GEMINI_API_KEY.trim().length > 0) ||
       (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0)
     );
+    const ownerReady = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0);
+    const configured = guestConfigured || ownerReady;
     return {
       id: 'apexnova',
-      name: 'APEXNOVA Core Engine',
+      name: 'Google Gemini (ApexNova Core)',
       configured,
-      primary: true,
-      envVar: 'APEXNOVA_CORE_KEY',
+      primary: false,
+      envVar: 'GUEST_GEMINI_API_KEY',
+      guestConfigured,
+      byokSupported: true,
+      ownerModeAvailable: ownerReady,
       description: configured
-        ? '14 specialized ApexNova AI engines active via your secure server-side ApexNova Key.'
-        : 'Set your ApexNova Key in your server environment secrets to activate APEXNOVA models.',
+        ? 'Independent Google Gemini engine — Guest Mode (no key needed) & personal Gemini BYOK supported, plus Live Voice, Maps, Lyria 3 Songs & Media.'
+        : 'Connect your own Gemini API key (BYOK) or configure GUEST_GEMINI_API_KEY on the server.',
     };
   }
 
@@ -1358,7 +1372,12 @@ export class GeminiProvider implements AIProviderAdapter {
       }
     };
 
-    const ai = createGeminiClient({ preferGuestKey: !params.isFounder });
+    let usingGuestKey = Boolean(!params.isFounder && !params.apiKeyOverride && process.env.GUEST_GEMINI_API_KEY?.trim());
+    let switchedToPrimaryKey = false;
+    let ai = createGeminiClient({
+      preferGuestKey: !params.isFounder,
+      apiKeyOverride: params.apiKeyOverride,
+    });
     const modeDef = MODE_MAP[params.mode] ?? MODE_MAP.instant;
     const profile = resolveModelProfile(params.model, modeDef.recommendedModel);
     const perfMode = params.performanceMode ?? 'balanced';
@@ -1584,130 +1603,135 @@ export class GeminiProvider implements AIProviderAdapter {
       Boolean(personalKeyHash) &&
       Date.now() >= (personalNeonCooldownUntil.get(personalKeyHash) ?? 0);
 
-    // Active failover chain:
-    // - When a user provides their own Paid Google AI Studio API key (or PAID_GEMINI_API_KEY=true),
-    //   prioritize pinnacle gemini-4-neon on Sovereign/Pinnacle tiers and seamlessly fall back to
-    //   gemini-4-hydrogen / gemini-3.1-flash-lite if their personal key is free-tier or throttled.
-    // - On standard/free keys, run gemini-4-hydrogen + gemini-3.1-flash-lite cleanly with zero false 429s.
-    if ((paidServerKeyActive || personalNeonEligible) && isSovereignOrPinnacle) {
-      attempts.push({
-        model: 'gemini-4-neon',
-        withTools: tools.length > 0,
-        thinking: hydrogenPrimaryThinking,
-        timeoutMs: Math.max(24_000, hydrogenBaseTimeout),
-      });
-    }
-    if (tools.length > 0) {
-      if (!hydrogenInCooldown) {
+    // Guest & personal Gemini API keys use public Google AI Studio model IDs directly
+    // (gemini-3-flash-preview & gemini-3.1-flash-lite-preview) so they stream live on Attempt #1
+    // with zero wasted internal-model 404/403 hops and zero fallback to the owner's private key.
+    if (usingGuestKey || Boolean(personalKeyTrimmed)) {
+      if (tools.length > 0) {
         attempts.push({
-          model: 'gemini-4-hydrogen',
+          model: 'gemini-3-flash-preview',
           withTools: true,
-          thinking: isMax2Overpowered ? 'HIGH' : 'LOW',
-          timeoutMs: isMax2Overpowered ? 24_000 : 12_000,
-        });
-        attempts.push({
-          model: 'gemini-3.1-flash-lite',
-          withTools: false,
           thinking: 'LOW',
-          timeoutMs: 12_000,
-          delayMs: 0,
-          note: searchFallbackNote,
+          timeoutMs: Math.max(18_000, fastLiteTimeout),
         });
+      }
+      attempts.push({
+        model: 'gemini-3-flash-preview',
+        withTools: false,
+        thinking: needsComplexAccuracy ? 'MEDIUM' : 'LOW',
+        timeoutMs: Math.max(18_000, fastLiteTimeout),
+        delayMs: 0,
+        note: tools.length > 0 ? searchFallbackNote : undefined,
+      });
+      attempts.push({
+        model: 'gemini-3.1-flash-lite-preview',
+        withTools: false,
+        thinking: 'LOW',
+        timeoutMs: Math.max(16_000, fastLiteTimeout),
+        delayMs: 400,
+        note: tools.length > 0 ? searchFallbackNote : undefined,
+      });
+    } else {
+      if ((paidServerKeyActive || personalNeonEligible) && isSovereignOrPinnacle) {
+        attempts.push({
+          model: 'gemini-4-neon',
+          withTools: tools.length > 0,
+          thinking: hydrogenPrimaryThinking,
+          timeoutMs: Math.max(24_000, hydrogenBaseTimeout),
+        });
+      }
+      if (tools.length > 0) {
+        if (!hydrogenInCooldown) {
+          attempts.push({
+            model: 'gemini-4-hydrogen',
+            withTools: true,
+            thinking: isMax2Overpowered ? 'HIGH' : 'LOW',
+            timeoutMs: isMax2Overpowered ? 24_000 : 12_000,
+          });
+          attempts.push({
+            model: 'gemini-3-flash-preview',
+            withTools: false,
+            thinking: 'LOW',
+            timeoutMs: 16_000,
+            delayMs: 0,
+            note: searchFallbackNote,
+          });
+          attempts.push({
+            model: 'gemini-3.1-flash-lite',
+            withTools: false,
+            thinking: 'LOW',
+            timeoutMs: 12_000,
+            delayMs: 400,
+            note: searchFallbackNote,
+          });
+        } else {
+          attempts.push({
+            model: 'gemini-3-flash-preview',
+            withTools: true,
+            thinking: 'LOW',
+            timeoutMs: 16_000,
+          });
+          attempts.push({
+            model: 'gemini-3-flash-preview',
+            withTools: false,
+            thinking: 'LOW',
+            timeoutMs: 16_000,
+            delayMs: 300,
+            note: searchFallbackNote,
+          });
+        }
+      } else if (activeModel === 'gemini-4-hydrogen' && !hydrogenInCooldown) {
         attempts.push({
           model: 'gemini-4-hydrogen',
           withTools: false,
-          thinking: 'LOW',
-          timeoutMs: 16_000,
-          delayMs: 900,
-          note: searchFallbackNote,
+          thinking: hydrogenPrimaryThinking,
+          timeoutMs: hydrogenBaseTimeout,
+        });
+        attempts.push({
+          model: 'gemini-3-flash-preview',
+          withTools: false,
+          thinking: needsComplexAccuracy ? 'MEDIUM' : 'LOW',
+          timeoutMs: Math.max(18_000, fastLiteTimeout),
+          delayMs: 0,
         });
         attempts.push({
           model: 'gemini-3.1-flash-lite',
           withTools: false,
-          thinking: 'MINIMAL',
-          timeoutMs: 16_000,
-          delayMs: 1800,
-          note: searchFallbackNote,
+          thinking: litePrimaryThinking,
+          timeoutMs: isHeavyBuild ? 26_000 : 12_000,
+          delayMs: 400,
         });
       } else {
         attempts.push({
           model: 'gemini-3.1-flash-lite',
-          withTools: true,
-          thinking: 'LOW',
-          timeoutMs: 12_000,
+          withTools: false,
+          thinking: litePrimaryThinking,
+          timeoutMs: fastLiteTimeout,
         });
         attempts.push({
-          model: 'gemini-3.1-flash-lite',
+          model: 'gemini-3-flash-preview',
           withTools: false,
-          thinking: 'MINIMAL',
-          timeoutMs: 14_000,
-          delayMs: 600,
-          note: searchFallbackNote,
+          thinking: 'LOW',
+          timeoutMs: Math.max(18_000, fastLiteTimeout),
+          delayMs: 0,
         });
         attempts.push({
           model: 'gemini-4-hydrogen',
           withTools: false,
-          thinking: 'LOW',
-          timeoutMs: 16_000,
-          delayMs: 1400,
-          note: searchFallbackNote,
+          thinking: hydrogenPrimaryThinking === 'HIGH' ? 'MEDIUM' : hydrogenPrimaryThinking,
+          timeoutMs: Math.max(12_000, hydrogenBaseTimeout),
+          delayMs: 400,
         });
       }
-    } else if (activeModel === 'gemini-4-hydrogen' && !hydrogenInCooldown) {
+
+      // Universal compatibility fallback for owner key if preview/internal IDs are throttled
       attempts.push({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-3-flash-preview',
         withTools: false,
-        thinking: hydrogenPrimaryThinking,
-        timeoutMs: hydrogenBaseTimeout,
-      });
-      attempts.push({
-        model: 'gemini-3.1-flash-lite',
-        withTools: false,
-        thinking: litePrimaryThinking,
-        timeoutMs: isHeavyBuild ? 26_000 : 12_000,
+        thinking: 'LOW',
+        timeoutMs: Math.max(18_000, fastLiteTimeout),
         delayMs: 0,
-      });
-      attempts.push({
-        model: 'gemini-4-hydrogen',
-        withTools: false,
-        thinking: 'LOW',
-        timeoutMs: Math.max(16_000, hydrogenBaseTimeout),
-        delayMs: 900,
-      });
-      attempts.push({
-        model: 'gemini-3.1-flash-lite',
-        withTools: false,
-        thinking: 'LOW',
-        timeoutMs: isHeavyBuild ? 26_000 : 16_000,
-        delayMs: 1800,
-      });
-    } else {
-      attempts.push({
-        model: 'gemini-3.1-flash-lite',
-        withTools: false,
-        thinking: litePrimaryThinking,
-        timeoutMs: fastLiteTimeout,
-      });
-      attempts.push({
-        model: 'gemini-4-hydrogen',
-        withTools: false,
-        thinking: hydrogenPrimaryThinking === 'HIGH' ? 'MEDIUM' : hydrogenPrimaryThinking,
-        timeoutMs: Math.max(12_000, hydrogenBaseTimeout),
-        delayMs: 0,
-      });
-      attempts.push({
-        model: 'gemini-3.1-flash-lite',
-        withTools: false,
-        thinking: 'LOW',
-        timeoutMs: Math.max(14_000, fastLiteTimeout),
-        delayMs: 900,
-      });
-      attempts.push({
-        model: 'gemini-4-hydrogen',
-        withTools: false,
-        thinking: 'LOW',
-        timeoutMs: Math.max(16_000, hydrogenBaseTimeout),
-        delayMs: 1800,
+        note: searchFallbackNote,
       });
     }
 
@@ -1841,14 +1865,18 @@ export class GeminiProvider implements AIProviderAdapter {
           : 0.45;
 
       // Gemini 4 models strictly forbid temperature, topP, topK, and candidateCount.
+      // Gemini 2.5 models do not use ThinkingLevel enum strings, so omit thinkingConfig there.
       // Omit maxOutputTokens so reasoning tokens never starve response output.
       const isGemini4Model = currentModel.startsWith('gemini-4-');
+      const isGemini25Model = currentModel.startsWith('gemini-2.5-');
       const config: Record<string, unknown> = {
         systemInstruction: effectiveInstruction,
-        thinkingConfig: {
-          thinkingLevel,
-        },
       };
+      if (!isGemini25Model) {
+        config.thinkingConfig = {
+          thinkingLevel,
+        };
+      }
       if (!isGemini4Model) {
         config.temperature = calibratedTemperature;
       }
@@ -1865,8 +1893,13 @@ export class GeminiProvider implements AIProviderAdapter {
       };
 
       try {
+        // Preview Gemini 3 models live on v1beta; route them to a v1beta client automatically.
+        const attemptClient =
+          currentModel.endsWith('-preview') && !usingGuestKey && !personalKeyTrimmed
+            ? createGeminiClient({ preferGuestKey: false, apiVersion: 'v1beta' })
+            : ai;
         // Wire-first launch: dispatch upstream stream request BEFORE writing SSE status frames
-        const streamPromise = ai.models.generateContentStream({
+        const streamPromise = attemptClient.models.generateContentStream({
           model: currentModel,
           contents,
           config,
@@ -2021,13 +2054,17 @@ export class GeminiProvider implements AIProviderAdapter {
             : formatGeminiError(err);
 
         const isInvalidKeyErr = /(api_key_invalid|unauthenticated)/i.test(rawErr);
-        const isPaidModelTierRejection =
-          currentModel === 'gemini-4-neon' &&
+        const isModelAccessRejection =
+          (currentModel.startsWith('gemini-4-') || currentModel === 'gemini-3.1-flash-lite') &&
           /(permission_denied|403|billing|paid|404|not_found|429|quota|resource_exhausted)/i.test(rawErr);
-        if (isPaidModelTierRejection && personalKeyHash) {
+        if (currentModel === 'gemini-4-neon' && isModelAccessRejection && personalKeyHash) {
           personalNeonCooldownUntil.set(personalKeyHash, Date.now() + 10 * 60_000);
         }
-        const authErr = isInvalidKeyErr || (isAuthError(rawErr) && !isPaidModelTierRejection);
+        const authErr = isInvalidKeyErr || (isAuthError(rawErr) && !isModelAccessRejection);
+
+        // Strict credential separation: Guest Mode MUST NEVER fail over to the owner's private GEMINI_API_KEY.
+        void switchedToPrimaryKey;
+
         const canFailover = !emittedAnyToken && mIdx < attempts.length - 1 && !authErr;
         if (canFailover) {
           const nextAttempt = attempts[mIdx + 1];
@@ -4920,4 +4957,176 @@ Requirements:
       markdown: mdLines.join('\n').trim(),
     };
   }
+
+  /**
+   * Generate a full studio-grade AI song (with vocals, instruments, and synced lyrics)
+   * using Google's Lyria 3 models (`lyria-3-pro-preview` for full songs, `lyria-3-clip-preview`
+   * for 30-second studio tracks).
+   */
+  async generateLyriaSong(params: {
+    prompt: string;
+    title?: string;
+    genre?: string;
+    mood?: string;
+    bpm?: number;
+    instrumental?: boolean;
+    customLyrics?: string;
+    mode?: 'pro' | 'clip';
+    imageBase64?: string;
+    imageMimeType?: string;
+    apiKeyOverride?: string;
+    commercialAllowed: boolean;
+  }): Promise<{
+    title: string;
+    genre: string;
+    mood: string;
+    bpm: number;
+    instrumental: boolean;
+    modelUsed: string;
+    audioBase64: string;
+    audioMimeType: string;
+    lyrics: string;
+    licenseType: 'commercial_sovereign_max' | 'personal_non_commercial';
+    licenseLabel: string;
+    licenseNotice: string;
+    createdAt: string;
+  }> {
+    const ai = createGeminiClient({
+      preferGuestKey: false,
+      apiKeyOverride: params.apiKeyOverride,
+    });
+
+    const cleanTitle = (params.title || '').trim().slice(0, 100);
+    const genre = (params.genre || 'Pop').trim().slice(0, 60);
+    const mood = (params.mood || 'Uplifting').trim().slice(0, 60);
+    const bpm = Math.max(60, Math.min(180, Math.round(Number(params.bpm) || 118)));
+    const instrumental = Boolean(params.instrumental);
+    const customLyrics = (params.customLyrics || '').trim().slice(0, 2200);
+
+    const promptLines = [
+      `Create a studio-quality, professionally mixed ${instrumental ? 'instrumental track (no vocals)' : 'full song with expressive lead vocals, harmonies, and rich instrumentation'}.`,
+      cleanTitle ? `Title: ${cleanTitle}` : '',
+      `Genre: ${genre}`,
+      `Mood / Atmosphere: ${mood}`,
+      `Tempo: ~${bpm} BPM`,
+      `Creative direction: ${params.prompt.trim()}`,
+      customLyrics && !instrumental
+        ? `Sing these exact structured lyrics:\n${customLyrics}`
+        : !instrumental
+        ? 'Write original, memorable structured lyrics with [Verse 1], [Pre-Chorus], [Chorus], [Verse 2], [Bridge], and [Outro].'
+        : 'Strictly instrumental only — zero vocals or spoken words.',
+    ].filter(Boolean);
+
+    const parts: Array<Record<string, unknown>> = [{ text: promptLines.join('\n') }];
+    if (params.imageBase64 && params.imageMimeType) {
+      const stripped = params.imageBase64.replace(/^data:[^;]+;base64,/, '').trim();
+      if (stripped.length > 20) {
+        parts.unshift({
+          inlineData: {
+            mimeType: params.imageMimeType,
+            data: stripped,
+          },
+        });
+      }
+    }
+
+    const modelOrder =
+      params.mode === 'clip'
+        ? ['lyria-3-clip-preview', 'lyria-3-pro-preview']
+        : ['lyria-3-pro-preview', 'lyria-3-clip-preview'];
+
+    let audioChunks: Buffer[] = [];
+    let audioMimeType = 'audio/mpeg';
+    let lyricsText = '';
+    let modelUsed = modelOrder[0];
+    let lastErr: unknown = null;
+
+    for (const modelId of modelOrder) {
+      try {
+        audioChunks = [];
+        lyricsText = '';
+        modelUsed = modelId;
+        // Per Gemini Lyria 3 spec: omit responseModalities so both audio + lyrics stream cleanly.
+        const stream = await ai.models.generateContentStream({
+          model: modelId,
+          contents: [{ role: 'user', parts }],
+        });
+
+        for await (const chunk of stream) {
+          const candidates = chunk.candidates;
+          if (!Array.isArray(candidates)) continue;
+          for (const cand of candidates) {
+            const cParts = cand?.content?.parts;
+            if (!Array.isArray(cParts)) continue;
+            for (const part of cParts) {
+              if (part.text) {
+                lyricsText += part.text;
+              }
+              if (part.inlineData?.data) {
+                if (part.inlineData.mimeType) {
+                  audioMimeType = part.inlineData.mimeType;
+                }
+                audioChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+              }
+            }
+          }
+        }
+
+        if (audioChunks.length > 0) {
+          lastErr = null;
+          break;
+        }
+        lastErr = new Error(`Model ${modelId} completed without returning audio bytes.`);
+      } catch (err) {
+        lastErr = err;
+        logSanitizedUpstreamError(`lyria:${modelId}`, err);
+      }
+    }
+
+    if (audioChunks.length === 0) {
+      throw formatGeminiError(
+        lastErr ||
+          new Error('Lyria 3 song generation is temporarily unavailable on this API key. Try the Offline Synth Composer or add your Gemini API key in Settings.')
+      );
+    }
+
+    const mergedAudioBase64 = Buffer.concat(audioChunks).toString('base64');
+    const finalLyrics = (lyricsText.trim() || customLyrics || (instrumental ? '[Instrumental Track]' : '')).trim();
+    const resolvedTitle =
+      cleanTitle ||
+      params.prompt
+        .trim()
+        .replace(/[^\w\s-]/g, '')
+        .split(/\s+/)
+        .slice(0, 5)
+        .join(' ') ||
+      `ApexNova ${genre} Track`;
+
+    const licenseType = params.commercialAllowed
+      ? 'commercial_sovereign_max'
+      : 'personal_non_commercial';
+    const licenseLabel = params.commercialAllowed
+      ? 'Commercial License Active (Sovereign Max)'
+      : 'Personal Use Only (Non-Commercial)';
+    const licenseNotice = params.commercialAllowed
+      ? 'Generated under an active ApexNova Sovereign Max subscription. You hold commercial usage rights for this AI-generated track across streaming, YouTube, podcasts, games, and client projects, subject to third-party copyright compliance.'
+      : 'Personal, non-commercial use ONLY (listening, private demos, personal creative projects). Commercial monetization, distribution, ads, client work, or resale requires an active ApexNova Sovereign Max subscription.';
+
+    return {
+      title: resolvedTitle,
+      genre,
+      mood,
+      bpm,
+      instrumental,
+      modelUsed,
+      audioBase64: mergedAudioBase64,
+      audioMimeType,
+      lyrics: finalLyrics,
+      licenseType,
+      licenseLabel,
+      licenseNotice,
+      createdAt: new Date().toISOString(),
+    };
+  }
 }
+

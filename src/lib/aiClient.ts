@@ -2,6 +2,7 @@ export { wsUrl as resolveWsUrl } from './apiBase';
 import type {
   AIModeId,
   AIPersonality,
+  AIProviderId,
   AttachmentPayload,
   CreativeBrainstormIdea,
   EnergyLevel,
@@ -448,14 +449,30 @@ export async function logoutFounderCode(): Promise<void> {
   }
 }
 
+export interface ProviderQuotaSnapshot {
+  limit: number;
+  used: number;
+  remaining: number;
+  resetsAt?: string;
+}
+
 export interface GuestQuotaInfo {
+  primaryProvider?: AIProviderId;
   limit: number;
   used: number;
   remaining: number;
   dateKey?: string;
   resetsAt?: string;
+  providerQuotas?: {
+    openrouter: ProviderQuotaSnapshot;
+    gemini: ProviderQuotaSnapshot;
+    openai: ProviderQuotaSnapshot;
+  };
+  openrouterGuestConfigured?: boolean;
+  geminiGuestConfigured?: boolean;
   guestConfigured?: boolean;
   openaiGuestConfigured?: boolean;
+  ownerOpenRouterConfigured?: boolean;
   founderCodeConfigured?: boolean;
   founderCodeCanClaim?: boolean;
   founderCodeUnlocked?: boolean;
@@ -485,26 +502,37 @@ export async function fetchGuestQuotaStatus(authToken?: string | null): Promise<
   };
   if (!res.ok) {
     return {
+      primaryProvider: 'openrouter',
       limit: typeof data.limit === 'number' ? data.limit : 5,
       used: typeof data.used === 'number' ? data.used : 5,
       remaining: 0,
       resetsAt: data.resetsAt,
+      openrouterGuestConfigured: false,
+      geminiGuestConfigured: false,
       guestConfigured: false,
       openaiGuestConfigured: false,
       unavailable: true,
       error:
         data.error ||
-        'Guest mode is temporarily unavailable right now. Add your own Gemini API key to continue.',
+        'Guest mode is temporarily unavailable right now. Connect your own API key (BYOK) to continue.',
     };
   }
   return {
+    primaryProvider: data.primaryProvider || 'openrouter',
     limit: typeof data.limit === 'number' ? data.limit : 5,
     used: typeof data.used === 'number' ? data.used : 0,
     remaining: typeof data.remaining === 'number' ? data.remaining : 5,
     dateKey: data.dateKey,
     resetsAt: data.resetsAt,
+    providerQuotas: data.providerQuotas,
+    openrouterGuestConfigured: Boolean(data.openrouterGuestConfigured),
+    geminiGuestConfigured:
+      typeof data.geminiGuestConfigured === 'boolean'
+        ? data.geminiGuestConfigured
+        : data.guestConfigured !== false,
     guestConfigured: data.guestConfigured !== false,
     openaiGuestConfigured: Boolean(data.openaiGuestConfigured),
+    ownerOpenRouterConfigured: Boolean(data.ownerOpenRouterConfigured),
     founderCodeConfigured: Boolean(data.founderCodeConfigured),
     founderCodeCanClaim: Boolean(data.founderCodeCanClaim),
     founderCodeUnlocked: Boolean(data.founderCodeUnlocked),
@@ -515,6 +543,8 @@ export async function fetchGuestQuotaStatus(authToken?: string | null): Promise<
 }
 
 export interface StreamChatRequest {
+  provider?: AIProviderId;
+  useOwnerOpenRouterRoute?: boolean;
   model: string;
   mode: AIModeId;
   performanceMode?: PerformanceMode;
@@ -671,6 +701,7 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
     : req.history;
 
   const payload: Record<string, unknown> = {
+    ...(req.provider ? { provider: req.provider } : {}),
     model: req.model,
     mode: req.mode,
     performanceMode: perfMode,
@@ -713,11 +744,16 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
   // Mark connection active so we don't fire redundant warmups while user is actively chatting
   lastClientWarmupAt = Date.now();
 
+  const streamEndpoint =
+    req.useOwnerOpenRouterRoute && req.provider === 'openrouter'
+      ? '/api/ai/owner/openrouter/chat/stream'
+      : '/api/guest/chat/stream';
+
   const maxClientAttempts = 2;
   for (let clientAttempt = 0; clientAttempt < maxClientAttempts; clientAttempt++) {
     let res: Response;
     try {
-      res = await apiFetch('/api/guest/chat/stream', {
+      res = await apiFetch(streamEndpoint, {
         method: 'POST',
         credentials: 'include',
         headers,
@@ -727,7 +763,7 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
     } catch (err) {
       if (req.signal?.aborted) {
         recordPerf('cancelled');
-        req.onDone({ model: req.model, provider: 'apexnova', sources: [] });
+        req.onDone({ model: req.model, provider: req.provider || 'openrouter', sources: [] });
         return;
       }
       if (clientAttempt < maxClientAttempts - 1) {
@@ -752,17 +788,36 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
       let errMsg = `Request failed (${res.status})`;
       let errCode = '';
       let quotaPayload: GuestQuotaInfo | null = null;
+      const contentType = res.headers.get('content-type') || '';
       try {
-        const json = await res.json();
-        if (typeof json.error === 'string' && json.error) errMsg = json.error;
-        if (typeof json.code === 'string') errCode = json.code;
-        if (typeof json.limit === 'number' && typeof json.remaining === 'number') {
-          quotaPayload = {
-            limit: json.limit,
-            used: typeof json.used === 'number' ? json.used : Math.max(0, json.limit - json.remaining),
-            remaining: json.remaining,
-            resetsAt: typeof json.resetsAt === 'string' ? json.resetsAt : undefined,
-          };
+        if (contentType.includes('application/json')) {
+          const json = await res.json();
+          if (typeof json.error === 'string' && json.error) errMsg = json.error;
+          if (typeof json.code === 'string') errCode = json.code;
+          if (typeof json.limit === 'number' && typeof json.remaining === 'number') {
+            quotaPayload = {
+              limit: json.limit,
+              used: typeof json.used === 'number' ? json.used : Math.max(0, json.limit - json.remaining),
+              remaining: json.remaining,
+              resetsAt: typeof json.resetsAt === 'string' ? json.resetsAt : undefined,
+            };
+          }
+        } else {
+          const rawBody = (await res.text()).trim();
+          if (rawBody.startsWith('<!') || rawBody.toLowerCase().includes('<html')) {
+            errMsg =
+              res.status === 404
+                ? 'ApexNova AI server endpoint was not reached from this host. Please reload, switch to Offline Edge AI, or add your Gemini API key in Settings.'
+                : `ApexNova AI server returned a temporary gateway error (${res.status}). Please retry in a moment.`;
+          } else if (rawBody) {
+            try {
+              const json = JSON.parse(rawBody);
+              if (typeof json.error === 'string' && json.error) errMsg = json.error;
+              if (typeof json.code === 'string') errCode = json.code;
+            } catch {
+              errMsg = rawBody.slice(0, 220);
+            }
+          }
         }
       } catch {
         // keep status error
@@ -4151,6 +4206,7 @@ export async function reportUserApi(params: {
 // ============================================================================
 export interface SavedUserApiKeysResponse {
   ok: boolean;
+  openrouterKey: string | null;
   geminiKey: string | null;
   openaiKey: string | null;
   updatedAt: number | null;
@@ -4162,10 +4218,14 @@ export async function fetchUserSavedApiKeys(idToken: string): Promise<SavedUserA
   });
   const data = (await res.json().catch(() => ({}))) as Partial<SavedUserApiKeysResponse>;
   if (!res.ok) {
-    return { ok: false, geminiKey: null, openaiKey: null, updatedAt: null };
+    return { ok: false, openrouterKey: null, geminiKey: null, openaiKey: null, updatedAt: null };
   }
   return {
     ok: true,
+    openrouterKey:
+      typeof data.openrouterKey === 'string' && data.openrouterKey.trim()
+        ? data.openrouterKey.trim()
+        : null,
     geminiKey: typeof data.geminiKey === 'string' && data.geminiKey.trim() ? data.geminiKey.trim() : null,
     openaiKey: typeof data.openaiKey === 'string' && data.openaiKey.trim() ? data.openaiKey.trim() : null,
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : null,
@@ -4174,7 +4234,7 @@ export async function fetchUserSavedApiKeys(idToken: string): Promise<SavedUserA
 
 export async function saveUserApiKeysApi(
   idToken: string,
-  payload: { geminiKey?: string | null; openaiKey?: string | null }
+  payload: { openrouterKey?: string | null; geminiKey?: string | null; openaiKey?: string | null }
 ): Promise<boolean> {
   const res = await apiFetch('/api/user/api-keys', {
     method: 'PUT',
@@ -4189,7 +4249,7 @@ export async function saveUserApiKeysApi(
 
 export async function deleteUserApiKeyApi(
   idToken: string,
-  provider: 'gemini' | 'openai' | 'all'
+  provider: 'openrouter' | 'gemini' | 'openai' | 'all'
 ): Promise<boolean> {
   const res = await apiFetch(`/api/user/api-keys/${encodeURIComponent(provider)}`, {
     method: 'DELETE',
@@ -4197,4 +4257,78 @@ export async function deleteUserApiKeyApi(
   });
   return res.ok;
 }
+
+// ============================================================================
+// Lyria 3 Studio AI Song Generation (Full Songs + Vocals + Licensing)
+// ============================================================================
+export interface LyriaSongResult {
+  title: string;
+  genre: string;
+  mood: string;
+  bpm: number;
+  instrumental: boolean;
+  modelUsed: string;
+  audioBase64: string;
+  audioMimeType: string;
+  lyrics: string;
+  licenseType: 'commercial_sovereign_max' | 'personal_non_commercial';
+  licenseLabel: string;
+  licenseNotice: string;
+  createdAt: string;
+}
+
+export async function requestLyriaSong(params: {
+  prompt: string;
+  title?: string;
+  genre?: string;
+  mood?: string;
+  bpm?: number;
+  instrumental?: boolean;
+  customLyrics?: string;
+  mode?: 'pro' | 'clip';
+  imageBase64?: string;
+  imageMimeType?: string;
+  authToken?: string | null;
+  userGeminiKey?: string | null;
+}): Promise<LyriaSongResult> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.authToken) {
+    headers.Authorization = `Bearer ${params.authToken}`;
+    headers['X-Apex-Auth-Token'] = `Bearer ${params.authToken}`;
+  }
+  const founderToken = getFounderCodeToken();
+  if (founderToken) {
+    headers['X-Apex-Founder-Token'] = founderToken;
+  }
+  if (params.userGeminiKey && params.userGeminiKey.trim().length >= 10) {
+    headers['x-user-gemini-key'] = params.userGeminiKey.trim();
+  }
+
+  const res = await apiFetch('/api/ai/music/song', {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify({
+      prompt: params.prompt,
+      title: params.title,
+      genre: params.genre,
+      mood: params.mood,
+      bpm: params.bpm,
+      instrumental: Boolean(params.instrumental),
+      customLyrics: params.customLyrics,
+      mode: params.mode === 'clip' ? 'clip' : 'pro',
+      imageBase64: params.imageBase64,
+      imageMimeType: params.imageMimeType,
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Partial<LyriaSongResult> & { error?: string };
+  if (!res.ok || !data.audioBase64) {
+    throw new Error(data.error || `AI song generation failed (${res.status}).`);
+  }
+  return data as LyriaSongResult;
+}
+
 

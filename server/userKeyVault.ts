@@ -21,6 +21,7 @@ interface EncryptedPayload {
 }
 
 interface StoredUserKeyRecord {
+  openrouter?: EncryptedPayload;
   gemini?: EncryptedPayload;
   openai?: EncryptedPayload;
   updatedAt: number;
@@ -32,6 +33,7 @@ interface VaultFileShape {
 }
 
 export interface DecryptedUserApiKeys {
+  openrouterKey: string | null;
   geminiKey: string | null;
   openaiKey: string | null;
   updatedAt: number | null;
@@ -143,9 +145,10 @@ export function getUserApiKeysFromVault(uid: string): DecryptedUserApiKeys {
   const vault = readVault();
   const record = vault.users[cleanUid];
   if (!record) {
-    return { geminiKey: null, openaiKey: null, updatedAt: null };
+    return { openrouterKey: null, geminiKey: null, openaiKey: null, updatedAt: null };
   }
   return {
+    openrouterKey: decryptSecret(record.openrouter, cleanUid),
     geminiKey: decryptSecret(record.gemini, cleanUid),
     openaiKey: decryptSecret(record.openai, cleanUid),
     updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : null,
@@ -154,11 +157,23 @@ export function getUserApiKeysFromVault(uid: string): DecryptedUserApiKeys {
 
 export function saveUserApiKeysToVault(
   uid: string,
-  input: { geminiKey?: string | null; openaiKey?: string | null }
-): { hasGemini: boolean; hasOpenAI: boolean; updatedAt: number } {
+  input: { openrouterKey?: string | null; geminiKey?: string | null; openaiKey?: string | null }
+): { hasOpenRouter: boolean; hasGemini: boolean; hasOpenAI: boolean; updatedAt: number } {
   const cleanUid = normalizeUid(uid);
   const vault = readVault();
   const existing: StoredUserKeyRecord = vault.users[cleanUid] || { updatedAt: Date.now() };
+
+  if (input.openrouterKey !== undefined) {
+    const clean = typeof input.openrouterKey === 'string' ? input.openrouterKey.trim() : '';
+    if (!clean) {
+      delete existing.openrouter;
+    } else {
+      if (clean.length < 20 || clean.length > 256 || !/^sk-or-[A-Za-z0-9_\-]+$/.test(clean)) {
+        throw new Error('Invalid OpenRouter API key format (must start with "sk-or-").');
+      }
+      existing.openrouter = encryptSecret(clean, cleanUid);
+    }
+  }
 
   if (input.geminiKey !== undefined) {
     const clean = typeof input.geminiKey === 'string' ? input.geminiKey.trim() : '';
@@ -187,7 +202,7 @@ export function saveUserApiKeysToVault(
   const now = Date.now();
   existing.updatedAt = now;
 
-  if (!existing.gemini && !existing.openai) {
+  if (!existing.openrouter && !existing.gemini && !existing.openai) {
     delete vault.users[cleanUid];
   } else {
     vault.users[cleanUid] = existing;
@@ -195,6 +210,7 @@ export function saveUserApiKeysToVault(
 
   writeVault(vault);
   return {
+    hasOpenRouter: Boolean(existing.openrouter),
     hasGemini: Boolean(existing.gemini),
     hasOpenAI: Boolean(existing.openai),
     updatedAt: now,
@@ -203,26 +219,27 @@ export function saveUserApiKeysToVault(
 
 export function deleteUserApiKeyFromVault(
   uid: string,
-  provider: 'gemini' | 'openai' | 'all'
-): { hasGemini: boolean; hasOpenAI: boolean } {
+  provider: 'openrouter' | 'gemini' | 'openai' | 'all'
+): { hasOpenRouter: boolean; hasGemini: boolean; hasOpenAI: boolean } {
   const cleanUid = normalizeUid(uid);
   const vault = readVault();
   const existing = vault.users[cleanUid];
   if (!existing) {
-    return { hasGemini: false, hasOpenAI: false };
+    return { hasOpenRouter: false, hasGemini: false, hasOpenAI: false };
   }
 
   if (provider === 'all') {
     delete vault.users[cleanUid];
     writeVault(vault);
-    return { hasGemini: false, hasOpenAI: false };
+    return { hasOpenRouter: false, hasGemini: false, hasOpenAI: false };
   }
 
+  if (provider === 'openrouter') delete existing.openrouter;
   if (provider === 'gemini') delete existing.gemini;
   if (provider === 'openai') delete existing.openai;
   existing.updatedAt = Date.now();
 
-  if (!existing.gemini && !existing.openai) {
+  if (!existing.openrouter && !existing.gemini && !existing.openai) {
     delete vault.users[cleanUid];
   } else {
     vault.users[cleanUid] = existing;
@@ -230,6 +247,7 @@ export function deleteUserApiKeyFromVault(
 
   writeVault(vault);
   return {
+    hasOpenRouter: Boolean(existing.openrouter),
     hasGemini: Boolean(existing.gemini),
     hasOpenAI: Boolean(existing.openai),
   };

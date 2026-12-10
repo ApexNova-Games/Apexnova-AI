@@ -1,5 +1,6 @@
 import type { ModelDefinition, ProviderStatus } from '../../src/types/apex.ts';
 import type { AIProviderAdapter, StreamCallbacks, StreamChatParams } from './types.ts';
+import { analyzeQueryIntelligence } from './queryIntelligence.ts';
 
 export function sanitizeOpenAIErrorMessage(raw: string): string {
   const redacted = raw
@@ -26,10 +27,20 @@ export function sanitizeOpenAIErrorMessage(raw: string): string {
 }
 
 function buildBaseSystemPrompt(params: StreamChatParams): string {
+  const qi = analyzeQueryIntelligence({
+    message: params.message,
+    mode: params.mode,
+    performanceMode: params.performanceMode || 'balanced',
+    hasAttachments: params.attachments.length > 0,
+    webSearchEnabled: params.webSearchEnabled,
+  });
   const parts: string[] = [
     'You are ApexNova AI ("Intelligence Beyond Limits"), an accurate, honest, helpful AI assistant.',
     `Active mode: ${params.mode}. Response length preference: ${params.responseLength}. Style: ${params.personality}.`,
   ];
+  if (qi.exactVerificationHint) {
+    parts.push(`EXACT DETERMINISTIC PRE-VERIFICATION (100% verified — use this exact result):\n${qi.exactVerificationHint}`);
+  }
   if (params.projectInstructions?.trim()) {
     parts.push(`Project workspace instructions:\n${params.projectInstructions.trim()}`);
   }
@@ -62,11 +73,14 @@ export class OpenAIProvider implements AIProviderAdapter {
       name: 'OpenAI',
       configured,
       primary: false,
-      envVar: 'OPENAI_API_KEY',
+      envVar: 'GUEST_OPENAI_API_KEY',
+      guestConfigured,
+      byokSupported: true,
+      ownerModeAvailable: founderConfigured,
       description: configured
         ? guestConfigured
-          ? 'OpenAI Guest Mode (5 shared questions/day) & BYOK personal key supported.'
-          : 'OpenAI Founder server key active. Non-founder users can enter their own OpenAI API key.'
+          ? 'Independent OpenAI engine — Guest Mode (no key required) & personal BYOK supported.'
+          : 'OpenAI Founder server key active. Non-founder users can connect their own OpenAI API key (BYOK).'
         : 'Enter your own OpenAI API key (BYOK) or configure GUEST_OPENAI_API_KEY on the server.',
     };
   }

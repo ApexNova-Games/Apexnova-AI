@@ -292,11 +292,24 @@ import {
   type OpenAIAccessChoice,
 } from './lib/byokOpenaiClient';
 import {
+  clearPersonalOpenRouterKey,
+  getActivePersonalOpenRouterKey,
+  getOpenRouterAccessChoice,
+  isPersonalOpenRouterKeyRemembered,
+  maskOpenRouterApiKey,
+  savePersonalOpenRouterKey,
+  streamPersonalOpenRouterChat,
+  type OpenRouterAccessChoice,
+} from './lib/byokOpenRouterClient';
+import {
   ConnectGeminiKeyScreen,
   GuestLimitExhaustedModal,
   type ConnectKeyViewStep,
 } from './components/ConnectGeminiKeyScreen';
 import { ConnectOpenAIKeyModal } from './components/ConnectOpenAIKeyModal';
+import { ConnectOpenRouterKeyModal } from './components/ConnectOpenRouterKeyModal';
+import { ProviderModelSelector } from './components/ProviderModelSelector';
+import type { AIProviderId } from './types/apex';
 import { detectChatMediaIntent } from './lib/mediaIntent';
 import { getPromptAvoidanceRules, recordFailureLesson } from './lib/errorLearning';
 import {
@@ -392,6 +405,11 @@ const GoalWorkflowModal = lazy(() =>
 );
 const VisualStudioModal = lazy(() =>
   import('./components/VisualStudioModal').then((m) => ({ default: m.VisualStudioModal }))
+);
+const GoogleWorkspaceHubModal = lazy(() =>
+  import('./components/GoogleWorkspaceHubModal').then((m) => ({
+    default: m.GoogleWorkspaceHubModal,
+  }))
 );
 const ProjectsModal = lazy(() =>
   import('./components/ProjectsPromptsModals').then((m) => ({ default: m.ProjectsModal }))
@@ -858,13 +876,22 @@ export default function App() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [mode, setMode] = useState<AIModeId>(() => loadLocalSettings().defaultMode);
+  const [selectedProvider, setSelectedProvider] = useState<AIProviderId>(() => {
+    const saved = loadLocalSettings();
+    if (saved.preferredProvider === 'openrouter' || saved.preferredProvider === 'apexnova' || saved.preferredProvider === 'openai') {
+      return saved.preferredProvider;
+    }
+    return 'openrouter';
+  });
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = loadLocalSettings();
-    const rec = MODE_MAP[saved.defaultMode]?.recommendedModel || 'apexnova-turbo';
     if (saved.defaultModel && saved.defaultModel !== 'gemini-3.1-flash-lite' && saved.defaultModel !== 'gemini-4-hydrogen') {
       return saved.defaultModel;
     }
-    return rec;
+    if (saved.preferredOpenRouterModel) {
+      return saved.preferredOpenRouterModel;
+    }
+    return 'openrouter/auto';
   });
   const [webSearchEnabled, setWebSearchEnabled] = useState<boolean>(false);
 
@@ -908,6 +935,7 @@ export default function App() {
   const [headerTitleDraft, setHeaderTitleDraft] = useState('');
   const [visualStudioOpen, setVisualStudioOpen] = useState(false);
   const [visualStudioInitialTab, setVisualStudioInitialTab] = useState<CreateStudioTab>('visual');
+  const [googleWorkspaceOpen, setGoogleWorkspaceOpen] = useState(false);
   const [ownerTwoFactorToken, setOwnerTwoFactorToken] = useState<string | null>(null);
   const [ownerTwoFactorStatus, setOwnerTwoFactorStatus] = useState<OwnerTwoFactorStatus | null>(null);
   const [ownerTwoFactorOpen, setOwnerTwoFactorOpen] = useState(false);
@@ -1093,10 +1121,41 @@ export default function App() {
   const [openaiKeyModalOpen, setOpenaiKeyModalOpen] = useState(false);
   const [openaiPendingModelId, setOpenaiPendingModelId] = useState<string | null>(null);
 
+  // OpenRouter Primary Provider BYOK / Guest / Owner Private state + Clean Provider/Model Selector modal
+  const [openrouterAccessChoice, setOpenrouterAccessChoice] = useState<OpenRouterAccessChoice>(() =>
+    getOpenRouterAccessChoice()
+  );
+  const [openrouterKeyMasked, setOpenrouterKeyMasked] = useState<string>(() =>
+    maskOpenRouterApiKey(getActivePersonalOpenRouterKey())
+  );
+  const [openrouterKeyRemembered, setOpenrouterKeyRemembered] = useState<boolean>(() =>
+    isPersonalOpenRouterKeyRemembered()
+  );
+  const [openrouterKeyModalOpen, setOpenrouterKeyModalOpen] = useState(false);
+  const [providerSelectorOpen, setProviderSelectorOpen] = useState(false);
+
   const isOpenAIModelId = useCallback(
     (modelId: string) =>
-      modelId === 'gpt-4.1' || modelId === 'gpt-4.1-mini' || modelId === 'o3-mini',
+      modelId === 'gpt-4.1' ||
+      modelId === 'gpt-4.1-mini' ||
+      modelId === 'o3-mini' ||
+      modelId === 'gpt-4o-mini',
     []
+  );
+
+  const isOpenRouterModelId = useCallback(
+    (modelId: string) => modelId.includes('/'),
+    []
+  );
+
+  const inferProviderForModel = useCallback(
+    (modelId: string, preferred: AIProviderId): AIProviderId => {
+      if (isOpenRouterModelId(modelId)) return 'openrouter';
+      if (isOpenAIModelId(modelId)) return 'openai';
+      if (modelId.startsWith('apexnova-') || modelId.startsWith('gemini-')) return 'apexnova';
+      return preferred;
+    },
+    [isOpenAIModelId, isOpenRouterModelId]
   );
 
   const refreshGuestQuotaStatus = useCallback(
@@ -1146,9 +1205,19 @@ export default function App() {
         const vault = await fetchUserSavedApiKeys(activeIdToken);
         if (cancelled) return;
 
+        const localOpenRouter = getActivePersonalOpenRouterKey();
         const localGemini = getActivePersonalKey();
         const localOpenAI = getActivePersonalOpenAIKey();
-        const toUpload: { geminiKey?: string; openaiKey?: string } = {};
+        const toUpload: { openrouterKey?: string; geminiKey?: string; openaiKey?: string } = {};
+
+        if (vault.openrouterKey && !localOpenRouter) {
+          const saved = savePersonalOpenRouterKey(vault.openrouterKey, true);
+          setOpenrouterAccessChoice('personal_key');
+          setOpenrouterKeyMasked(saved.maskedPreview);
+          setOpenrouterKeyRemembered(true);
+        } else if (localOpenRouter && localOpenRouter !== vault.openrouterKey) {
+          toUpload.openrouterKey = localOpenRouter;
+        }
 
         if (vault.geminiKey && !localGemini) {
           const saved = savePersonalKey(vault.geminiKey, true);
@@ -1168,7 +1237,7 @@ export default function App() {
           toUpload.openaiKey = localOpenAI;
         }
 
-        if (toUpload.geminiKey || toUpload.openaiKey) {
+        if (toUpload.openrouterKey || toUpload.geminiKey || toUpload.openaiKey) {
           await saveUserApiKeysApi(activeIdToken, toUpload);
         }
       } catch {
@@ -1240,6 +1309,10 @@ export default function App() {
     setOpenaiKeyMasked('');
     setOpenaiKeyRemembered(false);
     setOpenaiAccessChoice('unset');
+    clearPersonalOpenRouterKey();
+    setOpenrouterKeyMasked('');
+    setOpenrouterKeyRemembered(false);
+    setOpenrouterAccessChoice('unset');
     setFounderCodeUnlocked(false);
     setGuestReminderText(null);
     setSettings(DEFAULT_USER_SETTINGS);
@@ -1361,6 +1434,39 @@ export default function App() {
       void deleteUserApiKeyApi(activeIdToken, 'openai');
     }
     showToast('Your personal OpenAI API key has been removed.');
+  };
+
+  const handleOpenRouterKeyConnected = (info: {
+    rawKey: string;
+    storedInBrowser: boolean;
+    maskedPreview: string;
+  }) => {
+    setOpenrouterAccessChoice('personal_key');
+    setOpenrouterKeyMasked(info.maskedPreview);
+    setOpenrouterKeyRemembered(info.storedInBrowser);
+    setOpenrouterKeyModalOpen(false);
+    if (activeIdToken && info.rawKey && info.storedInBrowser) {
+      void saveUserApiKeysApi(activeIdToken, { openrouterKey: info.rawKey });
+    }
+    playUiSound('success');
+    showToast('Using Your OpenRouter API Key — connected & remembered across sessions.');
+  };
+
+  const handleContinueOpenRouterAsGuest = () => {
+    setOpenrouterAccessChoice('guest');
+    setOpenrouterKeyModalOpen(false);
+    showToast('OpenRouter Guest Mode enabled.');
+  };
+
+  const handleRemoveOpenRouterKey = () => {
+    clearPersonalOpenRouterKey();
+    setOpenrouterKeyMasked('');
+    setOpenrouterKeyRemembered(false);
+    setOpenrouterAccessChoice('unset');
+    if (activeIdToken) {
+      void deleteUserApiKeyApi(activeIdToken, 'openrouter');
+    }
+    showToast('Your personal OpenRouter API key has been disconnected.');
   };
 
   // Google Maps Platform Tier 1 Quota Defense listener
@@ -2957,10 +3063,32 @@ export default function App() {
     return communityCatalog.plugins.filter((p) => enabledIds.has(p.id));
   }, [communityCatalog]);
 
-  const activeModelObj = useMemo(
-    () => models.find((m) => m.id === selectedModel) ?? models[0] ?? FALLBACK_MODELS[0],
-    [models, selectedModel]
-  );
+  const activeModelObj = useMemo(() => {
+    const exact = models.find((m) => m.id === selectedModel);
+    if (exact) return exact;
+    if (selectedModel.includes('/')) {
+      const tail = selectedModel.split('/').pop() || selectedModel;
+      const pretty =
+        selectedModel === 'openrouter/auto'
+          ? 'OpenRouter Auto'
+          : tail.replace(/:free$/, '').replace(/[-_]/g, ' ');
+      return {
+        id: selectedModel,
+        provider: 'openrouter' as const,
+        label: pretty,
+        shortLabel: pretty.slice(0, 24),
+        tagline: 'OpenRouter live catalogue model',
+        description: selectedModel,
+        available: true,
+        supportsStreaming: true,
+        supportsSearch: false,
+        supportsVision: true,
+        category: 'flagship' as const,
+        speedLabel: 'OR',
+      };
+    }
+    return models[0] ?? FALLBACK_MODELS[0];
+  }, [models, selectedModel]);
 
   const handleUpdateSettings = useCallback(
     async (next: UserSettings) => {
@@ -3139,6 +3267,7 @@ export default function App() {
     if (commandCenterOpen) { setCommandCenterOpen(false); return true; }
     if (studioOpen) { setStudioOpen(false); return true; }
     if (visualStudioOpen) { setVisualStudioOpen(false); return true; }
+    if (googleWorkspaceOpen) { setGoogleWorkspaceOpen(false); return true; }
     if (researchOpen) { setResearchOpen(false); return true; }
     if (councilOpen) { setCouncilOpen(false); return true; }
     if (conversationalVoiceOpen) { setConversationalVoiceOpen(false); return true; }
@@ -4287,8 +4416,73 @@ export default function App() {
             `Using ${usableAssistant.isOfficial ? 'Official' : 'Community'} Assistant: ${usableAssistant.name}`
           );
         }
-        const isOpenAITurn = isOpenAIModelId(effectiveModel);
-        if (isOpenAITurn && !isFounderSession && openaiAccessChoice === 'personal_key') {
+        const effectiveProvider = inferProviderForModel(effectiveModel, selectedProvider);
+        const isOpenRouterTurn = effectiveProvider === 'openrouter';
+        const isOpenAITurn = effectiveProvider === 'openai';
+
+        if (isOpenRouterTurn && !isFounderSession && openrouterAccessChoice === 'personal_key') {
+          const personalOpenRouterKey = getActivePersonalOpenRouterKey();
+          if (!personalOpenRouterKey) {
+            streamErr =
+              'Your personal OpenRouter API key is not currently loaded. Connect your OpenRouter key or switch to Guest Mode to continue.';
+            setOpenrouterKeyModalOpen(true);
+          } else {
+            await streamPersonalOpenRouterChat({
+              apiKey: personalOpenRouterKey,
+              model: effectiveModel,
+              mode: activeMode,
+              performanceMode: activePerformanceMode,
+              message: userMsg.content,
+              history: historyForModel,
+              attachments: params.turnAttachments,
+              personality: settings.personality,
+              responseLength: settings.responseLength,
+              customInstructions: settings.customInstructions,
+              projectInstructions:
+                `${activeProject?.instructions || ''}${assistantContextBlock}${projectFilesContext}`.trim(),
+              memories:
+                settings.memoryEnabled && !experiencePrefs.memoryPaused
+                  ? memories.map((m) => m.content)
+                  : [],
+              signal: controller.signal,
+              onStatus: (step) => {
+                if (abortControllerRef.current !== controller) return;
+                pushActivityStep(step.label, step.detail);
+              },
+              onThinking: (note) => {
+                if (abortControllerRef.current !== controller) return;
+                collectedThinking += note;
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId ? { ...m, thinkingNotes: collectedThinking } : m
+                  )
+                );
+              },
+              onDelta: (delta) => {
+                if (abortControllerRef.current !== controller) return;
+                fullContent += delta;
+                if (!receivedFirstDelta) {
+                  receivedFirstDelta = true;
+                  flushDeltaToUi();
+                  return;
+                }
+                if (deltaRafId === null) {
+                  deltaRafId = window.requestAnimationFrame(flushDeltaToUi);
+                }
+              },
+              onDone: (meta) => {
+                cancelPendingDeltaFrame();
+                resolvedModelName = meta.model || effectiveModel;
+                resolvedDurationMs = meta.durationMs ?? Date.now() - now;
+              },
+              onError: (errMsg) => {
+                // Personal OpenRouter key errors NEVER fall back to guest or owner keys
+                cancelPendingDeltaFrame();
+                streamErr = errMsg;
+              },
+            });
+          }
+        } else if (isOpenAITurn && !isFounderSession && openaiAccessChoice === 'personal_key') {
           const personalOpenAIKey = getActivePersonalOpenAIKey();
           if (!personalOpenAIKey) {
             streamErr =
@@ -4342,7 +4536,7 @@ export default function App() {
               },
             });
           }
-        } else if (!isOpenAITurn && aiAccessMode === 'personal_key' && !isFounderSession) {
+        } else if (!isOpenAITurn && !isOpenRouterTurn && aiAccessMode === 'personal_key' && !isFounderSession) {
           const personalApiKey = getActivePersonalKey();
           if (!personalApiKey) {
             streamErr =
@@ -4425,6 +4619,8 @@ export default function App() {
           }
         } else {
         await streamChatCompletion({
+        provider: effectiveProvider,
+        useOwnerOpenRouterRoute: Boolean(isOpenRouterTurn && isFounderSession),
         model: effectiveModel,
         mode: activeMode,
         performanceMode: activePerformanceMode,
@@ -5466,6 +5662,11 @@ export default function App() {
           setLearningOpen(true);
         }}
         onOpenVisualStudio={() => setVisualStudioOpen(true)}
+        onOpenSongStudio={() => {
+          setVisualStudioInitialTab('music');
+          setVisualStudioOpen(true);
+        }}
+        onOpenGoogleWorkspace={() => setGoogleWorkspaceOpen(true)}
         onOpenProductivity={() => setProductivityOpen(true)}
         plannerTodayCount={plannerTodayCount}
         onOpenMemory={() => {
@@ -5596,27 +5797,48 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
 
-            {/* Illuminated Categorized Model Selector Hub — clearly framed & never squeezed out */}
+            {/* Clean Mobile-First Provider & Model Selector Hub */}
             <div className="relative min-w-0 shrink-0" ref={modelMenuRef}>
               <button
                 type="button"
-                onClick={() => setModelDropdownOpen((v) => !v)}
+                onClick={() => setProviderSelectorOpen(true)}
                 className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-gradient-to-r from-white via-[#F5F9FF] to-white dark:from-[#0E1834] dark:via-[#122044] dark:to-[#0C152E] hover:border-[#2E7BFF] shadow-[0_0_20px_-6px_rgba(46,123,255,0.45)] inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold font-display text-slate-900 dark:text-white transition-all whitespace-nowrap"
-                title="Switch ApexNova AI Models (Turbo, Coder Pro, Data Quant, ApexNova 4, Omega, Max & Max 2)"
-                aria-label={`Select AI model (current: ${activeModelObj.shortLabel})`}
-                aria-expanded={modelDropdownOpen}
+                title="Switch AI Provider (OpenRouter, Gemini, OpenAI) and Model"
+                aria-label={`Select AI provider and model (current: ${activeModelObj.shortLabel})`}
+                aria-expanded={providerSelectorOpen}
               >
-                {activeModelObj.earlyAccess || activeModelObj.category === 'pinnacle' ? (
+                {('earlyAccess' in activeModelObj && activeModelObj.earlyAccess) || activeModelObj.category === 'pinnacle' ? (
                   <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 ) : (
                   <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
                 )}
-                <span className="truncate max-w-[128px] sm:max-w-[195px]">{activeModelObj.shortLabel}</span>
-                {activeModelObj.speedLabel && (
-                  <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#86B6FF]">
-                    {activeModelObj.speedLabel}
-                  </span>
-                )}
+                <span className="hidden xs:inline text-[10px] font-bold uppercase tracking-wide text-[#2E7BFF]">
+                  {selectedProvider === 'openrouter'
+                    ? 'OR'
+                    : selectedProvider === 'openai'
+                      ? 'OpenAI'
+                      : 'Gemini'}
+                </span>
+                <span className="truncate max-w-[118px] sm:max-w-[180px]">{activeModelObj.shortLabel}</span>
+                <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#86B6FF]">
+                  {selectedProvider === 'openrouter'
+                    ? openrouterAccessChoice === 'personal_key'
+                      ? 'BYOK'
+                      : isFounderSession
+                        ? 'Owner'
+                        : 'Guest'
+                    : selectedProvider === 'openai'
+                      ? openaiAccessChoice === 'personal_key'
+                        ? 'BYOK'
+                        : isFounderSession
+                          ? 'Owner'
+                          : 'Guest'
+                      : aiAccessMode === 'personal_key'
+                        ? 'BYOK'
+                        : isFounderSession
+                          ? 'Owner'
+                          : 'Guest'}
+                </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               </button>
 
@@ -6176,6 +6398,10 @@ export default function App() {
                 playUiSound('open');
                 navigateTo('/');
               }}
+              onOpenGoogleWorkspace={() => {
+                playUiSound('open');
+                setGoogleWorkspaceOpen(true);
+              }}
               onToggleOffline={() => {
                 playUiSound('click');
                 if (isOffline) {
@@ -6716,14 +6942,14 @@ export default function App() {
 
                   {/* Clean ChatGPT-Style Mode-Contextual Starter Prompts (2x2 on phones, single tidy row on desktop) */}
                   <div className="w-full max-w-3xl grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center gap-2">
-                    {modeSuggestions.map((s) => (
+                    {modeSuggestions.map((suggestionText) => (
                       <button
-                        key={s.label}
+                        key={suggestionText}
                         type="button"
-                        onClick={() => handleSuggestedPrompt(s.prompt, mode)}
-                        className="px-3 py-2.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-[#1B2744] bg-white dark:bg-[#0B1224] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-[#D3DEF0] inline-flex items-center justify-between sm:justify-center gap-1.5 transition-colors text-left"
+                        onClick={() => handleSuggestedPrompt(suggestionText, mode)}
+                        className="px-3 py-2.5 min-h-[42px] max-w-full sm:max-w-[260px] rounded-xl border border-slate-200 dark:border-[#1B2744] bg-white dark:bg-[#0B1224] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-[#D3DEF0] inline-flex items-center justify-between sm:justify-center gap-1.5 transition-colors text-left"
                       >
-                        <span className="truncate">{s.label}</span>
+                        <span className="truncate">{suggestionText}</span>
                         <ArrowRight className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
                       </button>
                     ))}
@@ -8044,6 +8270,18 @@ export default function App() {
           />
         )}
 
+        {googleWorkspaceOpen && (
+          <GoogleWorkspaceHubModal
+            open={googleWorkspaceOpen}
+            onClose={() => setGoogleWorkspaceOpen(false)}
+            onInjectToChat={(promptText) => {
+              setComposerText(promptText);
+              showToast('Google Workspace context inserted into chat composer!');
+            }}
+            onNotify={showToast}
+          />
+        )}
+
         {plannerOpen && (
           <CalmPlannerModal
             open={plannerOpen}
@@ -8288,6 +8526,14 @@ export default function App() {
             handleOpenAddOrChangeKeyModal('enter', aiAccessMode === 'personal_key');
           }}
           onRemovePersonalKey={handleRemovePersonalKey}
+          openrouterKeyMasked={openrouterKeyMasked}
+          openrouterKeyRemembered={openrouterKeyRemembered}
+          openrouterAccessChoice={openrouterAccessChoice}
+          onOpenOpenRouterKeyModal={() => {
+            setSettingsOpen(false);
+            setOpenrouterKeyModalOpen(true);
+          }}
+          onRemoveOpenRouterKey={handleRemoveOpenRouterKey}
           openaiKeyMasked={openaiKeyMasked}
           openaiKeyRemembered={openaiKeyRemembered}
           openaiAccessChoice={openaiAccessChoice}
@@ -8309,7 +8555,68 @@ export default function App() {
           onOpenInAppPrivacyPolicy={() => setPrivacyPolicyOpen(true)}
           onOpenPlayStoreSelfTest={() => void handleRunPlayStoreSelfTest(true)}
           onOpenWebsite={() => navigateTo('/')}
+          onOpenGoogleWorkspace={() => setGoogleWorkspaceOpen(true)}
           isOffline={effectiveOffline}
+        />
+
+        <ProviderModelSelector
+          open={providerSelectorOpen}
+          onClose={() => setProviderSelectorOpen(false)}
+          activeProvider={selectedProvider}
+          activeModel={selectedModel}
+          providers={providers}
+          models={models}
+          isOwner={isFounderSession}
+          hasOpenRouterByok={openrouterAccessChoice === 'personal_key' && Boolean(openrouterKeyMasked)}
+          hasGeminiByok={aiAccessMode === 'personal_key' && Boolean(personalKeyMasked)}
+          hasOpenAIByok={openaiAccessChoice === 'personal_key' && Boolean(openaiKeyMasked)}
+          maskedOpenRouterKey={openrouterKeyMasked}
+          maskedGeminiKey={personalKeyMasked}
+          maskedOpenAIKey={openaiKeyMasked}
+          guestQuota={guestQuota}
+          onSelectProviderAndModel={(nextProvider, nextModelId) => {
+            setSelectedProvider(nextProvider);
+            setSelectedModel(nextModelId);
+            const updatedSettings: UserSettings = {
+              ...settings,
+              preferredProvider: nextProvider,
+              defaultModel: nextModelId,
+              ...(nextProvider === 'openrouter' ? { preferredOpenRouterModel: nextModelId } : {}),
+            };
+            void handleUpdateSettings(updatedSettings);
+            showToast(
+              `Switched to ${
+                nextProvider === 'openrouter'
+                  ? 'OpenRouter'
+                  : nextProvider === 'openai'
+                    ? 'OpenAI'
+                    : 'Gemini'
+              } · ${nextModelId}`
+            );
+          }}
+          onOpenByokModal={(targetProvider) => {
+            setProviderSelectorOpen(false);
+            if (targetProvider === 'openrouter') {
+              setOpenrouterKeyModalOpen(true);
+            } else if (targetProvider === 'openai') {
+              setOpenaiPendingModelId(null);
+              setOpenaiKeyModalOpen(true);
+            } else {
+              handleOpenAddOrChangeKeyModal('enter', aiAccessMode === 'personal_key');
+            }
+          }}
+        />
+
+        <ConnectOpenRouterKeyModal
+          open={openrouterKeyModalOpen}
+          modelLabel={activeModelObj.label || 'OpenRouter Auto'}
+          guestQuota={guestQuota}
+          hasExistingKey={openrouterAccessChoice === 'personal_key' && Boolean(openrouterKeyMasked)}
+          maskedExistingKey={openrouterKeyMasked}
+          onClose={() => setOpenrouterKeyModalOpen(false)}
+          onKeyConnected={handleOpenRouterKeyConnected}
+          onKeyDisconnected={handleRemoveOpenRouterKey}
+          onContinueWithGuest={handleContinueOpenRouterAsGuest}
         />
 
         {keyModalOpen && (

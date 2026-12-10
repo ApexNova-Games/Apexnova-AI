@@ -23,7 +23,6 @@
     host.endsWith('.itch.io') ||
     host.endsWith('.itch.zone') ||
     host.endsWith('.hwcdn.net') ||
-    host.endsWith('.vercel.app') ||
     host.endsWith('.netlify.app') ||
     host.endsWith('.pages.dev') ||
     host.endsWith('.github.io');

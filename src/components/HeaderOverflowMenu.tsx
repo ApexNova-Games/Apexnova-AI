@@ -112,6 +112,7 @@ interface HeaderOverflowMenuProps {
   onOpenDiscover: () => void;
   // Quick Controls
   onOpenWebsite: () => void;
+  onOpenGoogleWorkspace?: () => void;
   onToggleOffline: () => void;
   onToggleTheme: () => void;
   onOpenShop: () => void;
@@ -201,6 +202,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   onOpenProjects,
   onOpenDiscover,
   onOpenWebsite,
+  onOpenGoogleWorkspace,
   onToggleOffline,
   onToggleTheme,
   onOpenShop,
@@ -395,10 +397,11 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         },
         {
           id: 'studio-music',
-          label: 'Music & Soundtrack Studio',
-          keywords: 'music audio soundtrack beat compose wav',
+          label: 'AI Song Studio (Google Lyria 3)',
+          keywords: 'music song suno flow lyria audio vocals lyrics soundtrack beat compose mp3',
           icon: Music,
           iconClass: 'text-pink-500',
+          badge: 'Lyria 3',
           onClick: () => onOpenCreateStudio('music'),
         },
         {
@@ -435,6 +438,21 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
       icon: Users,
       iconClass: 'text-emerald-500',
       items: [
+        ...(onOpenGoogleWorkspace
+          ? [
+              {
+                id: 'tool-google-workspace',
+                label: 'Google Workspace (All 14 Apps)',
+                keywords:
+                  'google workspace drive sheets gmail calendar docs slides tasks chat forms keep meet contacts picker classroom integrations',
+                icon: Grid2x2,
+                iconClass: 'text-sky-500',
+                badge: '14 Apps',
+                accent: true,
+                onClick: onOpenGoogleWorkspace,
+              },
+            ]
+          : []),
         {
           id: 'tool-friends',
           label: socialUsername ? `Friends & Calls (@${socialUsername})` : 'Friends, Stories & Calls',
@@ -763,6 +781,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
     onOpenVoiceTalk,
     onOpenWaitingArcade,
     onOpenWebsite,
+    onOpenGoogleWorkspace,
     onOpenWorkspaceHub,
     onRestartApp,
     onShareSocial,
@@ -869,6 +888,30 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
                 </span>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#2E7BFF] text-white shrink-0">
                   Open 3D
+                </span>
+              </button>
+            )}
+            {!trimmedQuery && onOpenGoogleWorkspace && (
+              <button
+                type="button"
+                onClick={() => runAndClose(onOpenGoogleWorkspace)}
+                className="w-full min-h-[44px] px-3 py-2 mb-1 rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-sky-500/10 to-indigo-500/10 hover:from-emerald-500/20 hover:to-indigo-500/20 text-left flex items-center justify-between gap-2.5 transition-all"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                    <Grid2x2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">
+                      Google Workspace Hub
+                    </span>
+                    <span className="block text-[10px] text-slate-600 dark:text-[#9BB0D4] truncate mt-0.5">
+                      Drive, Gmail, Sheets, Docs, Calendar &amp; 9 more
+                    </span>
+                  </span>
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-600 text-white shrink-0">
+                  14 Apps
                 </span>
               </button>
             )}

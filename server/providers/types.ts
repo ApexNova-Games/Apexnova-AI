@@ -37,6 +37,7 @@ export interface StreamChatParams {
   avoidanceLessons?: string[];
   isFounder?: boolean;
   apiKeyOverride?: string;
+  credentialMode?: 'owner' | 'guest' | 'byok';
   signal?: AbortSignal;
 }
 
@@ -45,12 +46,12 @@ export interface StreamCallbacks {
   onStatus?: (step: { label: string; detail?: string }) => void;
   onThinking?: (note: string) => void;
   onSources?: (sources: SourceCitation[]) => void;
-  onDone: (meta: { model: string; provider: string; sources: SourceCitation[]; durationMs?: number }) => void;
+  onDone: (meta: { model: string; provider: string; sources: SourceCitation[]; durationMs?: number; credentialMode?: 'owner' | 'guest' | 'byok' }) => void;
   onError: (err: Error) => void;
 }
 
 export interface AIProviderAdapter {
-  id: 'apexnova' | 'openai';
+  id: 'openrouter' | 'apexnova' | 'openai';
   getStatus(): ProviderStatus;
   getModels(): ModelDefinition[];
   streamChat(params: StreamChatParams, callbacks: StreamCallbacks): Promise<void>;

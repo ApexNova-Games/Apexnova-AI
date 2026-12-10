@@ -1,8 +1,8 @@
 import { BRAND_CONFIG } from '../config/brand.ts';
 import { TERMS_VERSION } from '../types/apex.ts';
 
-export const LEGAL_EFFECTIVE_DATE = 'December 4, 2026';
-export const LEGAL_LAST_UPDATED = 'December 4, 2026';
+export const LEGAL_EFFECTIVE_DATE = 'December 10, 2026';
+export const LEGAL_LAST_UPDATED = 'December 10, 2026';
 export const LEGAL_CONTACT_EMAIL = BRAND_CONFIG.contact.email;
 export const LEGAL_AGE_RATING = '13+';
 export const LEGAL_PUBLIC_PRIVACY_URL = 'https://apexnova-ai.ai.studio/privacy';
@@ -48,22 +48,22 @@ export const PRIVACY_AT_A_GLANCE: Array<{ topic: string; summary: string }> = [
   {
     topic: 'Feature-Dependent Processing',
     summary:
-      'Use Offline Edge AI locally with zero server traffic, Guest Mode (5 questions/UTC day via a signed HttpOnly cookie), or optional Google Sign-In with Firebase Firestore sync.',
+      'Use Offline Edge AI locally with zero server traffic (including offline salted PBKDF2 Founder verification), Guest Mode (100 questions/UTC day via a signed HttpOnly cookie), or optional Google Sign-In with Firebase Firestore sync.',
   },
   {
-    topic: 'BYOK API Keys & Encrypted Vault',
+    topic: 'All 14 Google Workspace Apps (Limited Use)',
     summary:
-      'Personal Gemini or OpenAI API keys are sent over HTTPS through our backend proxy per request. If you sign in and enable "Remember on device," keys are also stored in an AES-256-GCM encrypted server vault until you remove them.',
+      'Optional client-side OAuth connects Google Drive, Sheets, Gmail, Calendar, Docs, Slides, Tasks, Chat, Forms, Keep, Meet, Contacts, Picker & Classroom. Access tokens stay strictly in browser RAM, wipe on sign-out, require confirmation before writes, and are NEVER used to train AI models.',
   },
   {
-    topic: 'AI Providers & Third Parties',
+    topic: 'AI Providers (OpenRouter Primary, Gemini, OpenAI), Lyria 3 Songs & BYOK Vault',
     summary:
-      'Online AI requests go to Google Gemini API (or OpenAI API if selected). Optional features may also interact with Firebase, Cloud SQL, Google Maps, GitHub, Wikimedia, STUN/TURN, EVM RPCs, Web Push, and Google Play/AdMob on Android.',
+      'OpenRouter is ApexNova AI’s primary multi-model provider, with Google Gemini (including Lyria 3 for AI songs) and OpenAI as independent alternatives. Owner, Guest, and user BYOK keys are strictly separated server-side with separate per-provider guest quotas. Remembered BYOK keys are stored in an AES-256-GCM encrypted server vault until you delete them.',
   },
   {
-    topic: 'Web vs. Android Ads & Analytics',
+    topic: 'Google Play Billing Exclusivity & Ads',
     summary:
-      'Web builds have no third-party ad SDKs and use opt-outable on-device local analytics. The Android build integrates Google AdMob + Google UMP Consent for free-tier users; paid subscribers and owner accounts are ad-free.',
+      'All in-app digital subscriptions, passes, and credit packs route exclusively through Google Play Billing (Native Play Billing v7.1.1 & Digital Goods API). Web builds have zero third-party ad SDKs; free Android builds integrate AdMob + UMP Consent.',
   },
   {
     topic: 'Age Rating (13+) & AI Safety',
@@ -73,7 +73,7 @@ export const PRIVACY_AT_A_GLANCE: Array<{ topic: string; summary: string }> = [
   {
     topic: 'Transparent Data Deletion',
     summary:
-      'Settings > Delete My Data instantly wipes local browser/device storage and signs out; Trust Centre deletes synced Firestore workspace items; email apexnovagames.offic@gmail.com for full Firebase Auth and server-side deletion.',
+      'Settings > Delete My Data instantly wipes local browser/device storage and signs out; Disconnect revokes Workspace memory tokens; Trust Centre deletes synced Firestore items; email apexnovagames.offic@gmail.com for full server/account deletion.',
   },
 ];
 
@@ -86,23 +86,38 @@ export const PRIVACY_THIRD_PARTY_TABLE: ThirdPartyDisclosureRow[] = [
     avoidable: 'Yes — use Offline Edge AI or Guest Mode without signing in.',
   },
   {
-    service: 'Google Gemini API (Google GenAI Server SDK)',
+    service: 'OpenRouter API (openrouter.ai — Primary Multi-Model Provider)',
     dataSent:
-      'Prompts, recent conversation history, mode/system instructions, enabled memories, extracted document text or images, Live Voice audio streams, sandboxed prompt-plugin inputs, optional Google Search grounding queries, and your BYOK Gemini key when used.',
-    purpose: 'Core AI text, reasoning, coding, multimodal analysis, grounded research, Live Voice, and prompt-tool plugins.',
-    avoidable: 'Yes — use Offline Edge AI or select OpenAI BYOK instead.',
+      'Prompts, recent conversation history, mode/system instructions, enabled memories, extracted document text or vision-compatible image attachments (only when the selected model supports image input), and your BYOK OpenRouter key (x-user-openrouter-key) when BYOK is enabled. Platform Guest Mode uses a dedicated shared Guest OpenRouter key that is strictly separated from the platform owner’s private key.',
+    purpose:
+      'Primary AI text, reasoning, coding, analysis, and live multi-model routing across 200+ OpenRouter catalog models, plus live model catalogue discovery (/api/v1/models) and BYOK key validation.',
+    avoidable: 'Yes — switch to Google Gemini, OpenAI, or Offline Edge AI instead.',
+  },
+  {
+    service: 'Google Gemini API & Google Lyria 3 (Google GenAI Server SDK)',
+    dataSent:
+      'Prompts, recent conversation history, mode/system instructions, enabled memories, extracted document text or images, Live Voice audio streams, AI song prompts/custom lyrics/inspiration images for Lyria 3 Pro & Clip, optional Google Search grounding queries, and your BYOK Gemini key when used.',
+    purpose: 'Independent Gemini AI text/multimodal engine, grounded research, Live Voice, and AI song/music generation (Lyria 3).',
+    avoidable: 'Yes — use OpenRouter, OpenAI, or Offline Edge AI / Offline Synth Composer instead.',
+  },
+  {
+    service: 'Google Workspace APIs (All 14 Apps: Drive, Sheets, Gmail, Calendar, Docs, Slides, Tasks, Chat, Forms, Keep, Meet, Contacts, Picker & Classroom)',
+    dataSent:
+      'Client-side OAuth access token (held strictly in browser RAM, never stored in localStorage/sessionStorage or our database) and only the specific read/search/write requests you trigger inside the Google Workspace Hub.',
+    purpose: 'Viewing, searching, creating, and managing your own Google Workspace files, emails, events, spreadsheets, notes, meetings, contacts, and classroom courses at your explicit instruction.',
+    avoidable: 'Yes — 100% opt-in. Disconnect anytime in Google Workspace Hub or at myaccount.google.com/permissions.',
   },
   {
     service: 'OpenAI API (api.openai.com)',
     dataSent:
-      'Prompts, recent conversation history, instructions, enabled memories, extracted attachment text, and your BYOK OpenAI key (or server guest key when configured).',
-    purpose: 'Generating AI replies for OpenAI models (GPT-4.1, GPT-4.1 Mini, o3-mini) and validating user OpenAI keys.',
+      'Prompts, recent conversation history, instructions, enabled memories, extracted attachment text, and your BYOK OpenAI key (or dedicated platform OpenAI guest key when configured).',
+    purpose: 'Independent OpenAI provider for GPT-4.1, GPT-4.1 Mini, GPT-4o Mini, and o3-mini, plus BYOK OpenAI key validation.',
     avoidable: 'Yes — do not select OpenAI models or connect an OpenAI API key.',
   },
   {
     service: 'Google Cloud SQL (PostgreSQL)',
     dataSent:
-      'Signed-in user profiles (@username, bio, status note, presence timestamps), friendships, social stories, Multiplayer Server/DM messages, Creator Studio channels/uploads/strikes, transactions, referral sessions (with SHA-256 invitee email hashes), and Web Push subscriptions.',
+      'Signed-in user profiles (@username, bio, status note, presence timestamps), friendships, social stories, Multiplayer Server/DM messages, Creator Studio channels/uploads/strikes, billing ledgers, referral sessions (with SHA-256 invitee email hashes), and Web Push subscriptions.',
     purpose: 'Relational persistence for social, Multiplayer Hub, ApexNova Studio, billing ledgers, referrals, and push alerts.',
     avoidable: 'Only populated when you sign in and use those features.',
   },
@@ -113,10 +128,10 @@ export const PRIVACY_THIRD_PARTY_TABLE: ThirdPartyDisclosureRow[] = [
     avoidable: 'Yes — do not open Maps Explorer, use /map, or grant geolocation.',
   },
   {
-    service: 'Google Play Billing & Play Developer API (Android)',
-    dataSent: 'Android purchase tokens, product SKUs, order IDs, and package name (ai.apexnova.app).',
-    purpose: 'Processing Android subscriptions/in-app purchases and verifying receipts on our server.',
-    avoidable: 'Yes — only used if you make a purchase inside the Android app.',
+    service: 'Google Play Billing (Play Billing v7.1.1 & Digital Goods API) & Play Developer API',
+    dataSent: 'Google Play purchase tokens, product SKUs, order IDs, and package name (ai.apexnova.app).',
+    purpose: 'Exclusive billing processor for all in-app subscriptions, passes, and packs, verified server-side via Google Play Developer API.',
+    avoidable: 'Yes — only used if you subscribe or purchase an optional pass/pack.',
   },
   {
     service: 'Google AdMob & Google UMP Consent SDK (Android Free Tier)',
@@ -166,9 +181,9 @@ export const PRIVACY_STORAGE_MATRIX: StorageLocationRow[] = [
   {
     location: 'Local Browser & Device Storage (localStorage, sessionStorage, IndexedDB, Service Worker Cache)',
     dataStored:
-      'Guest chats/projects/memories/prompts/planner tasks, UI settings & themes, Studio IDE files & checkpoints, saved answers, uploaded doc summaries, opt-outable local analytics, remembered local BYOK API keys, Firebase Auth IndexedDB state, and Service Worker offline caches (up to 25 recent chats / 80 messages with API-key/Bearer redaction; private /api/* routes excluded).',
+      'Guest chats/projects/memories/prompts/planner tasks, UI settings & themes, Studio IDE files & checkpoints, saved answers, uploaded doc summaries, opt-outable local analytics, remembered local BYOK API keys, offline PBKDF2 Founder unlock session flag, Firebase Auth IndexedDB state, and Service Worker offline caches (up to 25 recent chats / 80 messages with API-key/Bearer redaction; private /api/* routes excluded). Google Workspace OAuth access tokens are NEVER stored in localStorage, sessionStorage, or IndexedDB — they stay strictly in ephemeral browser RAM.',
     retentionAndRemoval:
-      'Persists on your device until cleared. Private offline Service Worker chat caches clear automatically on sign-out. Settings > Delete My Data wipes all localStorage, sessionStorage, IndexedDB, CacheStorage, and local API keys immediately.',
+      'Persists on your device until cleared. Google Workspace RAM tokens clear immediately on page reload, Disconnect, or Sign Out. Private offline Service Worker chat caches clear automatically on sign-out. Settings > Delete My Data wipes all localStorage, sessionStorage, IndexedDB, CacheStorage, and local API keys immediately.',
   },
   {
     location: 'Firebase Cloud Firestore (Database: ai-studio-4ead8a4e-8ed0-4089-8387-8c27411e354e)',
@@ -238,14 +253,14 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
           'When your device is disconnected from the internet or you toggle Offline AI Mode, built-in offline math, unit conversion, coding templates, and cached conversation recall run locally inside your browser without transmitting prompts to our servers or third-party AI providers.',
       },
       {
-        label: 'Guest Mode & 100-Question Daily Quota',
+        label: 'Guest Mode & Separate Per-Provider Daily Quotas',
         detail:
-          'Online Guest Mode lets you ask up to 100 free AI questions per UTC day without logging in. To enforce this daily limit reliably across page reloads, our backend issues an HMAC-signed, HTTP-only functional cookie named apexnova_guest_session (30-day Max-Age) and stores a daily counter keyed by your guest session ID (or your Firebase UID if signed in). Daily quota records are automatically pruned after 4 UTC days.',
+          'Online Guest Mode lets you start chatting immediately without logging in or entering an API key, with separate daily guest quota tracking per AI provider (OpenRouter, Google Gemini, and OpenAI). To enforce daily allowances and abuse protection reliably across page reloads, our backend issues an HMAC-signed, HTTP-only functional cookie named apexnova_guest_session (30-day Max-Age) and stores daily counters pruned after 4 UTC days. Guest OpenRouter traffic uses a dedicated shared guest credential and NEVER accesses the platform owner’s private OpenRouter key.',
       },
       {
         label: 'Guest Workspace Storage vs. AI Transmission',
         detail:
-          'In Guest Mode, your conversations, projects, saved prompts, memories, planner tasks, and settings remain stored locally in your browser. However, any prompt, attachment, or voice request you submit while online is transmitted over HTTPS to our backend and forwarded to Google Gemini API (or OpenAI API if selected) to generate your answer.',
+          'In Guest Mode, your conversations, projects, saved prompts, memories, planner tasks, and settings remain stored locally in your browser. However, any prompt, attachment, or voice request you submit while online is transmitted over HTTPS to our backend and forwarded strictly to your selected AI provider (OpenRouter by default, or Google Gemini / OpenAI when selected)—with zero silent cross-provider switching.',
       },
     ],
   },
@@ -270,9 +285,9 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
           'Signed-in users are mirrored in our PostgreSQL users table with their UID, email, optional unique lowercase @username, display name, bio, status note, photo URL, referral code, inviter UID, cumulative online activity seconds, last heartbeat/last seen timestamps, bonus credits, reward timestamps, feedback snapshot, and ApexNova Studio moderation strike/ban status. Referral tracking records a SHA-256 hash of an invited user’s email address rather than storing raw invitee emails in referral session rows.',
       },
       {
-        label: 'Owner 2-Step Verification & Founder Sessions',
+        label: 'Owner 2-Step Verification & Offline/Online Founder Access',
         detail:
-          'Protected administrative accounts that enable 2-Step Verification or Founder Code access store scrypt-hashed PINs, TOTP setup secrets, hashed recovery codes, and failed attempt timestamps on the backend, along with a signed HTTP-only cookie (apexnova_founder_session, 12-hour TTL).',
+          'Protected administrative accounts that enable 2-Step Verification or Founder Code access store scrypt-hashed PINs, TOTP setup secrets, hashed recovery codes, and failed attempt timestamps on the backend, along with a signed HTTP-only cookie (apexnova_founder_session, 12-hour TTL). When offline, Founder Code verification uses local salted PBKDF2-SHA256 cryptographic hashing without storing any plaintext secret.',
       },
     ],
   },
@@ -309,14 +324,19 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
           'Documents you attach to chat or Workspace Hub (PDF, DOCX, XLSX, CSV, TXT, Markdown, JSON, and code files) are parsed on our backend in memory (using mammoth for DOCX, xlsx for spreadsheets, and text/PDF extractors) so the extracted content can be passed to your chosen AI model.',
       },
       {
-        label: 'Google Gemini & OpenAI Transmission',
+        label: 'OpenRouter (Primary), Google Gemini & OpenAI Transmission',
         detail:
-          'Default ApexNova AI models route requests from our server to Google Gemini API. If you select an OpenAI model (GPT-4.1, GPT-4.1 Mini, or o3-mini), the request is routed from our server to OpenAI’s API (https://api.openai.com/v1).',
+          'ApexNova AI routes primary requests from our server to OpenRouter (https://openrouter.ai/api/v1) using the live OpenRouter model you select (defaulting to openrouter/auto). When you explicitly choose Google Gemini or OpenAI (GPT-4.1, GPT-4.1 Mini, GPT-4o Mini, or o3-mini), requests are routed directly to Google Gemini API or OpenAI API (https://api.openai.com/v1) with no silent provider switching.',
       },
       {
         label: 'Web Search Grounding & Inline Reference Images',
         detail:
           'When web search grounding is active (e.g., Research Mode), query context is processed via Google Gemini with Google Search grounding to return clickable citations. For visual enrichment, our backend may send sanitized search keywords to Wikipedia and Wikimedia Commons APIs (cached in server memory for 15 minutes) to display public reference thumbnails.',
+      },
+      {
+        label: 'AI Song & Music Generation (Google Lyria 3)',
+        detail:
+          'When you create a song in AI Song Studio using Google Lyria 3 Pro or Lyria 3 Clip, your song title, style prompt, custom lyrics (if provided), genre, mood, BPM, and optional inspiration photo are transmitted over HTTPS to our backend and forwarded to Google’s Lyria 3 API solely to generate your audio track and synced lyrics. Our server also checks your verified subscription entitlement to stamp the correct Personal Use vs. Sovereign Max Commercial license certificate. When using Offline Synth Composer, composition runs locally with zero external API calls.',
       },
       {
         label: 'Google Maps Explorer & Inline Map Cards',
@@ -326,34 +346,77 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
     ],
   },
   {
-    id: 'byok-api-keys',
-    number: '06',
-    title: 'Bring Your Own Key (BYOK) & Encrypted Server-Side Key Vault',
+    id: 'google-workspace-limited-use',
+    number: '05B',
+    title: 'Google Workspace Integrations (All 14 Apps) & Google API Limited Use Policy',
     summary:
-      'Accurate technical disclosure of how personal Gemini and OpenAI API keys are transmitted, cached, and encrypted.',
+      '100% honest disclosure of how ApexNova AI accesses your optional Google Workspace apps, keeps OAuth tokens strictly in RAM, and complies with Google’s Limited Use requirements.',
     paragraphs: [
-      'ApexNova AI lets you optionally enter your own personal Google Gemini or OpenAI API key so requests run against your own provider quota.',
+      'ApexNova AI optionally connects with all 14 Google Workspace services inside the Google Workspace Hub: Google Drive, Google Sheets, Gmail, Google Calendar, Google Docs, Google Slides, Google Tasks, Google Chat, Google Forms, Google Keep, Google Meet, Google Contacts (People API), Google Picker, and Google Classroom.',
+      'ApexNova AI’s use and transfer to any other app of information received from Google APIs strictly adheres to the Google API Services User Data Policy, including the Limited Use requirements.',
     ],
     clauses: [
       {
-        label: 'HTTPS Backend Proxy Transmission',
+        label: 'Client-Side OAuth Only & RAM-Only Access Tokens',
         detail:
-          'Personal Gemini and OpenAI API keys are NOT embedded in public bundles or shared with other users, but every BYOK validation and chat request transmits your API key over HTTPS in a dedicated request header (x-user-gemini-key or x-user-openai-key) to the ApexNova AI backend proxy so our server can call Google Gemini or OpenAI on your behalf.',
+          'Google Workspace OAuth runs strictly client-side via Google Sign-In popup. Your Google Workspace OAuth access token is held ONLY in volatile browser memory (RAM) for your active session—it is NEVER written to localStorage, sessionStorage, cookies, Firebase Firestore, PostgreSQL, or our server disk—and is automatically wiped when you click Disconnect, sign out, or close/reload the tab.',
+      },
+      {
+        label: 'Zero AI Model Training & Zero Selling of Workspace Data',
+        detail:
+          'We NEVER sell, rent, advertise against, or use your Google Drive files, Gmail messages, Calendar events, Sheets, Docs, Slides, Tasks, Chat messages, Forms, Keep notes, Meet links, Contacts, or Classroom data to train generalized AI or machine-learning models. Workspace data is fetched directly from Google APIs to your browser only when you explicitly request it, and is sent to an AI chat prompt ONLY if you click "Use in AI Chat".',
+      },
+      {
+        label: 'Mandatory Confirmation Before Any Write, Send, or Delete Action',
+        detail:
+          'Before ApexNova AI creates a file, sends an email, schedules a calendar event, posts a chat/classroom message, adds a contact/task/note, creates a Meet link, or moves a Drive file to Trash, the app displays an explicit in-app confirmation modal summarizing the exact action and requires your direct approval.',
+      },
+      {
+        label: 'Instant Revocation Anytime',
+        detail:
+          'You can disconnect Google Workspace inside the Workspace Hub at any time to immediately wipe the in-memory OAuth token, and you can revoke ApexNova AI’s Google permissions permanently at https://myaccount.google.com/permissions.',
+      },
+    ],
+    externalLinks: [
+      {
+        label: 'Google API Services User Data Policy (Limited Use)',
+        href: 'https://developers.google.com/terms/api-services-user-data-policy',
+      },
+      {
+        label: 'Manage & Revoke Google Account Permissions',
+        href: 'https://myaccount.google.com/permissions',
+      },
+    ],
+  },
+  {
+    id: 'byok-api-keys',
+    number: '06',
+    title: 'Bring Your Own Key (BYOK), Credential Isolation & Encrypted Key Vault',
+    summary:
+      'Accurate technical disclosure of how personal OpenRouter, Gemini, and OpenAI API keys are isolated, transmitted, cached, and encrypted.',
+    paragraphs: [
+      'ApexNova AI lets you optionally enter your own personal OpenRouter, Google Gemini, or OpenAI API key so requests run strictly against your own provider account and quota. Platform owner keys, platform guest keys, and personal BYOK keys are strictly isolated server-side and never mixed.',
+    ],
+    clauses: [
+      {
+        label: 'HTTPS Backend Proxy Transmission & Zero Mixing',
+        detail:
+          'Personal OpenRouter, Gemini, and OpenAI API keys are NOT embedded in public bundles or shared with other users. Each BYOK validation and chat request transmits your key over HTTPS in a dedicated request header (x-user-openrouter-key, x-user-gemini-key, or x-user-openai-key) to our backend proxy, which creates an ephemeral per-request upstream call without logging the key or falling back to platform or owner keys.',
       },
       {
         label: 'Session-Only vs. Remembered Local Storage',
         detail:
-          'If you leave "Remember on device" unchecked, your key stays strictly in browser RAM for the current tab session. If you check "Remember on device," it is stored in your browser’s localStorage (apexnova_user_api_key / apexnova_user_openai_key).',
+          'If you leave "Remember on device" unchecked, your key stays strictly in browser RAM for the current tab session. If you check "Remember on device," it is stored in your browser’s localStorage (apexnova_user_openrouter_key / apexnova_user_api_key / apexnova_user_openai_key).',
       },
       {
         label: 'AES-256-GCM Encrypted Server-Side Vault (Signed-In Users)',
         detail:
-          'When you are signed in with your account and choose to remember your Gemini or OpenAI API key, ApexNova AI also stores that key on our backend in an AES-256-GCM encrypted key vault (data/user-api-keys-vault.json), isolated strictly by your Firebase UID, so your key persists across sign-outs and devices.',
+          'When you are signed in with your account and choose to remember your OpenRouter, Gemini, or OpenAI API key, ApexNova AI also stores that key on our backend in an AES-256-GCM encrypted key vault (data/user-api-keys-vault.json), isolated strictly by your Firebase UID, so your key persists across sign-outs and devices.',
       },
       {
         label: 'Instant Key Removal',
         detail:
-          'Removing your Gemini or OpenAI key inside Settings immediately clears browser memory/localStorage and sends an authenticated DELETE /api/user/api-keys/:provider request to purge the key from the encrypted server-side vault.',
+          'Removing your OpenRouter, Gemini, or OpenAI key inside Settings immediately clears browser memory/localStorage and sends an authenticated DELETE /api/user/api-keys/:provider request to purge the key from the encrypted server-side vault.',
       },
     ],
   },
@@ -467,22 +530,22 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
   {
     id: 'payments-billing',
     number: '11',
-    title: 'Payments, Subscriptions, Direct UPI, Web3 Crypto & Google Play Billing',
+    title: 'Payments, Subscriptions & Google Play Billing Exclusivity',
     summary:
-      'Financial and entitlement records processed across Web Shop and Android Google Play Billing.',
+      'Financial and entitlement records processed exclusively through Google Play Billing.',
     paragraphs: [
-      'ApexNova AI never collects or stores your credit card numbers, debit card CVVs, UPI PINs, bank passwords, or crypto private keys/seed phrases.',
+      'ApexNova AI never collects or stores your credit card numbers, debit card CVVs, UPI PINs, bank passwords, or crypto private keys/seed phrases. All in-app digital subscriptions, passes, and credit packs are billed exclusively through Google Play Billing.',
     ],
     clauses: [
       {
-        label: 'Web Shop Orders, Direct UPI & Web3 Crypto',
+        label: 'Google Play Billing (Native Play Billing v7.1.1 & Digital Goods API)',
         detail:
-          'Optional web purchases create order records in Firebase Firestore and our PostgreSQL transactions ledger containing buyer UID, name, email, item/plan, amount, currency, payment method (upi, crypto, paypal, payment_link, or bank_transfer), order reference, status, and user-submitted proof—such as a 12-digit UPI UTR reference (also stored in an anti-replay ledger) or a public EVM wallet address, chain name, token symbol, and 0x transaction hash verified via public EVM RPC nodes. UPI QR codes are generated locally on the server without sending payment details to third-party QR APIs.',
+          'All digital subscriptions (Monthly with 30-day free trial, or Yearly 12-month upfront at 14% off with no free trial), passes, and consumable packs are processed exclusively via Google Play Billing (Native Android Play Billing Library v7.1.1 and W3C Digital Goods API for Google Play TWA/ChromeOS). Our backend verifies receipts with the Google Play Developer API and stores SHA-256 hashed purchase tokens (for replay protection), product SKUs, order IDs, and verified entitlement states linked to your Firebase UID.',
       },
       {
-        label: 'Android In-App Purchases (Google Play Billing)',
+        label: 'Legacy Historical Audit Ledgers',
         detail:
-          'Inside the Android app, all digital subscriptions, passes, and credit packs use Google Play Billing Library v7.1.1. Our backend verifies receipts with the Google Play Developer API and stores SHA-256 hashed purchase tokens (for replay protection), product SKUs, order IDs, and verified entitlement states linked to your Firebase UID.',
+          'Direct UPI and Web3 crypto buyer checkout have been retired from the in-app Shop to maintain strict Google Play Payments Policy compliance. Any historical transaction records created prior to this change may be retained in encrypted audit ledgers strictly for reconciliation, anti-fraud, or legal compliance.',
       },
     ],
   },
@@ -526,7 +589,7 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
       {
         label: 'Functional HTTP-Only Cookies',
         detail:
-          'apexnova_guest_session (HMAC-signed, 30-day expiry, enforces 5/day Guest Mode quota); apexnova_gh_sid (7-day expiry, links optional GitHub OAuth in-memory session); apexnova_founder_session (12-hour expiry, owner 2FA/Founder verification). We do not set third-party cross-site advertising cookies on the web.',
+          'apexnova_guest_session (HMAC-signed, 30-day expiry, enforces 100/UTC-day Guest Mode quota); apexnova_gh_sid (7-day expiry, links optional GitHub OAuth in-memory session); apexnova_founder_session (12-hour expiry, owner 2FA/Founder verification). We do not set third-party cross-site advertising cookies on the web.',
       },
       {
         label: 'Service Worker Offline Cache Safeguards',
@@ -605,9 +668,19 @@ export const TERMS_KEY_COMMITMENTS: Array<{ topic: string; policy: string }> = [
       'Rated 13+. Automated filters block sexual, violent, illegal, and self-harm requests, and every AI response includes a 1-tap Report/Flag control.',
   },
   {
-    topic: 'Offline, Guest & BYOK Access',
+    topic: 'AI Songs (Lyria 3) — Personal vs. Sovereign Max Commercial',
     policy:
-      'Use Offline Edge AI with zero internet, Guest Mode (100 free AI chats/UTC day), or connect your own Gemini/OpenAI API key under your provider terms.',
+      'Songs created in AI Song Studio are licensed strictly for PERSONAL, NON-COMMERCIAL USE on Free through Ultra tiers. Commercial rights require an active Sovereign Max subscription.',
+  },
+  {
+    topic: 'Google Play Billing Only & Yearly Terms',
+    policy:
+      'All in-app subscriptions & packs bill exclusively via Google Play Billing. Monthly plans include a 30-day free trial; Yearly plans bill 12 months upfront at 14% off with NO free trial.',
+  },
+  {
+    topic: 'All 14 Google Workspace Integrations',
+    policy:
+      'Opt-in client-side OAuth for Drive, Sheets, Gmail, Calendar, Docs, Slides, Tasks, Chat, Forms, Keep, Meet, Contacts, Picker & Classroom — RAM-only tokens & mandatory write confirmations.',
   },
   {
     topic: 'ApexNova Studio 8-Strike Shield',
@@ -615,19 +688,9 @@ export const TERMS_KEY_COMMITMENTS: Array<{ topic: string; policy: string }> = [
       'Publish lawful creations across 8 formats. Nudity, NSFW, gore, hate, and malware are blocked; reaching 8 safety strikes triggers a permanent Studio ban.',
   },
   {
-    topic: 'Accounts, Messaging & Calls',
-    policy:
-      'Unique @usernames (official handles like @apexnovacreator reserved), Multiplayer Servers, DMs, WebRTC voice/video calls, and opt-in push alerts.',
-  },
-  {
-    topic: 'Store Billing, UPI & Web3',
-    policy:
-      'Android purchases route strictly through Google Play Billing (free Android tier supports AdMob/UMP). Web Shop supports verified direct UPI & irreversible Web3 crypto.',
-  },
-  {
     topic: 'Your Ownership & Data Controls',
     policy:
-      'You keep ownership of your prompts, exported apps/code, and Studio uploads. Export data, wipe local/synced workspace in-app, or email apexnovagames.offic@gmail.com for full account deletion.',
+      'You keep ownership of your prompts, exported apps/3D websites/code, and Studio uploads. Export data, wipe local/synced workspace in-app, or email apexnovagames.offic@gmail.com for full account deletion.',
   },
 ];
 
@@ -680,22 +743,22 @@ export const TERMS_OF_SERVICE_ARTICLES: LegalSection[] = [
   {
     id: 'ai-modes-offline-byok',
     number: '03',
-    title: 'AI Workspace, Guest Quota, Offline Edge AI & Bring Your Own Key (BYOK)',
+    title: 'AI Providers (OpenRouter, Gemini, OpenAI), Guest Quotas, Offline Edge AI & BYOK',
     summary:
-      'Rules governing AI modes, daily guest caps, offline operation, and personal Gemini or OpenAI API keys.',
+      'Rules governing AI providers, separate per-provider guest quotas, offline operation, and personal OpenRouter, Gemini, or OpenAI API keys.',
     paragraphs: [
-      `${BRAND_CONFIG.productName} provides specialized online AI modes (Instant, Thinking, Research, Coding & Builder, Study, Creative, and Data), Live Voice, and an Offline Edge AI workspace that runs locally in your browser when disconnected from the internet.`,
+      `${BRAND_CONFIG.productName} uses OpenRouter as its primary multi-model AI provider alongside Google Gemini and OpenAI as independent alternatives, plus specialized online AI modes (Instant, Thinking, Research, Coding & Builder, Study, Creative, and Data), Live Voice, and an Offline Edge AI workspace that runs locally when disconnected.`,
     ],
     clauses: [
       {
-        label: 'Guest Mode Daily Limit (100 Questions / UTC Day)',
+        label: 'Guest Mode & Separate Per-Provider Daily Quotas',
         detail:
-          'Guest Mode provides up to 100 free AI questions per UTC day without requiring login or a personal API key. Attempting to circumvent guest rate limits or daily quotas via automated scripts, cookie tampering, or abusive traffic is prohibited.',
+          'Guest Mode lets you start chatting without login or an API key using dedicated platform guest keys, with separate daily guest quotas and rate limits tracked per provider (OpenRouter, Gemini, and OpenAI). Attempting to circumvent guest rate limits or quotas, probe owner-only routes, or send automated abusive traffic is prohibited.',
       },
       {
         label: 'Bring Your Own Key (BYOK) Responsibilities',
         detail:
-          'You may optionally supply your own Google Gemini or OpenAI API key. By using BYOK, you authorize our backend proxy to transmit your key over HTTPS per request to Google Gemini or OpenAI solely to fulfill your requests, and—if signed in with "Remember on device" enabled—to store your key encrypted at rest (AES-256-GCM) until you remove it in Settings. You remain solely responsible for all usage charges, quotas, security, and compliance with Google’s or OpenAI’s API terms.',
+          'You may optionally supply your own OpenRouter, Google Gemini, or OpenAI API key. By using BYOK, you authorize our backend proxy to transmit your key over HTTPS per request strictly to your chosen provider to fulfill your requests, and—if signed in with "Remember on device" enabled—to store your key encrypted at rest (AES-256-GCM) until you remove it in Settings. You remain solely responsible for all usage charges, quotas, security, and compliance with OpenRouter’s, Google’s, or OpenAI’s API terms.',
       },
       {
         label: 'Lawful Uploaded Files & Prompts',
@@ -832,34 +895,51 @@ export const TERMS_OF_SERVICE_ARTICLES: LegalSection[] = [
     ],
   },
   {
-    id: 'billing-play-upi-crypto',
-    number: '09',
-    title: 'Plans, Google Play Billing (Android), Web UPI & Web3 Crypto Payments, Ads & Rewards',
+    id: 'google-workspace-integrations-terms',
+    number: '08B',
+    title: 'Google Workspace Integrations (All 14 Apps) & User Confirmation Rules',
     summary:
-      'Store-specific billing rules, free-tier Android ads, subscription management, refund/verification rules, and anti-cheat referral policies.',
+      'User responsibilities when connecting Google Drive, Sheets, Gmail, Calendar, Docs, Slides, Tasks, Chat, Forms, Keep, Meet, Contacts, Picker, and Classroom.',
     paragraphs: [
-      'Core ApexNova AI features are free to use without paid subscriptions. Optional paid subscriptions, passes, and credit packs (up to Sovereign Max, priced at ₹5,999/month in India with localized regional pricing displayed prior to checkout) unlock expanded tiers and ad-free Android usage.',
+      'ApexNova AI allows you to optionally connect your personal or organizational Google Workspace account across 14 supported Google APIs (Drive, Sheets, Gmail, Calendar, Docs, Slides, Tasks, Chat, Forms, Keep, Meet, Contacts, Picker, and Classroom) via client-side OAuth.',
     ],
     clauses: [
       {
-        label: 'Android In-App Purchases & Subscriptions (Google Play Billing)',
+        label: 'Authorized Workspace Access & Organization Policies',
         detail:
-          'All digital subscriptions, passes, and consumable credit packs inside the Android app are billed exclusively through Google Play Billing Library v7.1.1 and verified server-side via the Google Play Developer API. Subscriptions renew automatically through your Google Play account unless canceled at least 24 hours before renewal in Google Play → Payments & subscriptions. Refund requests for Google Play purchases are governed by Google Play’s refund policies.',
+          'You confirm that you have authority to connect your Google Workspace account and that your use complies with Google’s Terms of Service and, if using a school or workplace domain (such as Google Chat, Keep Enterprise, or Classroom), your organization’s IT policies.',
+      },
+      {
+        label: 'User Responsibility for Confirmed Actions',
+        detail:
+          'ApexNova AI displays an explicit in-app confirmation modal before sending emails, posting messages, creating events/files, or moving files to Trash. Once you confirm an action, you are solely responsible for the recipients, content, and effects of that action.',
+      },
+    ],
+  },
+  {
+    id: 'billing-play-upi-crypto',
+    number: '09',
+    title: 'Plans, Exclusive Google Play Billing, Monthly vs. Yearly Terms, Ads & Rewards',
+    summary:
+      'Google Play Billing exclusivity across all in-app digital purchases, Monthly 30-day free trial vs. Yearly 12-month upfront (-14%, no trial), and free-tier Android ads.',
+    paragraphs: [
+      'Core ApexNova AI features are free to use without paid subscriptions. Optional paid subscriptions, passes, and credit packs (Starter, Plus, Pro, Ultra, and Sovereign Max — with localized regional pricing displayed prior to checkout) unlock expanded AI tiers, higher creation limits, commercial AI song licensing (Sovereign Max only), and ad-free Android usage.',
+    ],
+    clauses: [
+      {
+        label: 'Exclusive Google Play Billing (All In-App Digital Purchases)',
+        detail:
+          'All digital subscriptions, passes, and consumable credit packs offered inside ApexNova AI are billed exclusively through Google Play Billing (Native Android Play Billing Library v7.1.1 and W3C Digital Goods API for Google Play TWA/ChromeOS) and verified server-side via the Google Play Developer API. In-app Direct UPI, bank transfer, PayPal, and crypto checkout flows are not offered inside the app in strict compliance with Google Play’s Payments Policy.',
+      },
+      {
+        label: 'Monthly (30-Day Free Trial) vs. Yearly (12 Months Upfront, 14% Off, No Trial)',
+        detail:
+          'Monthly subscriptions include a 30-day free trial for eligible new subscribers via Google Play, after which the monthly rate renews automatically unless canceled at least 24 hours before the trial or billing period ends in Google Play → Payments & subscriptions. Yearly subscriptions bill the full 12-month total upfront at a 14% discount off 12 monthly payments and do NOT include a free trial. Refund requests for Google Play purchases are governed by Google Play’s refund policies.',
       },
       {
         label: 'Android Free-Tier Advertising (Google AdMob & UMP)',
         detail:
           'The free tier of the Android app integrates Google AdMob with Google UMP Consent (including optional rewarded ad boosts capped at 5/day). Paid subscribers and owner accounts are ad-free. Web builds do not load AdMob or third-party ad SDKs.',
-      },
-      {
-        label: 'Web Shop Direct UPI & Anti-Scam UTR Verification',
-        detail:
-          'Optional Web Shop UPI orders require submitting an authentic 12-digit UTR / Transaction ID for verification and anti-replay checking. Submitting fabricated, altered, or duplicate UTRs is automatically rejected and may lead to account suspension.',
-      },
-      {
-        label: 'Web3 Self-Custody Crypto Payments (Irreversible)',
-        detail:
-          'Optional Web3 crypto transfers on supported EVM networks are signed directly by your self-custody wallet and verified on-chain via public RPC nodes. Blockchain transfers are irreversible once confirmed—always verify the destination, network, token, and amount before signing.',
       },
       {
         label: 'Referral Rewards & Anti-Cheat Enforcement',
@@ -868,7 +948,7 @@ export const TERMS_OF_SERVICE_ARTICLES: LegalSection[] = [
       },
       {
         label: 'Billing Support & Reconciliation',
-        detail: `For payment verification issues, missing entitlements, or billing inquiries, email ${LEGAL_CONTACT_EMAIL} with your account email, order reference, and transaction ID or Play order number.`,
+        detail: `For Google Play entitlement sync issues or billing support, email ${LEGAL_CONTACT_EMAIL} with your account email and Google Play Order ID (GPA.xxxx).`,
       },
     ],
   },
@@ -897,13 +977,25 @@ export const TERMS_OF_SERVICE_ARTICLES: LegalSection[] = [
   {
     id: 'intellectual-property',
     number: '11',
-    title: 'Intellectual Property, Your Ownership & Public Hosting License',
+    title: 'Intellectual Property, AI Song Licensing (Personal vs. Sovereign Max Commercial) & Ownership',
     summary:
-      'Clear ownership boundaries between your user content and APEXNOVA platform assets.',
+      'Clear ownership boundaries for exported code/3D websites, strict Personal Use vs. Sovereign Max Commercial licensing for AI-generated songs, and APEXNOVA platform assets.',
     paragraphs: [
-      'As between you and APEXNOVA, you retain ownership of your original prompts, uploaded files, exported websites/games/code, and original ApexNova Studio creations.',
+      'As between you and APEXNOVA, you retain ownership of your original prompts, uploaded files, exported 2D/3D websites, games, code bundles, and original ApexNova Studio creations—subject to the specific AI Song & Music License rules below.',
       'When you choose to publish content publicly or unlisted on ApexNova Studio, Shared Showcase, Community Hub, or public share links, you grant APEXNOVA a worldwide, non-exclusive, royalty-free license to host, store, transcode, stream, display, and distribute that content solely to operate and display those features until you delete it. You represent that you own or hold valid rights to everything you upload and that your uploads do not infringe third-party copyrights, trademarks, or publicity rights.',
       `${BRAND_CONFIG.copyright} The APEXNOVA and ApexNova AI names, logos, Prism Spark emblem, interface designs, themes, and original platform software remain the exclusive property of ${BRAND_CONFIG.parentBrand}.`,
+    ],
+    clauses: [
+      {
+        label: 'AI-Generated Songs (Google Lyria 3 & Offline Synth) — Personal Use Only by Default',
+        detail:
+          'Songs, vocals, instrumentals, lyrics, and audio tracks generated inside ApexNova AI Song Studio while on Free, Starter, Plus, Pro, or Ultra tiers are licensed strictly for PERSONAL, NON-COMMERCIAL USE ONLY. You do NOT receive commercial ownership or monetization rights for songs generated on those tiers—you may NOT distribute them on Spotify/Apple Music, monetize them on YouTube/TikTok, sell them, license them to clients, or use them in commercial ads or paid games.',
+      },
+      {
+        label: 'Commercial AI Song License — Active Sovereign Max Subscription Required',
+        detail:
+          'Commercial usage rights for AI-generated songs created in ApexNova AI Song Studio are granted ONLY for tracks generated while your account holds a server-verified active Sovereign Max subscription (or verified Founder entitlement), and remain subject to compliance with Google’s generative AI terms and third-party copyright law (you may not mimic copyrighted songs, real artists’ voices without permission, or trademarked lyrics). Upgrading later does not retroactively grant commercial rights to songs generated on a non-Sovereign tier unless regenerated under an active Sovereign Max subscription.',
+      },
     ],
   },
   {

@@ -30,10 +30,12 @@ import {
   renderStandaloneTermsOfServiceHtml,
 } from './src/lib/legalDocuments.ts';
 import {
+  buildProviderActorKey,
   DAILY_GUEST_LIMIT,
   guestQuotaManager,
   isGuestGeminiConfigured,
   isGuestOpenAIConfigured,
+  isGuestOpenRouterConfigured,
   isHttpsRequest,
   isLocalOrPackagedOrigin,
   isValidCsrfOrigin,
@@ -52,6 +54,15 @@ import {
   streamPersonalOpenAIChatOnServer,
   validatePersonalOpenAIKeyOnServer,
 } from './server/byokOpenaiProxy.ts';
+import {
+  streamPersonalOpenRouterChatOnServer,
+  validatePersonalOpenRouterKeyOnServer,
+} from './server/byokOpenRouterProxy.ts';
+import {
+  fetchLiveOpenRouterCatalog,
+  getOwnerOpenRouterApiKey,
+  sanitizeOpenRouterErrorMessage,
+} from './server/providers/openRouterProvider.ts';
 import {
   addChatServerMember,
   addChatServerMessage,
@@ -158,6 +169,7 @@ import {
   DEFAULT_SHOP_ITEMS,
   type AIModeId,
   type AIPersonality,
+  type AIProviderId,
   type AttachmentPayload,
   type LearningLevel,
   type PerformanceMode,
@@ -264,6 +276,7 @@ import {
   geminiProvider,
   getAllModels,
   getAllProviderStatuses,
+  openRouterProvider,
   resolveProviderForModel,
 } from './server/providers/registry.ts';
 import { runTruthShieldAudit } from './server/providers/truthShieldEngine.ts';
@@ -455,7 +468,7 @@ async function startServer() {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
         res.setHeader(
           'Access-Control-Allow-Headers',
-          'Content-Type, Authorization, X-Apex-Auth-Token, X-Apex-Founder-Token, X-Apex-2FA-Token, X-Owner-2FA-Token, X-Share-Revoke-Token, X-Requested-With, X-User-Gemini-Key, X-User-OpenAI-Key, X-Apex-Display-Name'
+          'Content-Type, Authorization, X-Apex-Auth-Token, X-Apex-Founder-Token, X-Apex-2FA-Token, X-Owner-2FA-Token, X-Share-Revoke-Token, X-Requested-With, X-User-Gemini-Key, X-User-OpenAI-Key, X-User-OpenRouter-Key, X-Apex-Display-Name'
         );
       }
     }
@@ -787,15 +800,25 @@ async function startServer() {
     }
   });
 
-  // Health & Provider Status (strictly hide ownerOnly models like ApexNova Max 2 from non-owner callers)
+  // Health & Provider Status (OpenRouter primary; strictly hide ownerOnly models & ownerModeAvailable from non-owners)
   app.get('/api/providers', async (req, res) => {
     const authUser = req.headers.authorization
       ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
       : null;
-    const includeOwnerModels = Boolean(authUser?.email && isOwnerAdminEmail(authUser.email));
+    const founderCodeUnlocked = isVerifiedFounderCodeRequest({
+      cookie: req.headers.cookie,
+      founderTokenHeader:
+        typeof req.headers['x-apex-founder-token'] === 'string'
+          ? req.headers['x-apex-founder-token']
+          : undefined,
+    });
+    const includeOwnerModels = Boolean(
+      (authUser?.email && isOwnerAdminEmail(authUser.email)) || founderCodeUnlocked
+    );
     const allModels = getAllModels();
     res.json({
-      providers: getAllProviderStatuses(),
+      primaryProvider: 'openrouter',
+      providers: getAllProviderStatuses(includeOwnerModels),
       models: includeOwnerModels ? allModels : allModels.filter((m) => !m.ownerOnly),
     });
   });
@@ -804,12 +827,98 @@ async function startServer() {
     const authUser = req.headers.authorization
       ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
       : null;
-    const includeOwnerModels = Boolean(authUser?.email && isOwnerAdminEmail(authUser.email));
+    const founderCodeUnlocked = isVerifiedFounderCodeRequest({
+      cookie: req.headers.cookie,
+      founderTokenHeader:
+        typeof req.headers['x-apex-founder-token'] === 'string'
+          ? req.headers['x-apex-founder-token']
+          : undefined,
+    });
+    const includeOwnerModels = Boolean(
+      (authUser?.email && isOwnerAdminEmail(authUser.email)) || founderCodeUnlocked
+    );
     const allModels = getAllModels();
     res.json({
       ok: true,
+      primaryProvider: 'openrouter',
       models: includeOwnerModels ? allModels : allModels.filter((m) => !m.ownerOnly),
     });
+  });
+
+  // Live OpenRouter Model Catalogue (fetched & cached from OpenRouter API with curated fallback & capability metadata)
+  app.get('/api/openrouter/models', async (req, res) => {
+    res.setHeader('Cache-Control', 'private, max-age=120');
+    try {
+      const force = req.query.refresh === '1' || req.query.refresh === 'true';
+      const catalog = await fetchLiveOpenRouterCatalog(force);
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const capability =
+        typeof req.query.capability === 'string' ? req.query.capability.trim().toLowerCase() : '';
+
+      let models = catalog.models.map((m) => ({
+        id: m.id,
+        provider: 'openrouter' as const,
+        label: m.name,
+        shortLabel: m.name.replace(/\s*\(via OpenRouter\)\s*/i, '').slice(0, 28),
+        tagline: `${m.providerSlug} · ${m.isFree ? 'Free tier' : 'OpenRouter'}`,
+        description: m.description,
+        available: true,
+        supportsStreaming: true,
+        supportsSearch: false,
+        supportsVision: m.supportsVision,
+        supportsTools: m.supportsTools,
+        supportsReasoning: m.supportsReasoning,
+        supportsImageGen: m.supportsImageGen,
+        contextLength: m.contextLength,
+        isFreeTier: m.isFree,
+        category: m.supportsReasoning ? ('reasoning' as const) : ('flagship' as const),
+        speedLabel: m.isFree ? 'FREE' : m.supportsReasoning ? 'REASON' : 'OR',
+      }));
+
+      if (q) {
+        models = models.filter(
+          (m) =>
+            m.id.toLowerCase().includes(q) ||
+            m.label.toLowerCase().includes(q) ||
+            m.description.toLowerCase().includes(q) ||
+            m.tagline.toLowerCase().includes(q)
+        );
+      }
+      if (capability === 'vision') {
+        models = models.filter((m) => m.supportsVision);
+      } else if (capability === 'tools') {
+        models = models.filter((m) => m.supportsTools);
+      } else if (capability === 'reasoning') {
+        models = models.filter((m) => m.supportsReasoning);
+      } else if (capability === 'free') {
+        models = models.filter((m) => m.isFreeTier);
+      } else if (capability === 'coding') {
+        models = models.filter(
+          (m) =>
+            /code|coder|sonnet|gpt-4o|gpt-5|deepseek|qwen|claude/i.test(`${m.id} ${m.label} ${m.description}`)
+        );
+      } else if (capability === 'fast') {
+        models = models.filter(
+          (m) =>
+            m.id === 'openrouter/auto' ||
+            /flash|mini|haiku|instant|fast|8b|scout|llama/i.test(`${m.id} ${m.label}`)
+        );
+      }
+
+      return res.json({
+        ok: true,
+        source: catalog.source === 'live_openrouter_api' ? 'live' : 'fallback',
+        fetchedAt: catalog.fetchedAt,
+        totalAvailable: catalog.models.length,
+        models: models.slice(0, 120),
+      });
+    } catch (err) {
+      return res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load OpenRouter model catalogue right now.',
+        models: openRouterProvider.getModels(),
+      });
+    }
   });
 
   // Pre-warm ApexNova Turbo upstream TLS/API connection (zero inference tokens)
@@ -819,7 +928,7 @@ async function startServer() {
     res.json({ ok: true, ...result });
   });
 
-  // Encrypted Per-User API Key Vault (remembers user's Gemini & OpenAI keys across logout/re-login & devices)
+  // Encrypted Per-User API Key Vault (remembers user's OpenRouter, Gemini & OpenAI keys across logout/re-login & devices)
   app.get('/api/user/api-keys', billingLimiter, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const authUser = await verifyFirebaseBearerUser(req.headers.authorization);
@@ -830,6 +939,7 @@ async function startServer() {
       const keys = getUserApiKeysFromVault(authUser.uid);
       return res.json({
         ok: true,
+        openrouterKey: keys.openrouterKey,
         geminiKey: keys.geminiKey,
         openaiKey: keys.openaiKey,
         updatedAt: keys.updatedAt,
@@ -849,8 +959,13 @@ async function startServer() {
       return res.status(401).json({ ok: false, error: 'Sign in required to save API keys to your vault.' });
     }
     try {
-      const body = (req.body || {}) as { geminiKey?: string | null; openaiKey?: string | null };
+      const body = (req.body || {}) as {
+        openrouterKey?: string | null;
+        geminiKey?: string | null;
+        openaiKey?: string | null;
+      };
       const saved = saveUserApiKeysToVault(authUser.uid, {
+        ...(body.openrouterKey !== undefined ? { openrouterKey: body.openrouterKey } : {}),
         ...(body.geminiKey !== undefined ? { geminiKey: body.geminiKey } : {}),
         ...(body.openaiKey !== undefined ? { openaiKey: body.openaiKey } : {}),
       });
@@ -870,8 +985,8 @@ async function startServer() {
       return res.status(401).json({ ok: false, error: 'Sign in required to remove saved API keys.' });
     }
     const provider = String(req.params.provider || '').toLowerCase();
-    if (provider !== 'gemini' && provider !== 'openai' && provider !== 'all') {
-      return res.status(400).json({ ok: false, error: 'Invalid provider. Use gemini, openai, or all.' });
+    if (provider !== 'openrouter' && provider !== 'gemini' && provider !== 'openai' && provider !== 'all') {
+      return res.status(400).json({ ok: false, error: 'Invalid provider. Use openrouter, gemini, openai, or all.' });
     }
     try {
       const result = deleteUserApiKeyFromVault(authUser.uid, provider);
@@ -948,6 +1063,7 @@ async function startServer() {
   });
 
   // Guest Mode Quota Status (issues/verifies signed HttpOnly guest session cookie or authenticated Firebase UID)
+  // Tracks separate daily guest quotas per provider (OpenRouter, Gemini, OpenAI) and never exposes owner credentials to guests.
   app.get('/api/guest/status', guestChatLimiter, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     try {
@@ -960,14 +1076,21 @@ async function startServer() {
             : undefined,
       });
       const isFounder = Boolean(authIdentity?.isOwnerAdmin || founderCodeUnlocked);
+      const openrouterGuestConfigured = isGuestOpenRouterConfigured();
+      const geminiGuestConfigured = isGuestGeminiConfigured();
+      const openaiGuestConfigured = isGuestOpenAIConfigured();
       if (isFounder) {
         return res.status(200).json({
           ok: true,
+          primaryProvider: 'openrouter',
           limit: DAILY_GUEST_LIMIT,
           used: 0,
           remaining: DAILY_GUEST_LIMIT,
-          guestConfigured: isGuestGeminiConfigured(),
-          openaiGuestConfigured: isGuestOpenAIConfigured(),
+          openrouterGuestConfigured,
+          geminiGuestConfigured,
+          guestConfigured: openrouterGuestConfigured || geminiGuestConfigured,
+          openaiGuestConfigured,
+          ownerOpenRouterConfigured: Boolean(getOwnerOpenRouterApiKey()),
           founderCodeConfigured: isFounderCodeConfigured(),
           founderCodeCanClaim: canClaimStandaloneFounderCode(),
           founderCodeUnlocked,
@@ -976,16 +1099,42 @@ async function startServer() {
         });
       }
       const actor = resolveOrIssueGuestActor(req, res, authIdentity?.uid ?? null);
-      const status = guestQuotaManager.getStatus(actor.actorKey);
+      const openrouterQuota = guestQuotaManager.getStatus(buildProviderActorKey(actor.actorKey, 'openrouter'));
+      const geminiQuota = guestQuotaManager.getStatus(buildProviderActorKey(actor.actorKey, 'gemini'));
+      const openaiQuota = guestQuotaManager.getStatus(buildProviderActorKey(actor.actorKey, 'openai'));
+      const primaryQuota = openrouterGuestConfigured ? openrouterQuota : geminiQuota;
       return res.status(200).json({
         ok: true,
-        limit: status.limit,
-        used: status.used,
-        remaining: status.remaining,
-        dateKey: status.dateKey,
-        resetsAt: status.resetsAt,
-        guestConfigured: isGuestGeminiConfigured(),
-        openaiGuestConfigured: isGuestOpenAIConfigured(),
+        primaryProvider: 'openrouter',
+        limit: primaryQuota.limit,
+        used: primaryQuota.used,
+        remaining: primaryQuota.remaining,
+        dateKey: primaryQuota.dateKey,
+        resetsAt: primaryQuota.resetsAt,
+        providerQuotas: {
+          openrouter: {
+            limit: openrouterQuota.limit,
+            used: openrouterQuota.used,
+            remaining: openrouterQuota.remaining,
+            resetsAt: openrouterQuota.resetsAt,
+          },
+          gemini: {
+            limit: geminiQuota.limit,
+            used: geminiQuota.used,
+            remaining: geminiQuota.remaining,
+            resetsAt: geminiQuota.resetsAt,
+          },
+          openai: {
+            limit: openaiQuota.limit,
+            used: openaiQuota.used,
+            remaining: openaiQuota.remaining,
+            resetsAt: openaiQuota.resetsAt,
+          },
+        },
+        openrouterGuestConfigured,
+        geminiGuestConfigured,
+        guestConfigured: openrouterGuestConfigured || geminiGuestConfigured,
+        openaiGuestConfigured,
         founderCodeConfigured: isFounderCodeConfigured(),
         founderCodeCanClaim: canClaimStandaloneFounderCode(),
         founderCodeUnlocked: false,
@@ -1002,14 +1151,17 @@ async function startServer() {
         limit: DAILY_GUEST_LIMIT,
         used: DAILY_GUEST_LIMIT,
         remaining: 0,
+        openrouterGuestConfigured: false,
+        geminiGuestConfigured: false,
         guestConfigured: false,
         openaiGuestConfigured: false,
       });
     }
   });
 
-  // Streaming AI Chat (SSE) — enforces server-side 5-questions/day Guest Mode quota (shared across Gemini & OpenAI),
-  // concurrency lock, request-size limits, fail-closed quota store, and rejects personal API keys sent to guest routes.
+  // Streaming AI Chat (SSE) — OpenRouter-first central routing with strict Owner vs Guest isolation,
+  // separate per-provider daily guest quotas (OpenRouter / Gemini / OpenAI), zero silent provider switching,
+  // concurrency lock, request-size limits, and strict rejection of personal BYOK keys on guest routes.
   const handleGuestChatStream = async (req: express.Request, res: express.Response) => {
     // Defense-in-depth: personal API keys must NEVER be sent to ApexNova's guest endpoints
     if (
@@ -1018,7 +1170,9 @@ async function startServer() {
       typeof req.headers['x-user-api-key'] === 'string' ||
       typeof req.headers['x-user-gemini-key'] === 'string' ||
       typeof req.headers['x-user-openai-key'] === 'string' ||
-      typeof req.headers['x-openai-api-key'] === 'string'
+      typeof req.headers['x-openai-api-key'] === 'string' ||
+      typeof req.headers['x-user-openrouter-key'] === 'string' ||
+      typeof req.headers['x-openrouter-api-key'] === 'string'
     ) {
       return res.status(400).json({
         error: 'Personal API keys must never be sent to ApexNova’s guest endpoints.',
@@ -1034,7 +1188,7 @@ async function startServer() {
     }
 
     const body = req.body ?? {};
-    // Resolve authenticated user identity or Founder Code session so Founder bypasses guest caps
+    // Resolve authenticated user identity or Founder Code session so Owner uses private Owner key and bypasses guest caps
     const authIdentity = await verifyBearerIdentity(req).catch(() => null);
     const founderCodeUnlocked = isVerifiedFounderCodeRequest({
       cookie: req.headers.cookie,
@@ -1067,12 +1221,32 @@ async function startServer() {
     }
 
     const mode: AIModeId = VALID_MODES.has(body.mode) ? body.mode : 'instant';
-    let model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'apexnova-turbo';
+    const rawPreferredProvider =
+      typeof body.provider === 'string' ? body.provider.trim().toLowerCase() : '';
+    const preferredProvider: AIProviderId | undefined =
+      rawPreferredProvider === 'openrouter'
+        ? 'openrouter'
+        : rawPreferredProvider === 'openai'
+          ? 'openai'
+          : rawPreferredProvider === 'apexnova' || rawPreferredProvider === 'gemini'
+            ? 'apexnova'
+            : undefined;
+
+    const defaultModelForRequest =
+      preferredProvider === 'openai'
+        ? 'gpt-4o-mini'
+        : preferredProvider === 'apexnova'
+          ? 'apexnova-turbo'
+          : (isFounder ? Boolean(getOwnerOpenRouterApiKey()) : isGuestOpenRouterConfigured())
+            ? 'openrouter/auto'
+            : 'apexnova-turbo';
+
+    let model =
+      typeof body.model === 'string' && body.model.trim()
+        ? body.model.trim()
+        : defaultModelForRequest;
 
     // Strict server-side enforcement for verified Founder/Co-Owner exclusive ApexNova Max 2:
-    // - Verified Owner accounts (with 2FA when enabled) & verified Founder Code sessions unlock Max 2.
-    // - Non-owner callers who submit a stale 'apexnova-max-2' ID gracefully fall back to 'apexnova-turbo'
-    //   so Play Store / guest / beta testers never hit a dead-end HTTP 403 error.
     if (model === 'apexnova-max-2') {
       const verifiedOwnerEmail = await verifyOwnerBearerTokenWithEmail(req.headers.authorization);
       if (verifiedOwnerEmail) {
@@ -1093,38 +1267,58 @@ async function startServer() {
       }
     }
 
-    const provider = resolveProviderForModel(model);
+    const provider = resolveProviderForModel(model, preferredProvider);
 
-    if (provider.id === 'openai') {
+    // Strict provider readiness checks — NEVER silently switch providers and NEVER fall back to owner OpenRouter key for guests
+    if (provider.id === 'openrouter') {
+      const openrouterReady = isFounder
+        ? Boolean(getOwnerOpenRouterApiKey())
+        : isGuestOpenRouterConfigured();
+      if (!openrouterReady) {
+        return res.status(503).json({
+          error: isFounder
+            ? 'Owner OpenRouter API key is not configured in server secrets yet.'
+            : 'OpenRouter Guest Mode is currently unavailable. Connect your own OpenRouter API key (BYOK) or switch to Gemini or OpenAI.',
+          code: isFounder ? 'OWNER_OPENROUTER_UNAVAILABLE' : 'OPENROUTER_GUEST_UNAVAILABLE',
+          provider: 'openrouter',
+        });
+      }
+    } else if (provider.id === 'openai') {
       const openaiReady = isFounder
         ? Boolean(process.env.OPENAI_API_KEY?.trim())
         : isGuestOpenAIConfigured();
       if (!openaiReady) {
         return res.status(503).json({
           error: isFounder
-            ? 'Founder OpenAI API key (OPENAI_API_KEY) is not configured on the server yet.'
-            : 'OpenAI Guest Mode is not available right now. Please enter your own OpenAI API key to use OpenAI models.',
+            ? 'Owner OpenAI API key is not configured in server secrets yet.'
+            : 'OpenAI Guest Mode is currently unavailable. Connect your own OpenAI API key (BYOK) or switch to OpenRouter or Gemini.',
           code: isFounder ? 'FOUNDER_OPENAI_UNAVAILABLE' : 'OPENAI_BYOK_REQUIRED',
+          provider: 'openai',
         });
       }
     } else if (!isGuestGeminiConfigured()) {
       return res.status(503).json({
         error:
-          'ApexNova AI servers are temporarily offline for maintenance. Please try again in a moment.',
+          'Gemini Guest Mode is currently unavailable. Connect your own Gemini API key (BYOK) or switch to OpenRouter or OpenAI.',
         code: 'GUEST_SERVICE_UNAVAILABLE',
+        provider: 'apexnova',
       });
     }
 
-    // For non-founder callers, enforce server-side 5/day guest quota & atomic concurrency reservation
+    // For non-owner callers, enforce separate per-provider server-side daily guest quota & atomic concurrency lock
+    const quotaProviderKey: 'openrouter' | 'gemini' | 'openai' =
+      provider.id === 'openrouter' ? 'openrouter' : provider.id === 'openai' ? 'openai' : 'gemini';
     let reservationId: string | null = null;
     if (!isFounder) {
       const actor = resolveOrIssueGuestActor(req, res, authIdentity?.uid ?? null);
-      const reservation = guestQuotaManager.reserveQuestion(actor.actorKey);
+      const scopedActorKey = buildProviderActorKey(actor.actorKey, quotaProviderKey);
+      const reservation = guestQuotaManager.reserveQuestion(scopedActorKey);
       if (!reservation.ok) {
         const httpStatus = reservation.code === 'GUEST_QUOTA_UNAVAILABLE' ? 503 : 429;
         return res.status(httpStatus).json({
           error: reservation.error,
           code: reservation.code,
+          provider: provider.id,
           limit: reservation.status?.limit ?? DAILY_GUEST_LIMIT,
           used: reservation.status?.used ?? DAILY_GUEST_LIMIT,
           remaining: reservation.status?.remaining ?? 0,
@@ -1224,12 +1418,31 @@ async function startServer() {
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
+    const providerLabel =
+      provider.getStatus().name ||
+      (provider.id === 'openrouter' ? 'OpenRouter' : provider.id === 'openai' ? 'OpenAI' : 'Google Gemini');
+
     const sanitizeGuestStreamError = (rawMessage: string): string => {
-      const cleaned = rawMessage
-        .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
-        .replace(/AQ\.[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
-        .replace(/sk-[0-9A-Za-z\-_]{10,}/g, '[REDACTED]');
+      const cleaned = sanitizeOpenRouterErrorMessage(
+        rawMessage
+          .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
+          .replace(/AQ\.[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
+          .replace(/sk-[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
+      );
       const lower = cleaned.toLowerCase();
+      if (lower.includes('does not accept image attachments')) {
+        return cleaned;
+      }
+      if (
+        lower.includes('402') ||
+        lower.includes('insufficient credits') ||
+        lower.includes('billing') ||
+        lower.includes('credit')
+      ) {
+        return isFounder
+          ? `${providerLabel} reported insufficient credits on your private key. Top up credits, pick a free model, or switch providers.`
+          : `${providerLabel} Guest Mode has temporarily run out of shared credits. Connect your own API key (BYOK), choose a free model, or switch providers.`;
+      }
       if (
         lower.includes('429') ||
         lower.includes('quota') ||
@@ -1237,8 +1450,8 @@ async function startServer() {
         lower.includes('rate limit')
       ) {
         return isFounder
-          ? 'ApexNova AI temporarily hit a rate limit. Please wait a few seconds and tap Retry.'
-          : 'ApexNova AI is experiencing high traffic right now. Please wait a moment and tap Retry.';
+          ? `${providerLabel} temporarily hit a rate limit. Wait a few seconds and retry, or switch models.`
+          : `${providerLabel} Guest Mode is temporarily rate-limited. Wait a moment to retry, connect your own API key (BYOK), or switch providers.`;
       }
       if (
         lower.includes('permission_denied') ||
@@ -1251,8 +1464,8 @@ async function startServer() {
         lower.includes('not configured')
       ) {
         return isFounder
-          ? 'The server AI credentials could not authenticate. Check your server environment secrets and retry.'
-          : 'ApexNova AI is temporarily unavailable. Please try again in a moment.';
+          ? `${providerLabel} rejected the configured server credentials. Check your server secret configuration and retry.`
+          : `${providerLabel} Guest Mode is temporarily unavailable. Connect your own API key (BYOK) or switch providers.`;
       }
       if (
         lower.includes('503') ||
@@ -1263,12 +1476,12 @@ async function startServer() {
         lower.includes('timeout')
       ) {
         return isFounder
-          ? 'The upstream AI servers are experiencing high demand right now. Please tap Retry in a few seconds.'
-          : 'The upstream AI servers are briefly busy right now. This question was not counted against your daily allowance — please tap Retry.';
+          ? `${providerLabel} servers are experiencing high demand right now. Tap Retry or choose another model.`
+          : `${providerLabel} is briefly busy right now. This question was not counted against your daily allowance — tap Retry or switch models.`;
       }
       return isFounder
-        ? 'ApexNova AI could not complete your request right now. Please tap Retry in a moment.'
-        : 'Guest AI could not complete your request right now. This question was not counted against your daily allowance — please try again.';
+        ? `${providerLabel} could not complete your request right now. Tap Retry or choose another model.`
+        : `${providerLabel} Guest Mode could not complete your request right now. This question was not counted against your daily allowance — retry, switch providers, or connect your own API key.`;
     };
 
     let receivedText = false;
@@ -1278,6 +1491,8 @@ async function startServer() {
       mode,
       performanceMode,
       requestedModel: model,
+      preferredProvider: provider.id === 'apexnova' ? 'gemini' : provider.id,
+      isOwner: isFounder,
       webSearchEnabled: Boolean(body.webSearchEnabled),
       hasAttachments: attachments.length > 0,
     });
@@ -1313,6 +1528,7 @@ async function startServer() {
                 .map((x: string) => x.trim().slice(0, 220))
             : undefined,
           isFounder,
+          credentialMode: isFounder ? 'owner' : 'guest',
           signal: abortController.signal,
         },
         {
@@ -1322,6 +1538,7 @@ async function startServer() {
               const updated = commitOnce();
               if (updated) {
                 sendEvent('quota', {
+                  provider: provider.id,
                   limit: updated.limit,
                   used: updated.used,
                   remaining: updated.remaining,
@@ -1338,26 +1555,35 @@ async function startServer() {
             if (!receivedText) {
               releaseIfUncommitted();
               sendEvent('error', {
-                message:
-                  'Guest AI returned an empty response. This question was not counted against your daily allowance — please try again.',
+                message: `${providerLabel} returned an empty response. This question was not counted against your daily allowance — please try again.`,
+                provider: provider.id,
               });
               if (!res.writableEnded) res.end();
               return;
             }
             const quotaPayload = committedQuota
               ? {
+                  provider: provider.id,
                   limit: committedQuota.limit,
                   used: committedQuota.used,
                   remaining: committedQuota.remaining,
                   resetsAt: committedQuota.resetsAt,
                 }
               : undefined;
-            sendEvent('done', { ...meta, guestQuota: quotaPayload });
+            sendEvent('done', {
+              ...meta,
+              provider: provider.id,
+              credentialMode: isFounder ? 'owner' : 'guest',
+              guestQuota: quotaPayload,
+            });
             if (!res.writableEnded) res.end();
           },
           onError: (err) => {
             releaseIfUncommitted();
-            sendEvent('error', { message: sanitizeGuestStreamError(err.message) });
+            sendEvent('error', {
+              message: sanitizeGuestStreamError(err.message),
+              provider: provider.id,
+            });
             if (!res.writableEnded) res.end();
           },
         }
@@ -1366,7 +1592,10 @@ async function startServer() {
       releaseIfUncommitted();
       const rawMsg =
         err instanceof Error ? err.message : 'Unexpected server error while streaming response.';
-      sendEvent('error', { message: sanitizeGuestStreamError(rawMsg) });
+      sendEvent('error', {
+        message: sanitizeGuestStreamError(rawMsg),
+        provider: provider.id,
+      });
       if (!res.writableEnded) res.end();
     } finally {
       if (!receivedText) {
@@ -1377,6 +1606,195 @@ async function startServer() {
 
   app.post('/api/guest/chat/stream', guestChatLimiter, handleGuestChatStream);
   app.post('/api/ai/chat/stream', chatLimiter, guestChatLimiter, handleGuestChatStream);
+
+  // Dedicated Backend-Authorized Owner-Only OpenRouter Streaming Route
+  // Strictly verifies Owner identity (Firebase Admin/Owner email OR signed Founder session) — NEVER accessible to guests.
+  app.post('/api/ai/owner/openrouter/chat/stream', chatLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isValidCsrfOrigin(req, configuredOrigins)) {
+      return res.status(403).json({
+        error: 'Cross-origin request blocked.',
+        code: 'INVALID_ORIGIN',
+      });
+    }
+    const verifiedOwnerEmail = await verifyOwnerBearerTokenWithEmail(req.headers.authorization).catch(() => null);
+    const founderCodeUnlocked = isVerifiedFounderCodeRequest({
+      cookie: req.headers.cookie,
+      founderTokenHeader:
+        typeof req.headers['x-apex-founder-token'] === 'string'
+          ? req.headers['x-apex-founder-token']
+          : undefined,
+    });
+    if (!verifiedOwnerEmail && !founderCodeUnlocked) {
+      return res.status(403).json({
+        error: 'Owner authorization is required to access private Owner OpenRouter mode.',
+        code: 'OWNER_AUTH_REQUIRED',
+      });
+    }
+    if (!getOwnerOpenRouterApiKey()) {
+      return res.status(503).json({
+        error: 'Owner OpenRouter API key is not configured on the server.',
+        code: 'OWNER_OPENROUTER_UNAVAILABLE',
+      });
+    }
+
+    const body = req.body ?? {};
+    const message = typeof body.message === 'string' ? body.message : '';
+    const attachments = Array.isArray(body.attachments)
+      ? (body.attachments as AttachmentPayload[]).slice(0, 5)
+      : [];
+    if (!message.trim() && attachments.length === 0) {
+      return res.status(400).json({ error: 'Message or attachment is required.' });
+    }
+
+    const mode: AIModeId = VALID_MODES.has(body.mode) ? body.mode : 'instant';
+    const model =
+      typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'openrouter/auto';
+    const performanceMode: PerformanceMode = VALID_PERF_MODES.has(body.performanceMode)
+      ? body.performanceMode
+      : 'balanced';
+    const personality: AIPersonality = VALID_PERSONALITIES.has(body.personality)
+      ? body.personality
+      : 'balanced';
+    const responseLength: ResponseLength = VALID_LENGTHS.has(body.responseLength)
+      ? body.responseLength
+      : 'balanced';
+    const responseStyle: ResponseStyleId | undefined = VALID_RESPONSE_STYLES.has(body.responseStyle)
+      ? body.responseStyle
+      : undefined;
+    const preferredLanguage =
+      typeof body.preferredLanguage === 'string' && body.preferredLanguage.trim()
+        ? body.preferredLanguage.trim().slice(0, 40)
+        : 'auto';
+
+    const rawHistory = Array.isArray(body.history) ? body.history.slice(-16) : [];
+    const history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+    for (const h of rawHistory) {
+      if (
+        typeof h === 'object' &&
+        h !== null &&
+        ((h as { role?: string }).role === 'user' || (h as { role?: string }).role === 'assistant') &&
+        typeof (h as { content?: unknown }).content === 'string'
+      ) {
+        history.push({ role: h.role, content: h.content.slice(0, 4000) });
+      }
+    }
+    const memories = Array.isArray(body.memories)
+      ? body.memories
+          .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+          .slice(0, 20)
+          .map((x: string) => x.slice(0, 300))
+      : [];
+
+    req.socket?.setNoDelay(true);
+    res.socket?.setNoDelay(true);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const abortController = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+    const sendEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    const routingDecision = routeTaskToOptimalModel({
+      message,
+      mode,
+      performanceMode,
+      requestedModel: model,
+      preferredProvider: 'openrouter',
+      isOwner: true,
+      webSearchEnabled: Boolean(body.webSearchEnabled),
+      hasAttachments: attachments.length > 0,
+    });
+    sendEvent('routing', routingDecision);
+
+    try {
+      await openRouterProvider.streamChat(
+        {
+          model,
+          mode,
+          performanceMode,
+          message,
+          history,
+          attachments,
+          webSearchEnabled: Boolean(body.webSearchEnabled),
+          personality,
+          responseLength,
+          responseStyle,
+          preferredLanguage,
+          toneMirroring: body.toneMirroring !== false,
+          companionName: typeof body.companionName === 'string' ? body.companionName.slice(0, 48) : undefined,
+          userPreferredName:
+            typeof body.userPreferredName === 'string' ? body.userPreferredName.trim().slice(0, 48) : undefined,
+          personaBackstory:
+            typeof body.personaBackstory === 'string' ? body.personaBackstory.slice(0, 400) : undefined,
+          customInstructions: typeof body.customInstructions === 'string' ? body.customInstructions.slice(0, 4000) : '',
+          projectInstructions: typeof body.projectInstructions === 'string' ? body.projectInstructions.slice(0, 6000) : '',
+          memories,
+          isFounder: true,
+          credentialMode: 'owner',
+          signal: abortController.signal,
+        },
+        {
+          onDelta: (text) => sendEvent('delta', { text }),
+          onStatus: (step) => sendEvent('status', step),
+          onThinking: (note) => sendEvent('thinking', { note }),
+          onSources: (sources) => sendEvent('sources', { sources }),
+          onDone: (meta) => {
+            sendEvent('done', { ...meta, provider: 'openrouter', credentialMode: 'owner' });
+            if (!res.writableEnded) res.end();
+          },
+          onError: (err) => {
+            sendEvent('error', {
+              message: sanitizeOpenRouterErrorMessage(err.message),
+              provider: 'openrouter',
+            });
+            if (!res.writableEnded) res.end();
+          },
+        }
+      );
+    } catch (err) {
+      sendEvent('error', {
+        message: sanitizeOpenRouterErrorMessage(
+          err instanceof Error ? err.message : 'Owner OpenRouter stream failed.'
+        ),
+        provider: 'openrouter',
+      });
+      if (!res.writableEnded) res.end();
+    }
+  });
+
+  // Server-side BYOK OpenRouter Key Validation & Streaming (ephemeral per-request, zero storage/logging/fallback)
+  app.post('/api/ai/byok/openrouter/validate', chatLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isValidCsrfOrigin(req, configuredOrigins)) {
+      return res.status(403).json({
+        ok: false,
+        valid: false,
+        code: 'INVALID_ORIGIN',
+        error: 'Cross-origin request blocked.',
+      });
+    }
+    return validatePersonalOpenRouterKeyOnServer(req, res);
+  });
+
+  app.post('/api/ai/byok/openrouter/chat/stream', chatLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isValidCsrfOrigin(req, configuredOrigins)) {
+      return res.status(403).json({
+        code: 'INVALID_ORIGIN',
+        error: 'Cross-origin request blocked.',
+      });
+    }
+    return streamPersonalOpenRouterChatOnServer(req, res);
+  });
 
   // Server-side BYOK Gemini Key Validation — strictly ephemeral per-request @google/genai client,
   // never logs or stores the key and NEVER falls back to server GEMINI_API_KEY.
@@ -2045,6 +2463,75 @@ async function startServer() {
       return res.json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Music composition failed.';
+      return res.status(500).json({ error: msg });
+    }
+  });
+
+  // Studio-Grade AI Song Generator (Google Lyria 3 Pro / Clip — vocals, lyrics & MP3 audio)
+  // Licensing is strictly verified server-side: non-Sovereign users receive Personal Use Only;
+  // only verified Sovereign Max subscribers or the Founder/Owner receive commercial rights.
+  app.post('/api/ai/music/song', mediaLimiter, async (req, res) => {
+    try {
+      const {
+        prompt,
+        title,
+        genre,
+        mood,
+        bpm,
+        instrumental,
+        customLyrics,
+        mode,
+        imageBase64,
+        imageMimeType,
+      } = req.body ?? {};
+      if (typeof prompt !== 'string' || prompt.trim().length < 2) {
+        return res.status(400).json({ error: 'Please describe the song style, theme, or instruments you want.' });
+      }
+
+      // Server-side commercial entitlement verification (never trust client-supplied tier)
+      const authIdentity = await verifyBearerIdentity(req).catch(() => null);
+      const founderCodeUnlocked = isVerifiedFounderCodeRequest({
+        cookie: req.headers.cookie,
+        founderTokenHeader:
+          typeof req.headers['x-apex-founder-token'] === 'string'
+            ? req.headers['x-apex-founder-token']
+            : undefined,
+      });
+      const verifiedPlayEntitlement = authIdentity?.uid
+        ? getVerifiedPlayEntitlement(authIdentity.uid)
+        : null;
+      const playTier = verifiedPlayEntitlement?.tier;
+      const commercialAllowed = Boolean(
+        authIdentity?.isOwnerAdmin ||
+          founderCodeUnlocked ||
+          playTier === 'sovereign' ||
+          playTier === 'founder'
+      );
+
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+
+      const song = await geminiProvider.generateLyriaSong({
+        prompt: prompt.trim(),
+        title: typeof title === 'string' ? title : undefined,
+        genre: typeof genre === 'string' ? genre : 'Pop',
+        mood: typeof mood === 'string' ? mood : 'Uplifting',
+        bpm: typeof bpm === 'number' ? bpm : 118,
+        instrumental: Boolean(instrumental),
+        customLyrics: typeof customLyrics === 'string' ? customLyrics : undefined,
+        mode: mode === 'clip' ? 'clip' : 'pro',
+        imageBase64: typeof imageBase64 === 'string' ? imageBase64 : undefined,
+        imageMimeType: typeof imageMimeType === 'string' ? imageMimeType : undefined,
+        apiKeyOverride: userGeminiKey,
+        commercialAllowed,
+      });
+
+      return res.json(song);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI song generation failed.';
       return res.status(500).json({ error: msg });
     }
   });

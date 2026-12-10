@@ -3274,7 +3274,10 @@ test('Stage 35 [Honest Shop, ₹99 Trial, Model Differentiation & Payment Guards
     `Every Shop item must grant a real enforced tier/pass — found fake grantTier==='none' items: ${fakeCreditPacks.map((i) => i.id).join(', ')}`
   );
   assert.ok(shopSrc.includes('Unlocked · ∞ Infinite Usage (Owner)'), 'Owner must see every Shop item unlocked with infinite usage');
-  assert.ok(shopSrc.includes('Checkout Paused — Owner Payout Account Setup Required'), 'Checkout must block payment if owner payout channel is unconfigured');
+  assert.ok(
+    shopSrc.includes('Google Play Billing') && shopSrc.includes('openGooglePlayStoreListing'),
+    'Checkout must route exclusively through Google Play Billing (Play Store Payments Policy)'
+  );
 
   // 4. Real model differentiation & zero Gemini/API-key chat leakage
   assert.ok(gemSrc.includes('lockBackendModel'), 'GeminiProvider must lock backend engine per paid model profile');
@@ -3763,10 +3766,231 @@ test('Stage 39 — Exact 3D Mascot Logo, Full-Bleed 3D Website, Website Links, O
   assert.ok(shopSrc.includes('Subscribe Yearly'), 'ShopModal yearly cards must show direct Subscribe Yearly CTA without free trial');
 });
 
+// ============================================================================
+// STAGE 40: PLAY STORE BILLING ONLY, GUEST API FAILOVER + VERCEL SERVERLESS,
+//           ALL 14 GOOGLE WORKSPACE APPS, LYRIA 3 AI SONGS + SOVEREIGN MAX
+//           COMMERCIAL LICENSE & 100% HONEST PRIVACY / TERMS
+// ============================================================================
+test('Stage 40 — Google Play Billing Only, Guest AI Failover & Vercel API, All 14 Google Workspace Apps, Lyria 3 Song Studio + Sovereign Max License & Honest Legal Docs', async () => {
+  // 1. Google Play Billing exclusivity in ShopModal & W3C Digital Goods API in playBillingAndAds.ts
+  const shopSrc = fs.readFileSync(path.join(ROOT, 'src/components/ShopModal.tsx'), 'utf8');
+  assert.ok(
+    shopSrc.includes('Google Play Billing') && shopSrc.includes('openGooglePlayStoreListing'),
+    'ShopModal must route all buyer purchases exclusively through Google Play Billing'
+  );
+  assert.ok(
+    !shopSrc.includes('Pay Directly Now') && !shopSrc.includes('Verify UPI UTR'),
+    'ShopModal buyer checkout must NOT include Direct UPI or external payment bypass UI'
+  );
 
+  const playBillingSrc = fs.readFileSync(path.join(ROOT, 'src/lib/playBillingAndAds.ts'), 'utf8');
+  assert.ok(
+    playBillingSrc.includes('https://play.google.com/billing') &&
+      playBillingSrc.includes('getDigitalGoodsService'),
+    'playBillingAndAds must support W3C Digital Goods API alongside Native Android Play Billing'
+  );
 
+  // 2. Guest API Key failover -> primary key + universal gemini-2.5-flash fallback + Vercel /api/index.ts + read-only quota store
+  const geminiProviderSrc = fs.readFileSync(path.join(ROOT, 'server/providers/geminiProvider.ts'), 'utf8');
+  assert.ok(
+    geminiProviderSrc.includes('gemini-2.5-flash'),
+    'geminiProvider must include universal gemini-2.5-flash fallback'
+  );
+  assert.ok(
+    geminiProviderSrc.includes('generateLyriaSong') &&
+      geminiProviderSrc.includes('lyria-3-pro-preview') &&
+      geminiProviderSrc.includes('lyria-3-clip-preview'),
+    'geminiProvider must implement Google Lyria 3 Pro & Clip song generation'
+  );
 
+  assert.ok(fs.existsSync(path.join(ROOT, 'api/index.ts')), 'Vercel serverless /api/index.ts must exist');
+  const vercelApiSrc = fs.readFileSync(path.join(ROOT, 'api/index.ts'), 'utf8');
+  assert.ok(
+    vercelApiSrc.includes('/api/guest/chat/stream') && vercelApiSrc.includes('/api/ai/music/song'),
+    'Vercel serverless API must handle guest chat streaming and Lyria 3 songs'
+  );
 
+  const guestStoreSrc = fs.readFileSync(path.join(ROOT, 'server/guestQuotaStore.ts'), 'utf8');
+  assert.ok(
+    guestStoreSrc.includes('/tmp') || guestStoreSrc.includes('memoryOnly') || guestStoreSrc.includes('os.tmpdir'),
+    'guestQuotaStore must safely fall back on read-only serverless filesystems'
+  );
 
+  // 3. Server-side Sovereign Max Commercial License enforcement for Lyria 3 AI Songs
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  assert.ok(
+    serverSrc.includes("'/api/ai/music/song'") && serverSrc.includes('commercialAllowed'),
+    'server.ts must expose /api/ai/music/song with server-side Sovereign Max commercial entitlement check'
+  );
 
+  const visualStudioSrc = fs.readFileSync(path.join(ROOT, 'src/components/VisualStudioModal.tsx'), 'utf8');
+  assert.ok(
+    visualStudioSrc.includes('requestLyriaSong') &&
+      visualStudioSrc.includes('Personal Use Only') &&
+      visualStudioSrc.includes('Sovereign Max'),
+    'VisualStudioModal must feature Lyria 3 AI Song Studio with Personal Use Only vs Sovereign Max Commercial licensing'
+  );
+
+  // 4. All 14 Google Workspace Apps connected (RAM-only token, sign-out clear, mandatory confirmation modal, zero window.alert/confirm)
+  const firebaseSrc = fs.readFileSync(path.join(ROOT, 'src/lib/firebase.ts'), 'utf8');
+  assert.ok(firebaseSrc.includes('cachedWorkspaceAccessToken'), 'firebase.ts must keep Workspace OAuth token strictly in RAM');
+  assert.ok(firebaseSrc.includes('clearWorkspaceAccessToken'), 'firebase.ts must clear Workspace OAuth token on sign-out');
+  assert.ok(firebaseSrc.includes('WORKSPACE_ALL_14_SERVICES'), 'firebase.ts must define all 14 Google Workspace services');
+
+  const workspaceClientSrc = fs.readFileSync(path.join(ROOT, 'src/lib/googleWorkspaceClient.ts'), 'utf8');
+  for (const fnName of [
+    'listDriveFiles',
+    'listGoogleSheets',
+    'listGmailMessages',
+    'listCalendarEvents',
+    'listGoogleDocs',
+    'listGoogleSlides',
+    'listGoogleTasks',
+    'listGoogleChatSpaces',
+    'listGoogleForms',
+    'listGoogleKeepNotes',
+    'createGoogleMeetSpace',
+    'listGoogleContacts',
+    'listPickerDriveFiles',
+    'listClassroomCourses',
+  ]) {
+    assert.ok(workspaceClientSrc.includes(fnName), `googleWorkspaceClient.ts must implement ${fnName}`);
+  }
+
+  const workspaceModalSrc = fs.readFileSync(path.join(ROOT, 'src/components/GoogleWorkspaceHubModal.tsx'), 'utf8');
+  assert.ok(workspaceModalSrc.includes('pendingConfirm'), 'GoogleWorkspaceHubModal must require explicit confirmation modal before writes/deletes');
+  assert.equal(/window\.confirm\s*\(/.test(workspaceModalSrc), false, 'GoogleWorkspaceHubModal must never call window.confirm');
+  assert.equal(/window\.alert\s*\(/.test(workspaceModalSrc), false, 'GoogleWorkspaceHubModal must never call window.alert');
+
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('GoogleWorkspaceHubModal'), 'App.tsx must mount GoogleWorkspaceHubModal');
+
+  // 5. Updated 100% Honest Terms of Service & Privacy Policy (v2026-12-10+)
+  const typesSrc = fs.readFileSync(path.join(ROOT, 'src/types/apex.ts'), 'utf8');
+  assert.ok(typesSrc.includes("TERMS_VERSION = '2026-12-10'"), 'TERMS_VERSION must be updated to 2026-12-10');
+
+  const legalSrc = fs.readFileSync(path.join(ROOT, 'src/lib/legalDocuments.ts'), 'utf8');
+  assert.ok(legalSrc.includes('December 10, 2026'), 'legalDocuments.ts must reflect December 10, 2026 effective date');
+  assert.ok(legalSrc.includes('Google API Services User Data Policy'), 'Privacy Policy must include Google Limited Use disclosure');
+  assert.ok(legalSrc.includes('Google Classroom') && legalSrc.includes('Google Picker'), 'Privacy Policy must list all 14 Google Workspace apps');
+  assert.ok(legalSrc.includes('Lyria 3') && legalSrc.includes('PERSONAL, NON-COMMERCIAL USE ONLY'), 'Terms must disclose Lyria 3 Personal vs Sovereign Max Commercial song license');
+  assert.ok(legalSrc.includes('Exclusive Google Play Billing'), 'Terms must reflect Google Play Billing exclusivity');
+});
+
+// ============================================================================
+// STAGE 41: OPENROUTER-FIRST MULTI-PROVIDER ARCHITECTURE & OWNER/GUEST/BYOK ISOLATION
+// ============================================================================
+test('Stage 41 [OpenRouter-First Architecture]: Primary OpenRouter routing, strict Owner vs Guest vs BYOK isolation, live catalog, separate provider quotas & zero key leakage', async () => {
+  // 1. Provider registry & status exposes OpenRouter as primary, hides ownerModeAvailable from non-owners
+  const provRes = await fetchJson('/api/providers');
+  assert.equal(provRes.status, 200);
+  assert.equal(provRes.json.primaryProvider, 'openrouter', 'OpenRouter must be primary provider');
+  const orProv = provRes.json.providers.find((p) => p.id === 'openrouter');
+  const gemProv = provRes.json.providers.find((p) => p.id === 'apexnova');
+  const oaiProv = provRes.json.providers.find((p) => p.id === 'openai');
+  assert.ok(orProv && orProv.primary === true, 'OpenRouter provider must be marked primary: true');
+  assert.ok(gemProv && oaiProv, 'Gemini and OpenAI must remain available as independent providers');
+  assert.equal(orProv.ownerModeAvailable, false, 'Unauthenticated guests must never see ownerModeAvailable: true');
+
+  // 2. Guest status returns separate per-provider guest quotas and hides ownerOpenRouterConfigured from guests
+  const guestStatusRes = await fetchJson('/api/guest/status');
+  assert.equal(guestStatusRes.status, 200);
+  assert.equal(guestStatusRes.json.primaryProvider, 'openrouter');
+  assert.equal(guestStatusRes.json.isFounder, false);
+  assert.equal(
+    guestStatusRes.json.ownerOpenRouterConfigured,
+    undefined,
+    'Guest status must never leak ownerOpenRouterConfigured to unauthenticated callers'
+  );
+  assert.ok(guestStatusRes.json.providerQuotas?.openrouter, 'Must track OpenRouter guest quota separately');
+  assert.ok(guestStatusRes.json.providerQuotas?.gemini, 'Must track Gemini guest quota separately');
+  assert.ok(guestStatusRes.json.providerQuotas?.openai, 'Must track OpenAI guest quota separately');
+
+  // 3. Dedicated Owner OpenRouter route MUST block unauthenticated/guest callers with HTTP 403
+  const ownerBlocked = await fetchJson('/api/ai/owner/openrouter/chat/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'openrouter/auto', message: 'Hello' }),
+  });
+  assert.equal(ownerBlocked.status, 403, 'Owner OpenRouter route must return 403 to non-owners');
+  assert.equal(ownerBlocked.json.code, 'OWNER_AUTH_REQUIRED');
+
+  // 4. Personal BYOK OpenRouter key must be rejected if sent to guest endpoint
+  const leakedByokRes = await fetchJson('/api/guest/chat/stream', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-User-OpenRouter-Key': 'sk-or-v1-fake-test-key-00000000000000000000000000',
+    },
+    body: JSON.stringify({ model: 'openrouter/auto', message: 'Hi' }),
+  });
+  assert.equal(leakedByokRes.status, 400);
+  assert.equal(leakedByokRes.json.code, 'PERSONAL_KEY_FORBIDDEN_ON_BACKEND');
+
+  // 5. Invalid BYOK OpenRouter / OpenAI / Gemini keys must be rejected cleanly with zero fallback
+  const badOrKeyRes = await fetchJson('/api/ai/byok/openrouter/validate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-User-OpenRouter-Key': 'sk-or-v1-invalid-test-key-1234567890abcdef1234567890',
+    },
+    body: '{}',
+  });
+  assert.ok(badOrKeyRes.status === 400 || badOrKeyRes.status === 401, 'Invalid OpenRouter BYOK key must fail validation');
+  assert.equal(badOrKeyRes.json.valid, false);
+  assert.ok(!JSON.stringify(badOrKeyRes.json).includes('sk-or-v1-invalid-test-key'), 'Error must never echo raw key');
+
+  const wrongPrefixOrKey = await fetchJson('/api/ai/byok/openrouter/validate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-User-OpenRouter-Key': 'sk-proj-openai-key-not-openrouter-1234567890123456',
+    },
+    body: '{}',
+  });
+  assert.equal(wrongPrefixOrKey.status, 400, 'OpenAI sk-proj key must be rejected by OpenRouter validator');
+
+  // 6. Live OpenRouter model catalogue endpoint returns models with capability metadata & filters
+  const catRes = await fetchJson('/api/openrouter/models');
+  assert.equal(catRes.status, 200);
+  assert.equal(catRes.json.ok, true);
+  assert.ok(Array.isArray(catRes.json.models) && catRes.json.models.length >= 5, 'Catalogue must return OpenRouter models');
+  const firstModel = catRes.json.models[0];
+  assert.ok(typeof firstModel.id === 'string' && firstModel.provider === 'openrouter');
+
+  // 7. Behavioral + static verification: zero fallback from Guest OpenRouter to Owner OpenRouter key, UI & Legal updated
+  const { getOwnerOpenRouterApiKey, getGuestOpenRouterApiKey } = await import(
+    path.join(ROOT, 'server/providers/openRouterProvider.ts')
+  );
+  const prevOwner = process.env.MY_OPENROUTER_API_KEY;
+  const prevAlias = process.env.OPENROUTER_API_KEY;
+  const prevGuest = process.env.GUEST_OPENROUTER_API_KEY;
+  try {
+    process.env.MY_OPENROUTER_API_KEY = 'sk-or-v1-owner-isolated-test-0000000000000000';
+    process.env.OPENROUTER_API_KEY = 'sk-or-v1-owner-isolated-test-0000000000000000';
+    delete process.env.GUEST_OPENROUTER_API_KEY;
+    assert.equal(
+      getGuestOpenRouterApiKey(),
+      '',
+      'getGuestOpenRouterApiKey MUST return empty string when GUEST_OPENROUTER_API_KEY is unset, NEVER owner key'
+    );
+    assert.equal(getOwnerOpenRouterApiKey(), 'sk-or-v1-owner-isolated-test-0000000000000000');
+  } finally {
+    if (prevOwner === undefined) delete process.env.MY_OPENROUTER_API_KEY;
+    else process.env.MY_OPENROUTER_API_KEY = prevOwner;
+    if (prevAlias === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = prevAlias;
+    if (prevGuest === undefined) delete process.env.GUEST_OPENROUTER_API_KEY;
+    else process.env.GUEST_OPENROUTER_API_KEY = prevGuest;
+  }
+
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/ProviderModelSelector.tsx')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/ConnectOpenRouterKeyModal.tsx')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/lib/byokOpenRouterClient.ts')));
+
+  const legalSrc = fs.readFileSync(path.join(ROOT, 'src/lib/legalDocuments.ts'), 'utf8');
+  assert.ok(legalSrc.includes('OpenRouter API (openrouter.ai — Primary Multi-Model Provider)'));
+  assert.ok(legalSrc.includes('x-user-openrouter-key'));
+  assert.ok(legalSrc.includes('Separate Per-Provider Daily Quotas'));
+});
 

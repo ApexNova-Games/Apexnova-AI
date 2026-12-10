@@ -66,7 +66,9 @@ import {
   getCachedNativePlayCatalog,
   isGooglePlayBillingEnvironment,
   launchNativeGooglePlayPurchase,
+  openGooglePlayStoreListing,
   openManageGooglePlaySubscriptions,
+  queryDigitalGoodsPlayCatalog,
   queryNativePlayProducts,
   requestRestorePlayPurchases,
   resolveLivePlayPrice,
@@ -441,7 +443,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           return next;
         });
       }
-      queryNativePlayProducts();
+      if (!queryNativePlayProducts()) {
+        void queryDigitalGoodsPlayCatalog();
+      }
     }
 
     return subscribePlayBillingEvents((evt: PlayBillingEventPayload) => {
@@ -675,63 +679,45 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     }
   };
 
-  const openCheckout = (item: ShopItem) => {
-    // Google Play Payments Policy: digital goods inside the Android Play app MUST use Google Play Billing
+  const openCheckout = (item: ShopItem, cycleOverride?: ShopBillingCycle) => {
+    // Google Play Payments Policy: ALL in-app digital subscriptions, passes, and packs
+    // MUST use Google Play Billing (Native Android Play Billing v7.1.1 or Play Digital Goods API).
+    // Never bypass with Direct UPI, Crypto, PayPal, or external payment links.
     if (isAndroidPlayApp) {
-      handlePlayPurchaseClick(item);
+      const playCycle: 'monthly' | 'yearly' | 'one_time' =
+        cycleOverride === 'yearly'
+          ? 'yearly'
+          : cycleOverride === 'monthly'
+          ? 'monthly'
+          : item.category === 'subscription'
+          ? billingToggle === 'yearly'
+            ? 'yearly'
+            : 'monthly'
+          : 'one_time';
+      handlePlayPurchaseClick(item, playCycle);
       return;
     }
     setTrialItem(null);
     setTrialActivatedSuccess(null);
     const chosenCycle: ShopBillingCycle =
-      item.category === 'subscription'
+      cycleOverride ??
+      (item.category === 'subscription'
         ? billingToggle === 'yearly'
           ? 'yearly'
           : 'monthly'
-        : item.billingCycle;
+        : item.billingCycle);
 
     setCheckoutItem(item);
     setCheckoutBilling(chosenCycle);
     setCheckoutQty(1);
-    setPaymentReference('');
-    setBuyerNote('');
     setCheckoutError(null);
     setOrderSuccessId(null);
-
-    if (serverUpiStatus?.upiConfigured) {
-      setPaymentMethod('upi');
-    } else if (regionCode === 'IN' && shopConfig.upiId) {
-      setPaymentMethod('upi');
-    } else if (item.paymentUrl || shopConfig.stripePaymentLink) {
-      setPaymentMethod('payment_link');
-    } else if (shopConfig.upiId) {
-      setPaymentMethod('upi');
-    } else if (shopConfig.paypalMeUrl) {
-      setPaymentMethod('paypal');
-    } else if (shopConfig.bankTransferNote) {
-      setPaymentMethod('bank_transfer');
-    } else {
-      setPaymentMethod('other');
-    }
   };
 
   const openTrialFlow = (item: ShopItem) => {
-    // Inside Android Play Store app, free trial offers are fulfilled natively via Play Console monthly subscription offers
-    if (isAndroidPlayApp) {
-      handlePlayPurchaseClick(item, 'monthly');
-      return;
-    }
-    setCheckoutItem(null);
-    setOrderSuccessId(null);
-    setActiveTab('store');
-    setTrialItem(item);
-    // 30-day free trial is strictly Monthly-only; Yearly plans are billed upfront for 12 months at 14% off with no trial
-    setTrialBilling('monthly');
-    setMandateHolderName(user?.displayName || '');
-    setMandateHandle('');
-    setMandateConsent(false);
-    setTrialError(null);
-    setTrialActivatedSuccess(null);
+    // Monthly subscriptions include a 30-day free trial via Google Play Billing.
+    // Yearly plans bill all 12 months upfront at 14% off with NO free trial.
+    openCheckout(item, 'monthly');
   };
 
   const getRegionalMinorCents = (item: ShopItem, cycle: ShopBillingCycle): number => {
@@ -1041,9 +1027,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 {shopConfig.brandTitle || 'APEXNOVA Shop'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#7E90B0] truncate">
-                {isAndroidPlayApp
-                  ? 'Google Play Billing · 100% ad-free plans, passes & packs'
-                  : `Passes, subscriptions & packs · 100% ad-free · Direct to ${shopConfig.payoutOwnerName}`}
+                Google Play Billing · 100% ad-free plans, passes &amp; packs · Cancel anytime in Google Play
               </p>
             </div>
           </div>
@@ -1221,14 +1205,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   <div className="text-xs sm:text-sm font-bold text-slate-950 dark:text-white flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-[#2E7BFF] shrink-0" />
                     <span>
-                      {isAndroidPlayApp
-                        ? `Google Play Subscriptions · 100% Ad-Free · ${regionProfile.name} (${regionProfile.currency})`
-                        : `30-Day Free Trial · 100% Ad-Free · Regional Pricing for ${regionProfile.name} (${regionProfile.currency})`}
+                      Google Play Billing · 100% Ad-Free · {regionProfile.name} ({regionProfile.currency})
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-[#A5B4CF]">
-                    Every paid plan removes all ads immediately and unlocks higher intelligence limits. Switch to Yearly to save{' '}
-                    <strong className="text-emerald-600 dark:text-emerald-400">{YEARLY_DISCOUNT_PERCENT}%</strong>. Cancel anytime.
+                    All subscriptions, passes, and packs are processed exclusively via{' '}
+                    <strong className="text-slate-950 dark:text-white">Google Play Billing</strong>. Monthly plans include a 30-day free trial; Yearly plans bill 12 months upfront at{' '}
+                    <strong className="text-emerald-600 dark:text-emerald-400">{YEARLY_DISCOUNT_PERCENT}% off</strong> (no free trial). Sovereign Max unlocks commercial AI Song rights.
                   </p>
                 </div>
                 <button
@@ -1526,14 +1509,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               <ArrowUpRight className="w-3 h-3" />
                             </button>
                           </div>
-                        ) : isAndroidPlayApp ? (
+                        ) : (
                           <button
                             type="button"
                             disabled={
                               isPermanentUnlockOwned ||
                               playBillingBusySku === playSku.productId
                             }
-                            onClick={() => handlePlayPurchaseClick(item)}
+                            onClick={() => openCheckout(item)}
                             className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
                               isPermanentUnlockOwned
                                 ? 'bg-emerald-600 text-white'
@@ -1549,72 +1532,19 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             )}
                             <span>
                               {isPermanentUnlockOwned
-                                ? 'Unlocked · Owned on Play'
+                                ? 'Unlocked · Owned on Google Play'
                                 : playBillingBusySku === playSku.productId
                                 ? 'Opening Google Play…'
                                 : isSub
-                                ? 'Subscribe via Google Play'
+                                ? showingAnnual
+                                  ? `Subscribe Yearly via Google Play (${formatRegionalMoney(displayPriceLocal, regionCode)}/yr)`
+                                  : 'Start 30-Day Free Trial via Google Play'
                                 : playSku.permanentUnlock
-                                ? 'Unlock Forever via Play'
+                                ? 'Unlock Forever via Google Play'
                                 : item.category === 'pass'
                                 ? 'Get Pass via Google Play'
                                 : 'Buy Pack via Google Play'}
                             </span>
-                          </button>
-                        ) : isSub ? (
-                          showingAnnual ? (
-                            <button
-                              type="button"
-                              onClick={() => openCheckout(item)}
-                              className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
-                                item.featured
-                                  ? 'bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white'
-                                  : 'bg-slate-900 dark:bg-[#2E7BFF] hover:bg-slate-800 dark:hover:bg-[#1E6BFF] text-white'
-                              }`}
-                            >
-                              <span>
-                                Subscribe Yearly ({formatRegionalMoney(displayPriceLocal, regionCode)}/yr)
-                              </span>
-                              <ArrowUpRight className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openTrialFlow(item)}
-                                className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
-                                  item.featured
-                                    ? 'bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white'
-                                    : 'bg-slate-900 dark:bg-[#2E7BFF] hover:bg-slate-800 dark:hover:bg-[#1E6BFF] text-white'
-                                }`}
-                              >
-                                <CalendarClock className="w-4 h-4" />
-                                <span>Start 30-Day Free Trial</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openCheckout(item)}
-                                className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-[#C5D2E8] inline-flex items-center justify-center gap-1.5 transition-colors"
-                              >
-                                <span>Pay Directly Now ({formatRegionalMoney(displayPriceLocal, regionCode)})</span>
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openCheckout(item)}
-                            className={`w-full min-h-[44px] px-4 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors ${
-                              item.featured
-                                ? 'bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white'
-                                : 'bg-slate-900 dark:bg-[#182544] hover:bg-slate-800 dark:hover:bg-[#22345E] text-white'
-                            }`}
-                          >
-                            <span>
-                              {item.category === 'pass' ? 'Get Pass' : 'Buy Access Pack'}
-                            </span>
-                            <ArrowUpRight className="w-4 h-4" />
                           </button>
                         )}
                       </div>
@@ -1641,9 +1571,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   <div className="flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 text-[#2E7BFF] shrink-0 mt-0.5" />
                     <span>
-                      {isAndroidPlayApp
-                        ? 'Google Play Billing: Subscriptions auto-renew unless cancelled at least 24 hours before renewal in Google Play → Payments & subscriptions. All paid tiers are 100% ad-free.'
-                        : `${shopConfig.checkoutNotice || DEFAULT_SHOP_CONFIG.checkoutNotice} All paid tiers are 100% ad-free.`}
+                      Google Play Billing Exclusivity: All in-app digital subscriptions, passes, and packs are billed exclusively through Google Play Billing (Native Play Billing v7.1.1 &amp; Play Digital Goods API) and verified server-side. Subscriptions auto-renew unless cancelled at least 24 hours before renewal in Google Play → Payments &amp; subscriptions. All paid tiers are 100% ad-free.
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -2041,19 +1969,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    billingToggle === 'yearly'
-                                      ? isAndroidPlayApp
-                                        ? handlePlayPurchaseClick(subItem, 'yearly')
-                                        : openCheckout(subItem)
-                                      : openTrialFlow(subItem)
+                                    openCheckout(subItem, billingToggle === 'yearly' ? 'yearly' : 'monthly')
                                   }
                                   className="w-full min-h-[30px] px-2 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-[11px] font-semibold whitespace-nowrap transition-colors"
                                 >
-                                  {isAndroidPlayApp
-                                    ? 'Subscribe via Play'
-                                    : billingToggle === 'yearly'
-                                    ? `Subscribe Yearly (-${YEARLY_DISCOUNT_PERCENT}%)`
-                                    : '30-Day Free Trial'}
+                                  {billingToggle === 'yearly'
+                                    ? `Play Yearly (-${YEARLY_DISCOUNT_PERCENT}%)`
+                                    : 'Play · 30-Day Trial'}
                                 </button>
                               )}
                             </div>
@@ -2091,477 +2013,154 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             </div>
           )}
 
-          {/* ===================== DIRECT CHECKOUT VIEW ===================== */}
-          {activeTab === 'store' && checkoutItem && (
-            <div className="max-w-3xl mx-auto space-y-5">
-              <button
-                type="button"
-                onClick={() => {
-                  setCheckoutItem(null);
-                  setOrderSuccessId(null);
-                  setCheckoutError(null);
-                }}
-                className="min-h-[38px] inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#94A3C2] hover:text-slate-950 dark:hover:text-white"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Storefront</span>
-              </button>
+          {/* ===================== GOOGLE PLAY BILLING CHECKOUT VIEW ===================== */}
+          {activeTab === 'store' && checkoutItem && (() => {
+            const playSku = resolvePlaySkuForShopItem(checkoutItem);
+            const isYearlySub = checkoutItem.category === 'subscription' && checkoutBilling === 'yearly';
+            return (
+              <div className="max-w-3xl mx-auto space-y-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCheckoutItem(null);
+                    setOrderSuccessId(null);
+                    setCheckoutError(null);
+                  }}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#94A3C2] hover:text-slate-950 dark:hover:text-white"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Storefront</span>
+                </button>
 
-              {orderSuccessId ? (
-                <div className="p-6 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 space-y-4">
-                  <div className="flex items-start gap-3">
-                    <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <h3 className="text-base font-bold font-display text-slate-950 dark:text-white">
-                        Direct Order Submitted — Waiting for Creator Verification
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 dark:text-[#B5C3DC]">
-                        Order <span className="font-mono font-semibold">{orderSuccessId}</span> has been sent directly to{' '}
-                        <span className="font-medium text-slate-900 dark:text-white">
-                          {shopConfig.payoutOwnerName}
-                        </span>
-                        . Once your payment reference is confirmed, your plan or credits activate immediately on your account.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCheckoutItem(null);
-                        setActiveTab('plan');
-                      }}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-medium"
-                    >
-                      Track My Order &amp; Plan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCheckoutItem(null);
-                        setOrderSuccessId(null);
-                      }}
-                      className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-[#243358] text-xs sm:text-sm font-medium text-slate-700 dark:text-[#D3DEF2]"
-                    >
-                      Continue Browsing
-                    </button>
-                  </div>
-                </div>
-              ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
-                  {/* Left: Step 1 — Pay Owner Directly */}
-                  <div className="lg:col-span-3 space-y-4">
-                    <div className="p-5 rounded-2xl border border-slate-200 dark:border-[#1D2A4A] bg-slate-50/70 dark:bg-[#0D1426] space-y-4">
+                  {/* Left: Official Google Play Billing Panel */}
+                  <div className="lg:col-span-3 p-5 rounded-2xl border border-[#2E7BFF]/35 bg-white dark:bg-[#0D1426] space-y-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#2E7BFF]/15 text-[#2E7BFF] flex items-center justify-center shrink-0">
+                        <Smartphone className="w-5 h-5" />
+                      </div>
                       <div>
-                        <div className="text-xs font-medium text-[#2E7BFF]">Step 1 of 2</div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#2E7BFF]">
+                          Official Google Play Billing
+                        </div>
                         <h3 className="text-base font-bold font-display text-slate-950 dark:text-white mt-0.5">
-                          {serverUpiStatus?.upiConfigured
-                            ? `Pay ${verifiedUpiIntent?.formattedInr || formatRegionalMoney(checkoutTotalLocalCents, regionCode)} via Verified Direct UPI (100% Direct)`
-                            : `Send ${formatRegionalMoney(checkoutTotalLocalCents, regionCode)} Directly to ${shopConfig.payoutOwnerName}`}
+                          Complete {checkoutItem.name} on Google Play
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-1">
-                          {serverUpiStatus?.upiConfigured
-                            ? 'Scan the QR or open any UPI app (GPay, PhonePe, Paytm, BHIM, Axis Pay). Exact server-verified amount, 0% platform fee.'
-                            : 'Choose any direct payment channel below. Every cent goes directly to the creator with zero platform cut.'}
+                        <p className="text-xs text-slate-600 dark:text-[#9EB0CE] mt-1 leading-relaxed">
+                          To comply 100% with Google Play Store Payments Policy and protect every purchase with Google Play refund protection &amp; automatic receipt sync, all digital subscriptions, passes, and packs are billed exclusively via{' '}
+                          <strong className="text-slate-900 dark:text-white">Google Play Billing</strong> (UPI, Cards, Play Balance, and Carrier Billing supported natively inside Google Play!).
                         </p>
                       </div>
+                    </div>
 
-                      <div className="space-y-3">
-                        {serverUpiStatus?.upiConfigured && (
-                          <div className="p-4 rounded-xl border border-emerald-500/35 bg-white dark:bg-[#0A1020] space-y-3.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <div className="w-8 h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                                  <QrCode className="w-4 h-4" />
-                                </div>
-                                <div>
-                                  <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                                    <span>Verified 100% Direct UPI</span>
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
-                                      0% Fee
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE]">
-                                    {verifiedUpiIntent
-                                      ? `${verifiedUpiIntent.payeeName} · ${verifiedUpiIntent.maskedUpi}`
-                                      : `${serverUpiStatus.payeeDisplayName} · Confidential Encrypted Payout`}
-                                  </div>
-                                </div>
-                              </div>
-                              {user && (
-                                <button
-                                  type="button"
-                                  onClick={() => setUpiIntentNonce((n) => n + 1)}
-                                  disabled={loadingUpiIntent}
-                                  className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#243358] text-[11px] font-medium text-slate-700 dark:text-[#D3DEF2] inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#131F3A] disabled:opacity-50"
-                                >
-                                  <RefreshCw className={`w-3.5 h-3.5 ${loadingUpiIntent ? 'animate-spin' : ''}`} />
-                                  <span>Refresh QR</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {!user ? (
-                              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0D162B] border border-slate-200 dark:border-[#1E2C4D] space-y-2.5">
-                                <p className="text-xs text-slate-600 dark:text-[#A5B4CF] leading-relaxed">
-                                  Sign in to unlock your personalized, server-verified UPI QR code and unique order reference.
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={onSignIn}
-                                  className="min-h-[40px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center gap-2"
-                                >
-                                  <LogIn className="w-3.5 h-3.5" />
-                                  <span>Sign In to Generate Verified UPI QR</span>
-                                </button>
-                              </div>
-                            ) : loadingUpiIntent ? (
-                              <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-[#8E9FBE]">
-                                <RefreshCw className="w-5 h-5 animate-spin text-[#2E7BFF]" />
-                                <span>Generating server-verified UPI QR code…</span>
-                              </div>
-                            ) : upiIntentError ? (
-                              <div className="p-3.5 rounded-xl border border-red-500/30 bg-red-500/8 space-y-2">
-                                <p className="text-xs text-red-700 dark:text-red-300">{upiIntentError}</p>
-                                <button
-                                  type="button"
-                                  onClick={() => setUpiIntentNonce((n) => n + 1)}
-                                  className="min-h-[34px] px-3 rounded-lg bg-slate-900 dark:bg-[#1B2A4A] text-white text-xs font-medium"
-                                >
-                                  Try Again
-                                </button>
-                              </div>
-                            ) : verifiedUpiIntent ? (
-                              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-center">
-                                <div className="mx-auto sm:mx-0 p-2.5 rounded-xl bg-white border border-slate-200 shadow-xs">
-                                  <img
-                                    src={verifiedUpiIntent.qrDataUrl}
-                                    alt="Verified Direct UPI QR Code"
-                                    className="w-44 h-44 block rounded-md"
-                                  />
-                                </div>
-                                <div className="space-y-2.5 min-w-0">
-                                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#0D162B] border border-slate-200 dark:border-[#1E2C4D] space-y-1">
-                                    <div className="flex items-center justify-between gap-2 text-xs">
-                                      <span className="text-slate-500 dark:text-[#8E9FBE]">Exact Amount</span>
-                                      <span className="font-bold text-slate-950 dark:text-white text-sm">
-                                        {verifiedUpiIntent.formattedInr}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-2 text-xs">
-                                      <span className="text-slate-500 dark:text-[#8E9FBE]">Order Ref</span>
-                                      <span className="font-mono font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
-                                        {verifiedUpiIntent.orderRef}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-2 text-xs">
-                                      <span className="text-slate-500 dark:text-[#8E9FBE]">Recipient</span>
-                                      <span className="font-medium text-slate-800 dark:text-[#D3DEF2] truncate">
-                                        {verifiedUpiIntent.payeeName}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <a
-                                    href={verifiedUpiIntent.upiUri}
-                                    onClick={() => setPaymentMethod('upi')}
-                                    className="w-full min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                                  >
-                                    <span>Open UPI App &amp; Pay {verifiedUpiIntent.formattedInr}</span>
-                                    <ArrowUpRight className="w-4 h-4" />
-                                  </a>
-
-                                  <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE] leading-relaxed">
-                                    Works with GPay, PhonePe, Paytm, BHIM, CRED &amp; any UPI bank app. After paying, copy your 12-digit UTR / UPI Ref No. into Step 2 below.
-                                  </p>
-                                </div>
-                              </div>
-                            ) : null}
-                          </div>
-                        )}
-
-                        {!serverUpiStatus?.enforceUpiOnly && directPaymentUrl && (
-                          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-[#1F2D50] bg-white dark:bg-[#0A1020] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                                <CreditCard className="w-4 h-4 text-[#2E7BFF] shrink-0" />
-                                <span>Direct Card / Checkout Link</span>
-                              </div>
-                              <p className="text-[11px] text-slate-500 dark:text-[#7E90B0] truncate mt-0.5">
-                                {directPaymentUrl}
-                              </p>
-                            </div>
-                            <a
-                              href={directPaymentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => setPaymentMethod('payment_link')}
-                              className="min-h-[40px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                            >
-                              <span>Pay Now</span>
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          </div>
-                        )}
-
-                        {!serverUpiStatus?.upiConfigured && shopConfig.upiId.trim() && (
-                          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-[#1F2D50] bg-white dark:bg-[#0A1020] space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                                  UPI Instant Transfer (0% Fee)
-                                </div>
-                                <div className="text-xs font-mono text-[#1D64E8] dark:text-[#68A2FF] mt-0.5 break-all">
-                                  {shopConfig.upiId}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  copyValue('upi', shopConfig.upiId);
-                                  setPaymentMethod('upi');
-                                }}
-                                className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-[#243358] text-xs font-medium text-slate-700 dark:text-[#D3DEF2] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                              >
-                                {copiedKey === 'upi' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                                <span>{copiedKey === 'upi' ? 'Copied' : 'Copy UPI'}</span>
-                              </button>
-                            </div>
-                            {upiUri && (
-                              <a
-                                href={upiUri}
-                                onClick={() => setPaymentMethod('upi')}
-                                className="w-full min-h-[40px] px-4 rounded-xl bg-slate-900 dark:bg-[#182544] hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5"
-                              >
-                                <span>Open UPI App to Pay {formatRegionalMoney(checkoutTotalLocalCents, regionCode)}</span>
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                          </div>
-                        )}
-
-                        {!serverUpiStatus?.enforceUpiOnly && paypalUrl && (
-                          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-[#1F2D50] bg-white dark:bg-[#0A1020] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                                PayPal Direct
-                              </div>
-                              <p className="text-[11px] text-slate-500 dark:text-[#7E90B0] truncate mt-0.5">
-                                {paypalUrl}
-                              </p>
-                            </div>
-                            <a
-                              href={paypalUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => setPaymentMethod('paypal')}
-                              className="min-h-[40px] px-4 rounded-xl bg-slate-900 dark:bg-[#182544] hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                            >
-                              <span>Pay with PayPal</span>
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          </div>
-                        )}
-
-                        {!serverUpiStatus?.enforceUpiOnly && shopConfig.bankTransferNote.trim() && (
-                          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-[#1F2D50] bg-white dark:bg-[#0A1020] space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                                Bank Transfer / Zelle / Wise Details
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  copyValue('bank', shopConfig.bankTransferNote);
-                                  setPaymentMethod('bank_transfer');
-                                }}
-                                className="min-h-[32px] px-2.5 rounded-lg border border-slate-200 dark:border-[#243358] text-[11px] font-medium inline-flex items-center gap-1"
-                              >
-                                {copiedKey === 'bank' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                                <span>{copiedKey === 'bank' ? 'Copied' : 'Copy'}</span>
-                              </button>
-                            </div>
-                            <p className="text-xs text-slate-600 dark:text-[#A5B4CF] whitespace-pre-wrap leading-relaxed">
-                              {shopConfig.bankTransferNote}
-                            </p>
-                          </div>
-                        )}
-
-                        {!hasAnyDirectChannel && (
-                          <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/8 space-y-2.5">
-                            <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                              Direct instant payment links have not been configured yet. You can request a direct payment link via email to{' '}
-                              <span className="font-semibold">{recipientEmail}</span> and submit your reference below once paid.
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              <a
-                                href={fallbackMailtoHref}
-                                className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-[#1B2A4A] text-white text-xs font-medium inline-flex items-center gap-1.5"
-                              >
-                                <Mail className="w-3.5 h-3.5" />
-                                <span>Request Direct Payment Link</span>
-                              </a>
-                              {isOwnerAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCheckoutItem(null);
-                                    setActiveTab('manage');
-                                  }}
-                                  className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] text-white text-xs font-medium"
-                                >
-                                  Configure Confidential UPI Vault
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
+                    <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#090F1E] p-3.5 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-[#7E90B0]">Google Play Product SKU</span>
+                        <span className="font-mono font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
+                          {playSku.productId}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-[#7E90B0]">Billing Type</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {playSku.productType === 'subs'
+                            ? isYearlySub
+                              ? `Yearly Subscription (12 months upfront, ${YEARLY_DISCOUNT_PERCENT}% off · No trial)`
+                              : 'Monthly Subscription (30-Day Free Trial in Play)'
+                            : playSku.permanentUnlock
+                            ? 'One-Time Permanent Unlock (In-App Product)'
+                            : 'One-Time Access Pass / Pack (In-App Product)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-[#7E90B0]">Receipt Sync</span>
+                        <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                          Server-verified · Syncs to Web &amp; Android
+                        </span>
                       </div>
                     </div>
 
-                    {/* Step 2 — Submit Proof & Activate */}
-                    <div className="p-5 rounded-2xl border border-slate-200 dark:border-[#1D2A4A] bg-white dark:bg-[#0D1426] space-y-4">
-                      <div>
-                        <div className="text-xs font-medium text-[#2E7BFF]">Step 2 of 2</div>
-                        <h3 className="text-base font-bold font-display text-slate-950 dark:text-white mt-0.5">
-                          Submit Payment Reference for Activation
-                        </h3>
+                    {!user && (
+                      <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                          Sign in with your Google account first so your Google Play subscription syncs across Android and Web instantly.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={onSignIn}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <LogIn className="w-3.5 h-3.5" />
+                          <span>Sign In</span>
+                        </button>
                       </div>
+                    )}
 
-                      {!user ? (
-                        <div className="space-y-3">
-                          <p className="text-xs text-slate-600 dark:text-[#A5B4CF]">
-                            Continue with ApexNova AI so your subscription, pass, or credits can be linked directly to your APEXNOVA account.
-                          </p>
-                          <div className="flex flex-wrap gap-2.5">
-                            <button
-                              type="button"
-                              onClick={onSignIn}
-                              className="min-h-[44px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs sm:text-sm font-medium inline-flex items-center gap-2"
-                            >
-                              <LogIn className="w-4 h-4" />
-                              <span>Continue with ApexNova AI</span>
-                            </button>
-                            <a
-                              href={fallbackMailtoHref}
-                              className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-[#243358] text-xs sm:text-sm font-medium text-slate-700 dark:text-[#D3DEF2] inline-flex items-center gap-2"
-                            >
-                              <Mail className="w-4 h-4" />
-                              <span>Email Creator Directly</span>
-                            </a>
-                          </div>
-                        </div>
-                      ) : (
-                        <form onSubmit={handleCheckoutSubmit} className="space-y-3.5">
-                          {serverUpiStatus?.upiConfigured && serverUpiStatus.enforceUpiOnly ? (
-                            <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/8 flex items-start gap-2.5">
-                              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                              <div className="text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed">
-                                <span className="font-semibold">Scam-Protected Direct UPI Verification:</span> Enter your real 12-digit UPI UTR / Transaction Reference ID. Fake or duplicate UTRs are automatically blocked, and your plan activates once the owner confirms the exact bank credit.
-                              </div>
-                            </div>
-                          ) : (
-                            <div>
-                              <label className="block text-xs font-medium text-slate-700 dark:text-[#C5D2E8] mb-1.5">
-                                Payment Method Used
-                              </label>
-                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                {(Object.keys(PAYMENT_METHOD_LABELS) as ShopPaymentMethod[]).map((m) => (
-                                  <button
-                                    key={m}
-                                    type="button"
-                                    onClick={() => setPaymentMethod(m)}
-                                    className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium transition-colors text-left truncate ${
-                                      paymentMethod === m
-                                        ? 'border-[#2E7BFF] bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#7EB0FF]'
-                                        : 'border-slate-200 dark:border-[#1E2B4A] text-slate-600 dark:text-[#94A3C2]'
-                                    }`}
-                                  >
-                                    {PAYMENT_METHOD_LABELS[m]}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
+                    <div className="space-y-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isAndroidPlayApp) {
+                            handlePlayPurchaseClick(
+                              checkoutItem,
+                              checkoutItem.category === 'subscription'
+                                ? checkoutBilling === 'yearly'
+                                  ? 'yearly'
+                                  : 'monthly'
+                                : 'one_time'
+                            );
+                          } else {
+                            openGooglePlayStoreListing();
+                            setPlayBillingNotice({
+                              tone: 'info',
+                              text: 'Opened Google Play Store. Install or open ApexNova AI on Android to complete payment securely through Google Play Billing (supports UPI, Cards & Play Balance).',
+                            });
+                          }
+                        }}
+                        className="w-full min-h-[46px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Smartphone className="w-4 h-4" />
+                        <span>
+                          {isAndroidPlayApp
+                            ? `Continue to Google Play Billing (${formatRegionalMoney(checkoutTotalLocalCents, regionCode)})`
+                            : `Open ApexNova AI on Google Play (${formatRegionalMoney(checkoutTotalLocalCents, regionCode)})`}
+                        </span>
+                        <ExternalLink className="w-4 h-4" />
+                      </button>
 
-                          <div>
-                            <label
-                              htmlFor="shop-tx-ref"
-                              className="block text-xs font-medium text-slate-700 dark:text-[#C5D2E8] mb-1.5"
-                            >
-                              {paymentMethod === 'upi'
-                                ? '12-Digit UPI UTR / Transaction Reference ID *'
-                                : 'Transaction ID / UTR / Receipt Reference *'}
-                            </label>
-                            <input
-                              id="shop-tx-ref"
-                              type="text"
-                              required
-                              maxLength={200}
-                              value={paymentReference}
-                              onChange={(e) => setPaymentReference(e.target.value)}
-                              placeholder={
-                                paymentMethod === 'upi'
-                                  ? 'e.g. 431298765432 (12-digit UPI UTR from GPay / PhonePe / Paytm)'
-                                  : 'e.g. UPI UTR 4312..., PayPal ID, or Stripe receipt #'
-                              }
-                              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#090F1E] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF]"
-                            />
-                          </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={restoringPlay}
+                          onClick={handleRestorePlayClick}
+                          className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] inline-flex items-center justify-center gap-1.5"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${restoringPlay ? 'animate-spin' : ''}`} />
+                          <span>Restore Play Purchases</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openManageGooglePlaySubscriptions}
+                          className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] inline-flex items-center justify-center gap-1.5"
+                        >
+                          <span>Manage in Google Play</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-                          <div>
-                            <label
-                              htmlFor="shop-buyer-note"
-                              className="block text-xs font-medium text-slate-700 dark:text-[#C5D2E8] mb-1.5"
-                            >
-                              Optional Note for Creator
-                            </label>
-                            <textarea
-                              id="shop-buyer-note"
-                              rows={2}
-                              maxLength={600}
-                              value={buyerNote}
-                              onChange={(e) => setBuyerNote(e.target.value)}
-                              placeholder="Any scheduling note, invoice request, or custom details..."
-                              className="w-full p-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#090F1E] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF] resize-none"
-                            />
-                          </div>
-
-                          {checkoutError && (
-                            <p className="text-xs text-red-600 dark:text-red-400">{checkoutError}</p>
-                          )}
-
-                          <button
-                            type="submit"
-                            disabled={
-                              !hasAnyDirectChannel ||
-                              submittingOrder ||
-                              (paymentMethod === 'upi' &&
-                                Boolean(serverUpiStatus?.upiConfigured) &&
-                                !verifiedUpiIntent)
-                            }
-                            className="w-full min-h-[46px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>
-                              {!hasAnyDirectChannel
-                                ? 'Checkout Paused — Owner Payout Account Setup Required'
-                                : submittingOrder
-                                ? 'Verifying & Submitting Order...'
-                                : paymentMethod === 'upi' && verifiedUpiIntent
-                                  ? `Submit Verified UPI Proof (${verifiedUpiIntent.formattedInr})`
-                                  : `Submit Payment Proof (${formatRegionalMoney(checkoutTotalLocalCents, regionCode)})`}
-                            </span>
-                          </button>
-                        </form>
-                      )}
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3 text-[11px] text-emerald-900 dark:text-emerald-200 flex items-start gap-2 leading-relaxed">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>100% Google Play Policy Compliant:</strong> Zero Direct UPI bypass links, zero external payment redirects, and instant server-side receipt verification via Google Play Developer API.
+                      </span>
                     </div>
                   </div>
 
                   {/* Right: Order Summary Card */}
                   <div className="lg:col-span-2 p-5 rounded-2xl border border-slate-200 dark:border-[#1D2A4A] bg-slate-50/70 dark:bg-[#0D1426] space-y-4">
                     <div className="space-y-1">
-                      <span className="text-xs text-slate-500 dark:text-[#7E90B0]">Order Summary</span>
+                      <span className="text-xs text-slate-500 dark:text-[#7E90B0]">Plan Summary</span>
                       <h4 className="text-base font-bold font-display text-slate-950 dark:text-white">
                         {checkoutItem.name}
                       </h4>
@@ -2597,37 +2196,20 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       </div>
                     )}
 
-                    {checkoutItem.category === 'pack' && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-slate-600 dark:text-[#A5B4CF]">Quantity</span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setCheckoutQty((q) => Math.max(1, q - 1))}
-                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#243358] text-sm font-semibold"
-                          >
-                            -
-                          </button>
-                          <span className="w-6 text-center text-sm font-semibold tabular-nums">
-                            {checkoutQty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setCheckoutQty((q) => Math.min(20, q + 1))}
-                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#243358] text-sm font-semibold"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
                     <div className="pt-3 border-t border-slate-200 dark:border-[#1A2540] space-y-2 text-xs">
                       {checkoutItem.grantTier !== 'none' && (
                         <div className="flex justify-between">
                           <span className="text-slate-500 dark:text-[#7E90B0]">Unlocks Tier</span>
                           <span className="font-medium text-slate-900 dark:text-white capitalize">
                             {TIER_DISPLAY[checkoutItem.grantTier] || checkoutItem.grantTier}
+                          </span>
+                        </div>
+                      )}
+                      {checkoutItem.grantTier === 'sovereign' && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 dark:text-[#7E90B0]">AI Song License</span>
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            Commercial Rights
                           </span>
                         </div>
                       )}
@@ -2638,24 +2220,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             {checkoutBilling === 'lifetime'
                               ? 'Lifetime'
                               : checkoutBilling === 'yearly'
-                              ? '365 days'
-                              : `${checkoutItem.grantPassDays * checkoutQty} day(s)`}
-                          </span>
-                        </div>
-                      )}
-                      {checkoutItem.grantVisualCredits > 0 && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500 dark:text-[#7E90B0]">Visual Credits</span>
-                          <span className="font-medium text-slate-900 dark:text-white tabular-nums">
-                            +{checkoutItem.grantVisualCredits * checkoutQty}
-                          </span>
-                        </div>
-                      )}
-                      {checkoutItem.grantResearchCredits > 0 && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500 dark:text-[#7E90B0]">Research Credits</span>
-                          <span className="font-medium text-slate-900 dark:text-white tabular-nums">
-                            +{checkoutItem.grantResearchCredits * checkoutQty}
+                              ? '365 days (12 mo upfront)'
+                              : `${checkoutItem.grantPassDays} day(s)`}
                           </span>
                         </div>
                       )}
@@ -2663,7 +2229,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
                     <div className="pt-3 border-t border-slate-200 dark:border-[#1A2540] flex items-baseline justify-between">
                       <span className="text-xs font-medium text-slate-600 dark:text-[#A5B4CF]">
-                        Total Due ({regionProfile.currency})
+                        Estimated Play Price ({regionProfile.currency})
                       </span>
                       <span className="text-xl font-bold font-display text-slate-950 dark:text-white tabular-nums">
                         {formatRegionalMoney(checkoutTotalLocalCents, regionCode)}
@@ -2671,9 +2237,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           {/* ===================== TAB 3: MY PLAN & ORDERS ===================== */}
           {activeTab === 'plan' && (

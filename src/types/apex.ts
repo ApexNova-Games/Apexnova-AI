@@ -42,11 +42,13 @@ export interface ModeDefinition {
   systemPrompt: string;
 }
 
-export type ModelCategory = 'core' | 'builder' | 'reasoning' | 'early_access' | 'pinnacle' | 'external';
+export type AIProviderId = 'openrouter' | 'apexnova' | 'openai';
+
+export type ModelCategory = 'core' | 'builder' | 'reasoning' | 'early_access' | 'pinnacle' | 'external' | 'openrouter';
 
 export interface ModelDefinition {
   id: string;
-  provider: 'apexnova' | 'openai';
+  provider: AIProviderId;
   label: string;
   shortLabel: string;
   description: string;
@@ -60,6 +62,12 @@ export interface ModelDefinition {
   speedLabel?: string;
   available: boolean;
   requiresNote?: string;
+  contextLength?: number;
+  supportsVision?: boolean;
+  supportsTools?: boolean;
+  supportsReasoning?: boolean;
+  supportsImageGen?: boolean;
+  isFreeTier?: boolean;
 }
 
 export interface SourceCitation {
@@ -251,6 +259,8 @@ export interface SavedPrompt {
 export interface UserSettings {
   theme: 'dark' | 'light';
   defaultModel: string;
+  preferredProvider?: AIProviderId;
+  preferredOpenRouterModel?: string;
   defaultMode: AIModeId;
   personality: AIPersonality;
   responseLength: ResponseLength;
@@ -293,15 +303,18 @@ export interface PlannerProposal {
   suggestedDurationMinutes?: number;
 }
 
-export const TERMS_VERSION = '2026-11-20';
+export const TERMS_VERSION = '2026-12-10';
 
 export interface ProviderStatus {
-  id: 'apexnova' | 'openai';
+  id: AIProviderId;
   name: string;
   configured: boolean;
   primary: boolean;
   envVar: string;
   description: string;
+  guestConfigured?: boolean;
+  byokSupported?: boolean;
+  ownerModeAvailable?: boolean;
 }
 
 export type FeedbackCategory = 'feature' | 'bug' | 'improvement' | 'praise' | 'other';
@@ -654,11 +667,12 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
     description:
       'Our #1 highest-power Sovereign tier: unlocks EVERY public ApexNova AI model including exclusive Omega Preview (HIGH frontier reasoning + automatic Live Web Grounding + 20-turn deep memory) and Horizon Labs, 100% Ad-Free, and automatic pinnacle frontier model routing when paired with a Paid Google AI Studio API key.',
     features: [
-      'RECOMMENDED · Max Power · 30-Day Free Trial · Save 14% Yearly',
+      'RECOMMENDED · Max Power · 30-Day Free Trial (Monthly) · Save 14% Yearly (No Trial)',
       'Unlocks EVERY public model including Day-0 Sovereign exclusive Omega Preview & Horizon Labs',
+      'Commercial Usage Rights for AI-Generated Songs (Google Lyria 3 Pro & Clip — personal use only on lower tiers)',
       'Dedicated HIGH/XHIGH Frontier Reasoning + Auto Live Web Grounding + 20-Turn Deep Memory',
-      '100% Ad-Free + every Studio unlocked (Code IDE, Game Studio, Voice, Council, Decks, Reports, 3D)',
-      'Best Working Guarantee: with a Paid Google AI Studio API Key, automatically taps pinnacle frontier model + real AI Image & Video generation at full speed',
+      '100% Ad-Free + every Studio unlocked (Code IDE, Game Studio, AI Song Studio, Voice, Council, Decks, Reports, 3D)',
+      'Billed securely via Google Play Billing · All 14 Google Workspace integrations included',
     ],
     paymentUrl: '',
     grantTier: 'sovereign',
@@ -862,7 +876,9 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   theme: 'dark',
-  defaultModel: 'apexnova-turbo',
+  defaultModel: 'openrouter/auto',
+  preferredProvider: 'openrouter',
+  preferredOpenRouterModel: 'openrouter/auto',
   defaultMode: 'instant',
   personality: 'balanced',
   responseLength: 'balanced',

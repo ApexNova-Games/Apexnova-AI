@@ -115,6 +115,11 @@ interface SettingsModalProps {
   guestQuota?: { limit: number; used: number; remaining: number } | null;
   onOpenChangeKey?: () => void;
   onRemovePersonalKey?: () => void;
+  openrouterKeyMasked?: string;
+  openrouterKeyRemembered?: boolean;
+  openrouterAccessChoice?: 'unset' | 'personal_key' | 'guest';
+  onOpenOpenRouterKeyModal?: () => void;
+  onRemoveOpenRouterKey?: () => void;
   openaiKeyMasked?: string;
   openaiKeyRemembered?: boolean;
   openaiAccessChoice?: 'unset' | 'personal_key' | 'guest';
@@ -125,6 +130,7 @@ interface SettingsModalProps {
   onOpenInAppPrivacyPolicy?: () => void;
   onOpenPlayStoreSelfTest?: () => void;
   onOpenWebsite?: () => void;
+  onOpenGoogleWorkspace?: () => void;
   isOffline?: boolean;
 }
 
@@ -176,6 +182,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   guestQuota = null,
   onOpenChangeKey,
   onRemovePersonalKey,
+  openrouterKeyMasked = '',
+  openrouterKeyRemembered = false,
+  openrouterAccessChoice = 'unset',
+  onOpenOpenRouterKeyModal,
+  onRemoveOpenRouterKey,
   openaiKeyMasked = '',
   openaiKeyRemembered = false,
   openaiAccessChoice = 'unset',
@@ -186,6 +197,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenInAppPrivacyPolicy,
   onOpenPlayStoreSelfTest,
   onOpenWebsite,
+  onOpenGoogleWorkspace,
   isOffline = false,
 }) => {
   const [tab, setTab] = useState<'general' | 'memory' | 'models' | 'voice' | 'financials'>(initialTab);
@@ -469,6 +481,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
+              {/* Google Workspace Integrations (All 14 Apps) Quick Access Card */}
+              {onOpenGoogleWorkspace && (
+                <div className="rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-sky-500/10 to-indigo-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                        Google Workspace Integrations (All 14 Apps)
+                      </div>
+                      <div className="text-xs text-slate-600 dark:text-[#9EB0CE]">
+                        Connect Drive, Sheets, Gmail, Calendar, Docs, Slides, Tasks, Chat, Forms, Keep, Meet, Contacts, Picker &amp; Classroom.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSound('open');
+                      onClose();
+                      onOpenGoogleWorkspace();
+                    }}
+                    className="min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+                  >
+                    <span>Open Workspace Hub</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Gemini API Key & Access Mode */}
               <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50/80 dark:bg-[#0E162B] p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -501,6 +544,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : 'Session memory only'}
                         </div>
                       )}
+                      {!isOwnerAdmin && openrouterKeyMasked && (
+                        <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-1 font-mono tabular-nums">
+                          OpenRouter: {openrouterKeyMasked} ·{' '}
+                          {openrouterKeyRemembered ? 'Saved in this browser' : 'Session memory only'}
+                        </div>
+                      )}
                       {!isOwnerAdmin && openaiKeyMasked && (
                         <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-1 font-mono tabular-nums">
                           OpenAI: {openaiKeyMasked} ·{' '}
@@ -512,11 +561,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 {(!isOwnerAdmin || aiAccessMode === 'personal_key') && (
                   <div className="flex flex-wrap items-center gap-2">
+                    {!isOwnerAdmin && onOpenOpenRouterKeyModal && (
+                      <button
+                        type="button"
+                        onClick={onOpenOpenRouterKeyModal}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold transition-colors"
+                      >
+                        {openrouterKeyMasked
+                          ? 'Change OpenRouter Key'
+                          : openrouterAccessChoice === 'guest'
+                          ? 'OpenRouter: Guest Mode (Add Key)'
+                          : 'Add OpenRouter Key (Primary)'}
+                      </button>
+                    )}
+                    {!isOwnerAdmin && openrouterKeyMasked && onRemoveOpenRouterKey && (
+                      <button
+                        type="button"
+                        onClick={onRemoveOpenRouterKey}
+                        className="min-h-[38px] px-3.5 rounded-xl border border-red-500/40 text-red-600 dark:text-red-300 hover:bg-red-500/10 text-xs font-semibold transition-colors"
+                      >
+                        Remove OpenRouter Key
+                      </button>
+                    )}
                     {onOpenChangeKey && (
                       <button
                         type="button"
                         onClick={onOpenChangeKey}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold transition-colors"
+                        className="min-h-[38px] px-3.5 rounded-xl border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#86B6FF] text-xs font-semibold transition-colors"
                       >
                         {aiAccessMode === 'personal_key' ? 'Change Gemini Key' : 'Add My Gemini Key'}
                       </button>

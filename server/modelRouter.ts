@@ -24,7 +24,7 @@ export type RoutingTaskType =
   | 'video_generation'
   | 'general_chat';
 
-export type RoutedProviderId = 'gemini' | 'openai';
+export type RoutedProviderId = 'openrouter' | 'gemini' | 'openai';
 
 export interface RoutingRequestContext {
   message: string;
@@ -34,10 +34,13 @@ export interface RoutingRequestContext {
   preferredProvider?: RoutedProviderId | 'auto';
   webSearchEnabled?: boolean;
   hasAttachments?: boolean;
+  hasPersonalOpenRouterKey?: boolean;
   hasPersonalGeminiKey?: boolean;
   hasPersonalOpenAIKey?: boolean;
+  serverOpenRouterConfigured?: boolean;
   serverGeminiConfigured?: boolean;
   serverOpenAIConfigured?: boolean;
+  isOwner?: boolean;
   mediaIntent?: 'none' | 'image' | 'video';
 }
 
@@ -128,6 +131,13 @@ export function classifyTaskType(ctx: {
 }
 
 export function routeTaskToOptimalModel(ctx: RoutingRequestContext): ModelRoutingDecision {
+  const serverOpenRouter =
+    typeof ctx.serverOpenRouterConfigured === 'boolean'
+      ? ctx.serverOpenRouterConfigured
+      : Boolean(
+          (ctx.isOwner && (process.env.MY_OPENROUTER_API_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim())) ||
+          process.env.GUEST_OPENROUTER_API_KEY?.trim()
+        );
   const serverGemini =
     typeof ctx.serverGeminiConfigured === 'boolean'
       ? ctx.serverGeminiConfigured
@@ -137,6 +147,7 @@ export function routeTaskToOptimalModel(ctx: RoutingRequestContext): ModelRoutin
       ? ctx.serverOpenAIConfigured
       : Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim().length >= 10);
 
+  const hasOpenRouter = Boolean(ctx.hasPersonalOpenRouterKey) || serverOpenRouter;
   const hasGemini = Boolean(ctx.hasPersonalGeminiKey) || serverGemini;
   const hasOpenAI = Boolean(ctx.hasPersonalOpenAIKey) || serverOpenAI;
 
@@ -164,12 +175,46 @@ export function routeTaskToOptimalModel(ctx: RoutingRequestContext): ModelRoutin
   if (taskType === 'image_generation') toolsActive.push('Real Image Generation API');
   if (taskType === 'video_generation') toolsActive.push('Video Production Planner + Omni API');
 
-  const requested = (ctx.requestedModel || '').toLowerCase();
+  const rawRequested = (ctx.requestedModel || '').trim();
+  const requested = rawRequested.toLowerCase();
+  const wantsOpenRouter =
+    ctx.preferredProvider === 'openrouter' ||
+    requested.includes('/');
   const wantsOpenAI =
     ctx.preferredProvider === 'openai' ||
-    requested.startsWith('gpt-') ||
-    requested === 'o3' ||
-    requested.startsWith('openai');
+    (!wantsOpenRouter &&
+      (requested.startsWith('gpt-') ||
+        requested === 'o3' ||
+        requested.startsWith('openai')));
+
+  // 0. OpenRouter Primary Provider Routing (Never silently switches away from OpenRouter when selected)
+  if (wantsOpenRouter && taskType !== 'image_generation' && taskType !== 'video_generation') {
+    const keySource = ctx.hasPersonalOpenRouterKey
+      ? 'personal_byok'
+      : serverOpenRouter
+      ? 'server_configured'
+      : 'unconfigured';
+    const chosenModel = rawRequested.includes('/') ? rawRequested : 'openrouter/auto';
+    return {
+      taskType,
+      taskLabel: TASK_LABELS[taskType],
+      provider: 'openrouter',
+      model: chosenModel,
+      modelLabel: chosenModel === 'openrouter/auto' ? 'OpenRouter Auto (Primary)' : chosenModel,
+      toolsActive,
+      keySource,
+      rationale:
+        keySource === 'personal_byok'
+          ? `Routed ${TASK_LABELS[taskType]} via OpenRouter (${chosenModel}) using your personal OpenRouter BYOK key.`
+          : ctx.isOwner
+          ? `Routed ${TASK_LABELS[taskType]} via OpenRouter (${chosenModel}) using private Owner OpenRouter credentials.`
+          : `Routed ${TASK_LABELS[taskType]} via OpenRouter (${chosenModel}) using isolated Guest OpenRouter credentials.`,
+      downgraded: !hasOpenRouter,
+      downgradeReason: !hasOpenRouter
+        ? 'OpenRouter key is not configured — connect your own OpenRouter BYOK key or switch explicitly to Gemini or OpenAI.'
+        : undefined,
+    };
+  }
 
   // 1. Video Generation Routing
   if (taskType === 'video_generation') {

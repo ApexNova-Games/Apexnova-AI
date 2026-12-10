@@ -65,8 +65,10 @@ export interface ByokStreamCallbacks {
   onError: (message: string, code: ByokErrorCode) => void;
 }
 
-// Active non-deprecated Gemini models supported on both FREE and PAID Google AI Studio keys
+// Active non-deprecated Gemini models supported on both FREE and PAID public Google AI Studio keys
 const CANDIDATE_BYOK_MODELS = [
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite-preview',
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
 ] as const;
@@ -192,6 +194,7 @@ function createEphemeralPersonalClient(userKey: string): GoogleGenAI {
   }
   return new GoogleGenAI({
     apiKey: cleaned,
+    apiVersion: 'v1beta',
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -267,7 +270,7 @@ export async function validatePersonalKeyOnServer(rawKey: string): Promise<ByokV
     if (pager) {
       return {
         valid: true,
-        verifiedModel: 'gemini-3.1-flash-lite',
+        verifiedModel: 'gemini-3-flash-preview',
       };
     }
   } catch (listErr) {
@@ -453,17 +456,22 @@ export async function streamPersonalKeyChatOnServer(
     webSearchEnabled: Boolean(payload.webSearchEnabled),
   });
 
-  const primaryModel = intelligence.recommendedModel;
-  const secondaryModel =
-    primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-  const orderedModels: string[] = [primaryModel, secondaryModel, primaryModel];
+  const orderedModels: string[] = [
+    'gemini-3-flash-preview',
+    'gemini-3.1-flash-lite-preview',
+  ];
   if (
     perfMode !== 'quick' &&
     typeof payload.preferredModel === 'string' &&
     (CANDIDATE_BYOK_MODELS as readonly string[]).includes(payload.preferredModel)
   ) {
-    const alt = payload.preferredModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-    orderedModels.splice(0, orderedModels.length, payload.preferredModel, alt, payload.preferredModel);
+    orderedModels.splice(
+      0,
+      orderedModels.length,
+      payload.preferredModel,
+      'gemini-3-flash-preview',
+      'gemini-3.1-flash-lite-preview'
+    );
   }
 
   let systemInstruction = buildPersonalSystemInstruction(payload);

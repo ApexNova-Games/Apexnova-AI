@@ -77,6 +77,15 @@ function getSessionSigningKey(): Buffer {
   return EPHEMERAL_FALLBACK_SECRET;
 }
 
+export function getGuestOpenRouterApiKey(): string {
+  // STRICT ISOLATION: Never read MY_OPENROUTER_API_KEY or OPENROUTER_API_KEY for guests!
+  return process.env.GUEST_OPENROUTER_API_KEY?.trim() || '';
+}
+
+export function isGuestOpenRouterConfigured(): boolean {
+  return getGuestOpenRouterApiKey().length >= 16;
+}
+
 export function getGuestGeminiApiKey(): string {
   const dedicated = process.env.GUEST_GEMINI_API_KEY?.trim();
   if (dedicated) return dedicated;
@@ -93,6 +102,18 @@ export function getGuestOpenAIApiKey(): string {
 
 export function isGuestOpenAIConfigured(): boolean {
   return getGuestOpenAIApiKey().length > 0;
+}
+
+/**
+ * Separates daily guest usage accounting per provider (openrouter vs gemini vs openai)
+ * so one provider's quota never leaks into or interferes with another provider's quota.
+ */
+export function buildProviderActorKey(
+  baseActorKey: string,
+  provider: 'openrouter' | 'apexnova' | 'gemini' | 'openai'
+): string {
+  const normalized = provider === 'apexnova' ? 'gemini' : provider;
+  return `${baseActorKey}:prov:${normalized}`;
 }
 
 export function getUtcDateKey(nowMs = Date.now()): string {
@@ -393,9 +414,12 @@ export class GuestQuotaManager {
   private readonly reservations = new Map<string, ActiveReservation>();
   private forceUnavailable = false;
   private dataCache: PersistedQuotaFile | null = null;
+  private memoryFallbackActive = false;
+  private resolvedStorePath: string;
 
   constructor(options: GuestQuotaManagerOptions = {}) {
     this.storePath = options.storePath || path.join(process.cwd(), 'data', 'guest-quota.json');
+    this.resolvedStorePath = this.storePath;
     this.dailyLimit = options.dailyLimit ?? DAILY_GUEST_LIMIT;
     this.nowFn = options.nowFn ?? (() => Date.now());
   }
@@ -426,58 +450,93 @@ export class GuestQuotaManager {
     return count;
   }
 
+  private ensureMemoryFallback(): PersistedQuotaFile {
+    this.memoryFallbackActive = true;
+    if (!this.dataCache) {
+      this.dataCache = { version: 1, days: {} };
+    }
+    return this.dataCache;
+  }
+
   private loadStoreOrThrow(): PersistedQuotaFile {
     if (this.forceUnavailable) {
       throw new GuestQuotaUnavailableError();
     }
-    try {
-      const dir = path.dirname(this.storePath);
-      fs.mkdirSync(dir, { recursive: true });
-      if (!fs.existsSync(this.storePath)) {
-        const empty: PersistedQuotaFile = { version: 1, days: {} };
-        this.persistStoreOrThrow(empty);
-        this.dataCache = empty;
-        return empty;
-      }
-      const raw = fs.readFileSync(this.storePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<PersistedQuotaFile>;
-      if (parsed.version !== 1 || !parsed.days || typeof parsed.days !== 'object') {
-        throw new GuestQuotaUnavailableError('Guest quota store format is invalid.');
-      }
-      this.dataCache = { version: 1, days: parsed.days };
-      return this.dataCache;
-    } catch (err) {
-      if (err instanceof GuestQuotaUnavailableError) throw err;
-      throw new GuestQuotaUnavailableError();
+    if (this.memoryFallbackActive) {
+      return this.ensureMemoryFallback();
     }
+    const candidatePaths = [
+      this.resolvedStorePath,
+      path.join('/tmp', 'apexnova-guest-quota.json'),
+    ];
+    for (const candidate of candidatePaths) {
+      try {
+        const dir = path.dirname(candidate);
+        fs.mkdirSync(dir, { recursive: true });
+        if (!fs.existsSync(candidate)) {
+          const empty: PersistedQuotaFile = { version: 1, days: {} };
+          this.resolvedStorePath = candidate;
+          this.persistStoreOrThrow(empty);
+          this.dataCache = empty;
+          return empty;
+        }
+        const raw = fs.readFileSync(candidate, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<PersistedQuotaFile>;
+        if (parsed.version !== 1 || !parsed.days || typeof parsed.days !== 'object') {
+          const empty: PersistedQuotaFile = { version: 1, days: {} };
+          this.resolvedStorePath = candidate;
+          this.persistStoreOrThrow(empty);
+          this.dataCache = empty;
+          return empty;
+        }
+        this.resolvedStorePath = candidate;
+        this.dataCache = { version: 1, days: parsed.days };
+        return this.dataCache;
+      } catch (err) {
+        if (err instanceof GuestQuotaUnavailableError) throw err;
+        // Try next writable candidate or memory fallback
+      }
+    }
+    return this.ensureMemoryFallback();
   }
 
   private persistStoreOrThrow(data: PersistedQuotaFile): void {
     if (this.forceUnavailable) {
       throw new GuestQuotaUnavailableError();
     }
-    try {
-      const dir = path.dirname(this.storePath);
-      fs.mkdirSync(dir, { recursive: true });
-
-      // Keep only the most recent 4 UTC calendar days to bound file size cleanly
-      const todayKey = getUtcDateKey(this.nowFn());
-      const keys = Object.keys(data.days).sort();
-      while (keys.length > 4) {
-        const oldest = keys.shift();
-        if (oldest && oldest !== todayKey) {
-          delete data.days[oldest];
-        }
+    // Keep only the most recent 4 UTC calendar days to bound size cleanly
+    const todayKey = getUtcDateKey(this.nowFn());
+    const keys = Object.keys(data.days).sort();
+    while (keys.length > 4) {
+      const oldest = keys.shift();
+      if (oldest && oldest !== todayKey) {
+        delete data.days[oldest];
       }
-
-      const tmpPath = `${this.storePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
-      fs.renameSync(tmpPath, this.storePath);
-      this.dataCache = data;
-    } catch (err) {
-      if (err instanceof GuestQuotaUnavailableError) throw err;
-      throw new GuestQuotaUnavailableError();
     }
+    if (this.memoryFallbackActive) {
+      this.dataCache = data;
+      return;
+    }
+    const candidatePaths = [
+      this.resolvedStorePath,
+      path.join('/tmp', 'apexnova-guest-quota.json'),
+    ];
+    for (const candidate of candidatePaths) {
+      try {
+        const dir = path.dirname(candidate);
+        fs.mkdirSync(dir, { recursive: true });
+        const tmpPath = `${candidate}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+        fs.renameSync(tmpPath, candidate);
+        this.resolvedStorePath = candidate;
+        this.dataCache = data;
+        return;
+      } catch {
+        // Try /tmp or in-memory fallback for serverless read-only containers
+      }
+    }
+    this.memoryFallbackActive = true;
+    this.dataCache = data;
   }
 
   public getStatus(actorKey: string): GuestQuotaStatus {

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Crown,
   Download,
   ExternalLink,
@@ -13,8 +15,10 @@ import {
   Image as ImageIcon,
   Lightbulb,
   Loader2,
+  Lock,
   MapPin,
   Maximize2,
+  Mic,
   Music,
   Navigation,
   Palette,
@@ -23,6 +27,7 @@ import {
   Presentation,
   Printer,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Upload,
@@ -32,11 +37,13 @@ import {
   X,
 } from 'lucide-react';
 import type { CreativeBrainstormIdea, EntitlementTier, StudioBuildLogEntry } from '../types/apex';
+import { auth } from '../lib/firebase';
 import {
   generateVectorVisual,
   requestCreativeBrainstorm,
   requestExecutiveReport,
   requestGoogleMapsSearch,
+  requestLyriaSong,
   requestMusicComposition,
   requestPresentationDeck,
   requestRichDocument,
@@ -45,6 +52,7 @@ import {
   requestVisualEdit,
   type ExecutiveReportResult,
   type GoogleMapsExplorerResult,
+  type LyriaSongResult,
   type MusicTrackScore,
   type PresentationDeck,
   type RichDocumentResult,
@@ -120,12 +128,30 @@ const STYLES = [
 const RATIOS: Array<'16:9' | '1:1' | '4:3' | '3:4'> = ['16:9', '1:1', '4:3', '3:4'];
 
 const MUSIC_GENRES = [
+  'Pop Anthem',
+  'Hip-Hop / Trap',
+  'Bollywood / Desi Pop',
+  'Electronic / EDM',
   'Cinematic Synthwave',
   'Lo-Fi Study Beats',
-  'Ambient Focus Pad',
-  'Retro Arcade Chiptune',
+  'R&B / Soul',
+  'Indie Rock',
   'Orchestral Trailer',
-  'Cyberpunk Pulse',
+  'Afrobeats',
+  'Acoustic Folk',
+  'K-Pop',
+  'Jazz Lounge',
+  'Retro Arcade Chiptune',
+];
+
+const SONG_MOODS = [
+  'Uplifting & Euphoric',
+  'Epic & Cinematic',
+  'Chill & Dreamy',
+  'Dark & Intense',
+  'Romantic & Warm',
+  'High-Energy Workout',
+  'Nostalgic & Emotional',
 ];
 
 const REPORT_TYPES: Array<{ id: 'executive' | 'market' | 'technical' | 'academic'; label: string }> = [
@@ -290,9 +316,16 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
   const cinemaTimeRef = useRef<number>(0);
   const cinemaRafRef = useRef<number | null>(null);
 
-  // 3. Music Studio state
+  // 3. AI Song & Music Studio state (Google Lyria 3 Pro / Clip + Offline Synth Composer)
+  const [songEngine, setSongEngine] = useState<'lyria_pro' | 'lyria_clip' | 'offline_synth'>('lyria_pro');
+  const [songTitle, setSongTitle] = useState('');
   const [musicPrompt, setMusicPrompt] = useState('');
   const [musicGenre, setMusicGenre] = useState(MUSIC_GENRES[0]);
+  const [songMood, setSongMood] = useState(SONG_MOODS[0]);
+  const [songBpm, setSongBpm] = useState<number>(118);
+  const [songInstrumental, setSongInstrumental] = useState(false);
+  const [useCustomLyrics, setUseCustomLyrics] = useState(false);
+  const [customLyrics, setCustomLyrics] = useState('');
   const [musicDuration, setMusicDuration] = useState<number>(18);
   const [musicMoodImg, setMusicMoodImg] = useState<{
     dataUrl: string;
@@ -304,6 +337,14 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
   const [musicScore, setMusicScore] = useState<MusicTrackScore | null>(null);
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
   const [musicBlob, setMusicBlob] = useState<Blob | null>(null);
+  const [lyriaSong, setLyriaSong] = useState<LyriaSongResult | null>(null);
+  const [lyriaAudioUrl, setLyriaAudioUrl] = useState<string | null>(null);
+  const [lyriaAudioBlob, setLyriaAudioBlob] = useState<Blob | null>(null);
+  const [songHistory, setSongHistory] = useState<Array<{ song: LyriaSongResult; url: string; blob: Blob }>>([]);
+  const [copiedLyrics, setCopiedLyrics] = useState(false);
+
+  const hasCommercialSongLicense =
+    isOwnerAdmin || currentTier === 'sovereign' || currentTier === 'founder';
 
   // 4. Presentations state
   const [deckTopic, setDeckTopic] = useState('');
@@ -948,7 +989,7 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
     }
   };
 
-  // --- 3. MUSIC STUDIO ---
+  // --- 3. AI SONG & MUSIC STUDIO (Lyria 3 Pro / Clip + Offline Synth Composer) ---
   const handleComposeMusic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (musicPrompt.trim().length < 3 || musicLoading) return;
@@ -956,25 +997,99 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
     setError(null);
     setMusicLoading(true);
     try {
-      const score = await requestMusicComposition({
-        prompt: musicPrompt.trim(),
-        genre: musicGenre,
-        durationSec: musicDuration,
-        imageBase64: musicMoodImg?.base64,
-        imageMimeType: musicMoodImg?.mimeType,
-      });
-      setMusicScore(score);
-      const rendered = await renderMusicScoreToWav(score, musicDuration);
-      if (musicUrl) URL.revokeObjectURL(musicUrl);
-      setMusicUrl(rendered.url);
-      setMusicBlob(rendered.blob);
+      if (songEngine === 'offline_synth') {
+        const score = await requestMusicComposition({
+          prompt: musicPrompt.trim(),
+          genre: musicGenre,
+          durationSec: musicDuration,
+          imageBase64: musicMoodImg?.base64,
+          imageMimeType: musicMoodImg?.mimeType,
+        });
+        setMusicScore(score);
+        const rendered = await renderMusicScoreToWav(score, musicDuration);
+        if (musicUrl) URL.revokeObjectURL(musicUrl);
+        setMusicUrl(rendered.url);
+        setMusicBlob(rendered.blob);
+      } else {
+        const authToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+        let userGeminiKey: string | null = null;
+        try {
+          userGeminiKey =
+            window.localStorage.getItem('apexnova_byok_gemini_key') ||
+            window.localStorage.getItem('apexnova_user_gemini_key') ||
+            null;
+        } catch {
+          userGeminiKey = null;
+        }
+
+        const generated = await requestLyriaSong({
+          prompt: musicPrompt.trim(),
+          title: songTitle.trim() || undefined,
+          genre: musicGenre,
+          mood: songMood,
+          bpm: songBpm,
+          instrumental: songInstrumental,
+          customLyrics: useCustomLyrics && !songInstrumental ? customLyrics.trim() : undefined,
+          mode: songEngine === 'lyria_clip' ? 'clip' : 'pro',
+          imageBase64: musicMoodImg?.base64,
+          imageMimeType: musicMoodImg?.mimeType,
+          authToken,
+          userGeminiKey,
+        });
+
+        // Decode base64 MP3/audio cleanly into Blob + object URL
+        const binaryStr = window.atob(generated.audioBase64);
+        const bytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i++) {
+          bytes[i] = binaryStr.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: generated.audioMimeType || 'audio/mpeg' });
+        const url = URL.createObjectURL(blob);
+
+        setLyriaSong(generated);
+        setLyriaAudioUrl(url);
+        setLyriaAudioBlob(blob);
+        setSongHistory((prev) => [{ song: generated, url, blob }, ...prev].slice(0, 6));
+      }
       incrementMonthlyUsage(scopeKey, 'music');
       setUsageVersion((v) => v + 1);
+      onCreationComplete?.('music');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Music composition failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'AI song generation failed. You can also try Offline Synth Composer.'
+      );
     } finally {
       setMusicLoading(false);
     }
+  };
+
+  const downloadSongLicenseAndLyrics = (song: LyriaSongResult) => {
+    const isCommercial = song.licenseType === 'commercial_sovereign_max' || hasCommercialSongLicense;
+    const text = [
+      `APEXNOVA AI SONG STUDIO — TRACK & LICENSE CERTIFICATE`,
+      `======================================================`,
+      `Title: ${song.title}`,
+      `Genre: ${song.genre} | Mood: ${song.mood} | Tempo: ${song.bpm} BPM`,
+      `Engine: ${song.modelUsed}`,
+      `Generated At: ${song.createdAt}`,
+      ``,
+      `LICENSE STATUS: ${isCommercial ? 'COMMERCIAL LICENSE ACTIVE (SOVEREIGN MAX)' : 'PERSONAL USE ONLY (NON-COMMERCIAL)'}`,
+      `------------------------------------------------------`,
+      song.licenseNotice,
+      isCommercial
+        ? `Commercial rights verified under Sovereign Max. Always ensure any custom lyrics you provided do not infringe third-party copyrights.`
+        : `To use this track commercially (YouTube monetization, Spotify/Apple Music distribution, ads, games, or client work), subscribe to ApexNova Sovereign Max via Google Play.`,
+      ``,
+      `LYRICS`,
+      `------------------------------------------------------`,
+      song.lyrics || '[Instrumental Track]',
+    ].join('\n');
+    downloadBlobFile(
+      new Blob([text], { type: 'text/plain;charset=utf-8' }),
+      `${safeSlug(song.title, 'apexnova-song')}-lyrics-and-license.txt`
+    );
   };
 
   // --- 4. PRESENTATIONS ---
@@ -2146,29 +2261,192 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
             </div>
           )}
 
-          {/* ===================== TAB 3: MUSIC STUDIO ===================== */}
+          {/* ===================== TAB 3: AI SONG & MUSIC STUDIO (LYRIA 3) ===================== */}
           {tab === 'music' && (
             <div className="space-y-4">
               {renderQuotaBar('music')}
 
-              <form onSubmit={handleComposeMusic} className="space-y-4">
+              {/* Licensing Banner: Personal Use Only vs Sovereign Max Commercial License */}
+              {hasCommercialSongLicense ? (
+                <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        Commercial License Active (Sovereign Max)
+                      </div>
+                      <p className="text-[11px] text-emerald-900/80 dark:text-emerald-200/85 mt-0.5 leading-relaxed">
+                        You hold commercial usage rights for AI songs you generate here (YouTube, streaming, games, podcasts &amp; client work, subject to third-party copyright compliance).
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                    Sovereign Max Verified
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                        Personal Use Only License (Non-Commercial)
+                      </div>
+                      <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 mt-0.5 leading-relaxed">
+                        Songs generated on your current plan are licensed <strong>strictly for personal, non-commercial use</strong>. Commercial monetization, streaming release, ads, or client projects require an active{' '}
+                        <strong>Sovereign Max</strong> subscription via Google Play.
+                      </p>
+                    </div>
+                  </div>
+                  {onOpenShop && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenShop();
+                      }}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Crown className="w-3.5 h-3.5" />
+                      <span>Upgrade to Sovereign Max</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Engine Mode Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    {
+                      id: 'lyria_pro' as const,
+                      title: 'Lyria 3 Pro · Full Song',
+                      sub: 'Vocals, harmonies & full studio mix (MP3)',
+                    },
+                    {
+                      id: 'lyria_clip' as const,
+                      title: 'Lyria 3 Clip · 30s Track',
+                      sub: 'Fast studio hook, beat or jingle (MP3)',
+                    },
+                    {
+                      id: 'offline_synth' as const,
+                      title: 'Offline Synth Composer',
+                      sub: 'Free browser-synthesized instrumental (WAV)',
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSongEngine(opt.id)}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      songEngine === opt.id
+                        ? 'border-[#2E7BFF] bg-[#2E7BFF]/12 text-slate-950 dark:text-white'
+                        : 'border-slate-200 dark:border-[#1E2B4A] bg-slate-50/70 dark:bg-[#0D152B] text-slate-600 dark:text-[#94A3C2]'
+                    }`}
+                  >
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
+                      <span>{opt.title}</span>
+                    </div>
+                    <div className="text-[11px] opacity-80 mt-0.5">{opt.sub}</div>
+                  </button>
+                ))}
+              </div>
+
+              <form onSubmit={handleComposeMusic} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1">
+                      Song Title (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={songTitle}
+                      onChange={(e) => setSongTitle(e.target.value)}
+                      maxLength={90}
+                      placeholder="e.g., Midnight Neon Horizon"
+                      className="w-full h-10 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF]"
+                    />
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <label className="flex-1 h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] text-xs font-medium inline-flex items-center justify-between cursor-pointer">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mic className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                        <span>Instrumental Only (No Vocals)</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={songInstrumental}
+                        onChange={(e) => setSongInstrumental(e.target.checked)}
+                        className="w-4 h-4 accent-[#2E7BFF]"
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1.5">
-                    Describe the soundtrack, jingle, vibe, or background score you want composed
+                  <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1">
+                    Describe your song style, instruments, vocals, and story (Suno / Google Flow Music style)
                   </label>
                   <textarea
                     value={musicPrompt}
                     onChange={(e) => setMusicPrompt(e.target.value)}
                     rows={2}
-                    placeholder="e.g., Uplifting futuristic synthwave theme for an AI launch keynote with crisp punchy drums and glowing arpeggio lead..."
+                    placeholder="e.g., Anthemic synth-pop track with soaring female vocals, punchy 808 bass, shimmering electric guitars, and a huge stadium chorus about chasing your dreams..."
                     className="w-full rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF]"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                {/* Custom Lyrics vs Auto-Lyrics Toggle (when vocals enabled & Lyria selected) */}
+                {songEngine !== 'offline_synth' && !songInstrumental && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-600 dark:text-[#94A3C2]">
+                        Lyrics Mode
+                      </span>
+                      <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#0E162B] border border-slate-200 dark:border-[#1E2B4A]">
+                        <button
+                          type="button"
+                          onClick={() => setUseCustomLyrics(false)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
+                            !useCustomLyrics
+                              ? 'bg-white dark:bg-[#192647] text-slate-950 dark:text-white shadow-xs'
+                              : 'text-slate-500 dark:text-[#8E9FBE]'
+                          }`}
+                        >
+                          AI Auto-Lyrics
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUseCustomLyrics(true)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
+                            useCustomLyrics
+                              ? 'bg-white dark:bg-[#192647] text-slate-950 dark:text-white shadow-xs'
+                              : 'text-slate-500 dark:text-[#8E9FBE]'
+                          }`}
+                        >
+                          Write My Own Lyrics
+                        </button>
+                      </div>
+                    </div>
+                    {useCustomLyrics && (
+                      <textarea
+                        value={customLyrics}
+                        onChange={(e) => setCustomLyrics(e.target.value)}
+                        rows={4}
+                        maxLength={2200}
+                        placeholder={`[Verse 1]\nCity lights glowing on the midnight rain...\n\n[Chorus]\nWe rise higher than the skyline tonight...`}
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] px-3.5 py-2.5 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF]"
+                      />
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1.5">
-                      Genre / Engine
+                    <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1">
+                      Genre
                     </label>
                     <select
                       value={musicGenre}
@@ -2184,29 +2462,62 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1.5">
-                      Track Length
+                    <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1">
+                      Mood
                     </label>
                     <select
-                      value={musicDuration}
-                      onChange={(e) => setMusicDuration(Number(e.target.value))}
+                      value={songMood}
+                      onChange={(e) => setSongMood(e.target.value)}
                       className="w-full h-[38px] rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] px-3 text-xs"
                     >
-                      <option value={14}>14 seconds (Jingle / Intro)</option>
-                      <option value={18}>18 seconds (Loopable Theme)</option>
-                      <option value={26}>26 seconds (Extended Track)</option>
+                      {SONG_MOODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
+                  {songEngine === 'offline_synth' ? (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1">
+                        Synth Length
+                      </label>
+                      <select
+                        value={musicDuration}
+                        onChange={(e) => setMusicDuration(Number(e.target.value))}
+                        className="w-full h-[38px] rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] px-3 text-xs"
+                      >
+                        <option value={14}>14 seconds (Jingle)</option>
+                        <option value={18}>18 seconds (Loopable)</option>
+                        <option value={26}>26 seconds (Extended)</option>
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1 tabular-nums">
+                        Tempo ({songBpm} BPM)
+                      </label>
+                      <input
+                        type="range"
+                        min={65}
+                        max={175}
+                        value={songBpm}
+                        onChange={(e) => setSongBpm(Number(e.target.value))}
+                        className="w-full h-[38px] accent-[#2E7BFF]"
+                      />
+                    </div>
+                  )}
+
                   <div>
-                    <span className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1.5">
-                      Optional: Mood Image
+                    <span className="block text-xs font-medium text-slate-600 dark:text-[#94A3C2] mb-1">
+                      Inspiration Photo
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <label className="flex-1 h-[38px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer truncate">
+                      <label className="flex-1 h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer truncate">
                         <Upload className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">
-                          {musicMoodImg ? musicMoodImg.name : 'Score from Photo'}
+                          {musicMoodImg ? musicMoodImg.name : 'Add Photo'}
                         </span>
                         <input
                           type="file"
@@ -2236,29 +2547,164 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
                 <button
                   type="submit"
                   disabled={musicLoading || musicPrompt.trim().length < 3}
-                  className="w-full min-h-[44px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                  className="w-full min-h-[46px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   {musicLoading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Composing &amp; Synthesizing Studio WAV...</span>
+                      <span>
+                        {songEngine === 'offline_synth'
+                          ? 'Composing & Synthesizing Studio WAV…'
+                          : 'Producing Studio AI Song with Google Lyria 3…'}
+                      </span>
                     </>
                   ) : (
                     <>
                       <Music className="w-4 h-4" />
-                      <span>Generate Music Track (.wav)</span>
+                      <span>
+                        {songEngine === 'lyria_pro'
+                          ? 'Generate Full AI Song (Google Lyria 3 Pro)'
+                          : songEngine === 'lyria_clip'
+                          ? 'Generate 30s AI Track (Google Lyria 3 Clip)'
+                          : 'Generate Offline Synth Track (.wav)'}
+                      </span>
                     </>
                   )}
                 </button>
               </form>
 
+              {/* Lyria 3 Studio Song Result Player */}
+              {lyriaSong && lyriaAudioUrl && (
+                <div className="rounded-2xl border border-[#2E7BFF]/35 bg-slate-50/80 dark:bg-[#0D152B] p-4 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-base font-bold font-display text-slate-950 dark:text-white">
+                          {lyriaSong.title}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+                            lyriaSong.licenseType === 'commercial_sovereign_max'
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {lyriaSong.licenseType === 'commercial_sovereign_max'
+                            ? 'Commercial Rights · Sovereign Max'
+                            : 'Personal Use Only'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-0.5">
+                        {lyriaSong.genre} · {lyriaSong.mood} · {lyriaSong.bpm} BPM · {lyriaSong.modelUsed}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {lyriaAudioBlob && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadBlobFile(
+                              lyriaAudioBlob,
+                              `${safeSlug(lyriaSong.title, 'apexnova-song')}.mp3`
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-[#2E7BFF] text-white text-xs font-semibold hover:bg-[#1E6BFF]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download MP3</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => downloadSongLicenseAndLyrics(lyriaSong)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-[#243358] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] hover:border-[#2E7BFF]"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Lyrics &amp; License</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <audio src={lyriaAudioUrl} controls className="w-full" />
+
+                  <div className="rounded-xl border border-slate-200/80 dark:border-[#1C2742] bg-white/80 dark:bg-[#080E1D] p-3 text-[11px] text-slate-600 dark:text-[#A9B9D6] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span>{lyriaSong.licenseNotice}</span>
+                    {lyriaSong.licenseType !== 'commercial_sovereign_max' && onOpenShop && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenShop();
+                        }}
+                        className="text-xs font-semibold text-[#1D64E8] dark:text-[#7EB0FF] hover:underline whitespace-nowrap shrink-0"
+                      >
+                        Unlock Commercial Rights →
+                      </button>
+                    )}
+                  </div>
+
+                  {lyriaSong.lyrics && (
+                    <div className="rounded-xl border border-slate-200/80 dark:border-[#1C2742] bg-white/70 dark:bg-[#080E1D] p-3.5 text-xs text-slate-700 dark:text-[#C5D2E8] whitespace-pre-line">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-semibold text-[#2E7BFF] uppercase tracking-wider">
+                          Song Lyrics
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(lyriaSong.lyrics).catch(() => {});
+                            setCopiedLyrics(true);
+                            setTimeout(() => setCopiedLyrics(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-[#2E7BFF]"
+                        >
+                          {copiedLyrics ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedLyrics ? 'Copied' : 'Copy Lyrics'}</span>
+                        </button>
+                      </div>
+                      {lyriaSong.lyrics}
+                    </div>
+                  )}
+
+                  {songHistory.length > 1 && (
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-[#1A2540]">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-[#7E90B0] mb-2">
+                        Recent Tracks in This Session ({songHistory.length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {songHistory.map((item, idx) => (
+                          <button
+                            key={`${item.song.createdAt}-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setLyriaSong(item.song);
+                              setLyriaAudioUrl(item.url);
+                              setLyriaAudioBlob(item.blob);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                              lyriaSong.createdAt === item.song.createdAt
+                                ? 'border-[#2E7BFF] bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#7EB0FF]'
+                                : 'border-slate-200 dark:border-[#243358] text-slate-600 dark:text-[#94A3C2]'
+                            }`}
+                          >
+                            {item.song.title} ({item.song.genre})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Offline Synth WAV Result Player */}
               {musicUrl && musicScore && (
                 <div className="rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50/70 dark:bg-[#0D152B] p-4 space-y-3.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <div className="text-base font-bold font-display">{musicScore.title}</div>
                       <div className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                        {musicScore.genre} · {musicScore.bpm} BPM · Key: {musicScore.keySignature} · Mood: {musicScore.mood}
+                        Offline Synth · {musicScore.genre} · {musicScore.bpm} BPM · Key: {musicScore.keySignature} · Mood: {musicScore.mood}
                       </div>
                     </div>
                     {musicBlob && (

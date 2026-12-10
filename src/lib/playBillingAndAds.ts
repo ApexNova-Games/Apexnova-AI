@@ -103,6 +103,9 @@ export interface PlayBillingVerificationResponse {
 }
 
 export const GOOGLE_PLAY_PACKAGE_NAME = 'ai.apexnova.app';
+export const GOOGLE_PLAY_BILLING_PAYMENT_METHOD = 'https://play.google.com/billing';
+export const GOOGLE_PLAY_STORE_LISTING_URL =
+  `https://play.google.com/store/apps/details?id=${GOOGLE_PLAY_PACKAGE_NAME}`;
 export const GOOGLE_PLAY_SUBSCRIPTIONS_URL =
   `https://play.google.com/store/account/subscriptions?package=${GOOGLE_PLAY_PACKAGE_NAME}`;
 
@@ -281,8 +284,47 @@ function getNativeBridge(): NativeBillingBridge | null {
   return win.ApexNovaAndroid ?? null;
 }
 
+type DigitalGoodsItemDetails = {
+  itemId: string;
+  title?: string;
+  description?: string;
+  price?: { currency?: string; value?: string };
+  type?: 'product' | 'subscription';
+};
+
+type DigitalGoodsPurchaseDetails = {
+  itemId: string;
+  purchaseToken: string;
+};
+
+type DigitalGoodsService = {
+  getDetails: (itemIds: string[]) => Promise<DigitalGoodsItemDetails[]>;
+  listPurchases?: () => Promise<DigitalGoodsPurchaseDetails[]>;
+  consume?: (purchaseToken: string) => Promise<void>;
+};
+
+export function isDigitalGoodsPlayBillingAvailable(): boolean {
+  if (typeof window === 'undefined') return false;
+  return typeof (window as unknown as { getDigitalGoodsService?: unknown }).getDigitalGoodsService === 'function';
+}
+
+async function getPlayDigitalGoodsService(): Promise<DigitalGoodsService | null> {
+  if (!isDigitalGoodsPlayBillingAvailable()) return null;
+  try {
+    const fn = (
+      window as unknown as {
+        getDigitalGoodsService: (method: string) => Promise<DigitalGoodsService | null>;
+      }
+    ).getDigitalGoodsService;
+    return await fn(GOOGLE_PLAY_BILLING_PAYMENT_METHOD);
+  } catch {
+    return null;
+  }
+}
+
 export function isGooglePlayBillingEnvironment(): boolean {
   if (isNativeAndroidShell()) return true;
+  if (isDigitalGoodsPlayBillingAvailable()) return true;
   if (typeof navigator !== 'undefined' && /ApexNovaAndroid\//i.test(navigator.userAgent)) {
     return true;
   }
@@ -410,6 +452,89 @@ export function openAdPrivacyChoices(): boolean {
   return false;
 }
 
+function emitLocalPlayBillingEvent(evt: PlayBillingEventPayload) {
+  ensureGlobalBridgeListeners();
+  playBillingListeners.forEach((cb) => {
+    try {
+      cb(evt);
+    } catch {
+      // Isolate listener errors
+    }
+  });
+}
+
+const ALL_PLAY_CATALOG_SKUS = [
+  'apexnova_mini_50_sub',
+  'apexnova_lite_99_sub',
+  'apexnova_starter_sub',
+  'apexnova_plus_sub',
+  'apexnova_pro_sub',
+  'apexnova_ultra_sub',
+  'apexnova_sovereign_sub',
+  'apexnova_founder_annual',
+  'apexnova_studio_pro_unlock',
+  'apexnova_pass_24h',
+  'apexnova_pass_7d',
+  'apexnova_pass_semester_120d',
+  'apexnova_pack_plus_30d',
+  'apexnova_pack_pro_30d',
+  'apexnova_pack_sovereign_30d',
+];
+
+export async function queryDigitalGoodsPlayCatalog(): Promise<boolean> {
+  const service = await getPlayDigitalGoodsService();
+  if (!service) return false;
+  try {
+    const details = await service.getDetails(ALL_PLAY_CATALOG_SKUS);
+    if (Array.isArray(details) && details.length > 0) {
+      const mapped: PlayCatalogProduct[] = details.map((d) => ({
+        productId: d.itemId,
+        productType: d.type === 'subscription' ? 'subs' : 'inapp',
+        title: d.title || d.itemId,
+        description: d.description || '',
+        formattedPrice:
+          d.price?.value && d.price?.currency
+            ? `${d.price.currency} ${d.price.value}`
+            : d.price?.value || undefined,
+        currencyCode: d.price?.currency,
+      }));
+      emitLocalPlayBillingEvent({ type: 'catalog_loaded', products: mapped });
+      return true;
+    }
+  } catch {
+    // Ignore when outside Play TWA container
+  }
+  return false;
+}
+
+export async function restoreDigitalGoodsPlayPurchases(): Promise<boolean> {
+  const service = await getPlayDigitalGoodsService();
+  if (!service?.listPurchases) return false;
+  try {
+    const purchases = await service.listPurchases();
+    for (const p of purchases || []) {
+      if (p?.itemId && p?.purchaseToken) {
+        emitLocalPlayBillingEvent({
+          type: 'purchase_restored',
+          productId: p.itemId,
+          purchaseToken: p.purchaseToken,
+          purchaseType: p.itemId.includes('_sub') || p.itemId.includes('_annual') ? 'subs' : 'inapp',
+        });
+      }
+    }
+    emitLocalPlayBillingEvent({
+      type: 'restore_complete',
+      message:
+        purchases && purchases.length > 0
+          ? `Found ${purchases.length} active Google Play purchase(s) — verifying with server.`
+          : 'No active Google Play purchases found on this Google account.',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function requestRestorePlayPurchases(): boolean {
   const bridge = getNativeBridge();
   if (bridge?.restorePlayPurchases) {
@@ -420,7 +545,78 @@ export function requestRestorePlayPurchases(): boolean {
       return false;
     }
   }
+  if (isDigitalGoodsPlayBillingAvailable()) {
+    void restoreDigitalGoodsPlayPurchases();
+    return true;
+  }
   return false;
+}
+
+async function launchDigitalGoodsPlayPurchase(
+  productId: string,
+  productType: 'subs' | 'inapp'
+): Promise<void> {
+  try {
+    const service = await getPlayDigitalGoodsService();
+    if (!service || typeof window.PaymentRequest !== 'function') {
+      emitLocalPlayBillingEvent({
+        type: 'billing_unavailable',
+        productId,
+        message: 'Google Play Digital Goods API is only active when installed from Google Play.',
+      });
+      return;
+    }
+    emitLocalPlayBillingEvent({
+      type: 'purchase_connecting',
+      productId,
+      message: 'Opening Google Play Billing sheet…',
+    });
+    const request = new PaymentRequest(
+      [
+        {
+          supportedMethods: GOOGLE_PLAY_BILLING_PAYMENT_METHOD,
+          data: { sku: productId },
+        },
+      ],
+      {
+        total: {
+          label: 'ApexNova AI (Google Play)',
+          amount: { currency: 'USD', value: '0.00' },
+        },
+      }
+    );
+    const response = await request.show();
+    const details = (response.details ?? {}) as { token?: string; purchaseToken?: string; orderId?: string };
+    const purchaseToken = details.purchaseToken || details.token || '';
+    await response.complete('success');
+    if (purchaseToken) {
+      emitLocalPlayBillingEvent({
+        type: 'purchase_completed',
+        productId,
+        productType,
+        purchaseType: productType,
+        purchaseToken,
+        orderId: details.orderId,
+      });
+    } else {
+      emitLocalPlayBillingEvent({
+        type: 'purchase_pending',
+        productId,
+        message: 'Google Play confirmed checkout. Tap Restore Purchases if access does not appear within 10 seconds.',
+      });
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/abort|cancel/i.test(msg)) {
+      emitLocalPlayBillingEvent({ type: 'purchase_cancelled', productId });
+    } else {
+      emitLocalPlayBillingEvent({
+        type: 'purchase_error',
+        productId,
+        message: msg || 'Google Play Billing checkout could not be started on this browser.',
+      });
+    }
+  }
 }
 
 export function launchNativeGooglePlayPurchase(
@@ -429,20 +625,39 @@ export function launchNativeGooglePlayPurchase(
   accountId?: string | null
 ): boolean {
   const bridge = getNativeBridge();
-  if (!bridge) return false;
-  try {
-    if (accountId && bridge.launchPlayPurchaseForAccount) {
-      bridge.launchPlayPurchaseForAccount(productId, billingCycle, accountId);
-      return true;
+  if (bridge) {
+    try {
+      if (accountId && bridge.launchPlayPurchaseForAccount) {
+        bridge.launchPlayPurchaseForAccount(productId, billingCycle, accountId);
+        return true;
+      }
+      if (bridge.launchPlayPurchase) {
+        bridge.launchPlayPurchase(productId, billingCycle);
+        return true;
+      }
+    } catch {
+      return false;
     }
-    if (bridge.launchPlayPurchase) {
-      bridge.launchPlayPurchase(productId, billingCycle);
-      return true;
-    }
-  } catch {
-    return false;
+  }
+  if (isDigitalGoodsPlayBillingAvailable()) {
+    const productType: 'subs' | 'inapp' =
+      productId.includes('_sub') || productId.includes('_annual') ? 'subs' : 'inapp';
+    void launchDigitalGoodsPlayPurchase(productId, productType);
+    return true;
   }
   return false;
+}
+
+export function openGooglePlayStoreListing(): void {
+  if (typeof document !== 'undefined') {
+    const a = document.createElement('a');
+    a.href = GOOGLE_PLAY_STORE_LISTING_URL;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
 }
 
 export function triggerNativeRewardedAd(rewardSlot = 'pro_boost'): boolean {

@@ -1275,10 +1275,10 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                     className="mt-2.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white"
                     style={{ textWrap: 'balance' }}
                   >
-                    Live multiplayer servers, community plugins, and zero-fee direct payments.
+                    Live multiplayer servers, all 14 Google Workspace apps, and Lyria 3 AI songs.
                   </h2>
                   <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                    ApexNova AI extends far beyond solo chat—connecting live friend rooms with @apex co-hosting, sandboxed developer plugins, custom AI assistants, and verified 0%-fee UPI &amp; Web3 wallet settlement.
+                    ApexNova AI extends far beyond solo chat—connecting live friend rooms with @apex co-hosting, all 14 Google Workspace apps (Drive, Gmail, Sheets, Docs, Calendar, Meet &amp; more), full-song Google Lyria 3 music generation, sandboxed plugins, and verified Google Play Billing.
                   </p>
                 </MotionFadeIn>
 
@@ -1333,19 +1333,19 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   <MotionFadeIn delay={0.08} className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-white dark:bg-[#0A1122] p-5 sm:p-6 flex flex-col gap-5">
                     <SafeFigureImage
                       src={cryptoSecurityImg}
-                      alt="Precision milled titanium and smoked-glass security vault representing APEXNOVA 2FA auto-logout, UPI 0% fee vault, and Web3 crypto wallet integration"
+                      alt="Precision milled titanium and smoked-glass security vault representing APEXNOVA 2FA auto-logout, Google Play Billing verification, and RAM-only Google Workspace OAuth security"
                       aspectClass="aspect-[4/3]"
                     />
                     <div className="space-y-2.5">
                       <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#1D64E8] dark:text-[#68A2FF] uppercase tracking-[0.16em]">
                         <Wallet className="w-4 h-4" />
-                        <span>Hardened 2FA · 0%-Fee UPI &amp; Web3 Crypto</span>
+                        <span>Google Play Billing · 14 Workspace Apps · 2FA Vault</span>
                       </div>
                       <h3 className="font-display text-xl sm:text-2xl font-bold text-slate-950 dark:text-white">
-                        Zero-platform-fee UPI &amp; MetaMask/WalletConnect ledger with instant 2FA auto-logout.
+                        Verified Google Play Billing, RAM-only Workspace OAuth &amp; instant 2FA protection.
                       </h3>
                       <p className="text-sm text-slate-600 dark:text-[#9AA9C6] leading-relaxed">
-                        Instant verified UPI &amp; Google Play checkout for Pro, Ultra, and Sovereign plans alongside encrypted local/cloud sync and full privacy controls.
+                        Every subscription is billed securely via Google Play Billing with server-side receipt verification, alongside encrypted API key vaults, offline PBKDF2 security, and Sovereign Max commercial rights for Lyria 3 AI songs.
                       </p>
                     </div>
                   </MotionFadeIn>
@@ -1440,8 +1440,8 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                       },
                       {
                         kind: 'vault' as HardwareSpriteKind,
-                        title: 'PostgreSQL Cloud Ledger',
-                        detail: 'Persistent user rewards, multiplayer servers, announcements, and unified UPI + Web3 transaction audit history.',
+                        title: 'Google Play & Cloud Ledger',
+                        detail: 'Verified Google Play Billing entitlements, multiplayer servers, Creator Studio moderation, and encrypted API vaults.',
                       },
                     ]
                   ).map((card, idx) => (

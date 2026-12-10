@@ -29,6 +29,7 @@ import {
   Megaphone,
   MessageSquare,
   MessageSquarePlus,
+  Music,
   Palette,
   Pencil,
   Pin,
@@ -147,6 +148,8 @@ interface SidebarProps {
   onToggleOfflineMode?: () => void;
   onRestartApp?: () => void;
   onOpenShootingStar3D?: () => void;
+  onOpenGoogleWorkspace?: () => void;
+  onOpenSongStudio?: () => void;
   effectiveOffline?: boolean;
 }
 
@@ -223,6 +226,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenMapsExplorer,
   onOpenFinancials,
   installedPluginsCount = 0,
+  onOpenGoogleWorkspace,
+  onOpenSongStudio,
   onOpenMediaStudio,
   onOpenGoalWorkflow,
   onOpenDeleteData,
@@ -399,6 +404,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
         iconColor: 'text-violet-500',
         onClick: () => runAndClose(onOpenVisualStudio),
       },
+      ...(onOpenSongStudio
+        ? [
+            {
+              id: 'song_studio',
+              label: 'AI Song Studio (Lyria 3)',
+              description: 'Full songs with vocals & lyrics (Suno/Flow grade)',
+              icon: Music,
+              iconColor: 'text-pink-500',
+              badge: 'Lyria 3',
+              onClick: () => runAndClose(onOpenSongStudio),
+            },
+          ]
+        : []),
+      ...(onOpenGoogleWorkspace
+        ? [
+            {
+              id: 'google_workspace_hub',
+              label: 'Google Workspace (14 Apps)',
+              description: 'Drive, Gmail, Docs, Sheets, Calendar, Meet & more',
+              icon: LayoutGrid,
+              iconColor: 'text-emerald-500',
+              badge: '14 Apps',
+              onClick: () => runAndClose(onOpenGoogleWorkspace),
+            },
+          ]
+        : []),
       {
         id: 'studio_ide',
         label: 'Studio IDE',
@@ -835,6 +866,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onOpenTermsPage,
     onOpenTrustCentre,
     onOpenVisualStudio,
+    onOpenSongStudio,
+    onOpenGoogleWorkspace,
     onOpenWebsite,
     onOpenWorkspace,
     onRestartApp,
