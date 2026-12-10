@@ -290,12 +290,12 @@ export const PLAN_COMPARISON_ROWS: PlanComparisonRow[] = [
     feature: 'Unlocked ApexNova AI Engines',
     category: 'Core Intelligence',
     values: {
-      free: '5 Core Fast Engines',
-      starter: '7 (+ Coder Pro & Scholar)',
-      plus: '8 (+ Data Quant)',
-      pro: '9 (+ ApexNova 4 Deep)',
-      ultra: '10 (+ Horizon Labs)',
-      sovereign: 'All Public + Day-0 Omega',
+      free: 'ApexNova Auto + Free Core + All :free Models',
+      starter: '+ Pulse Mini, Titan 70B, CodeSmith 32B & Coder Pro',
+      plus: '+ Flash 2.5 (1M Vision), Forge V3 & Data Quant',
+      pro: '+ DeepThink R1, Logic Mini & ApexNova 4 Deep',
+      ultra: '+ Architect 4, Pro 2.5, Pulse Omni & Horizon Labs',
+      sovereign: 'ApexNova Max (All 474 Models Auto-Switch) + Opus',
     },
   },
   {

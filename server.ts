@@ -59,8 +59,12 @@ import {
   validatePersonalOpenRouterKeyOnServer,
 } from './server/byokOpenRouterProxy.ts';
 import {
+  APEXNOVA_OMNI_OPENROUTER_MODELS,
+  brandApexNovaOpenRouterName,
+  classifyOpenRouterModelMinTier,
   fetchLiveOpenRouterCatalog,
   getOwnerOpenRouterApiKey,
+  isOwnerSecondaryOpenRouterConfigured,
   sanitizeOpenRouterErrorMessage,
 } from './server/providers/openRouterProvider.ts';
 import {
@@ -815,7 +819,7 @@ async function startServer() {
     const includeOwnerModels = Boolean(
       (authUser?.email && isOwnerAdminEmail(authUser.email)) || founderCodeUnlocked
     );
-    const allModels = getAllModels();
+    const allModels = getAllModels(includeOwnerModels);
     res.json({
       primaryProvider: 'openrouter',
       providers: getAllProviderStatuses(includeOwnerModels),
@@ -837,7 +841,7 @@ async function startServer() {
     const includeOwnerModels = Boolean(
       (authUser?.email && isOwnerAdminEmail(authUser.email)) || founderCodeUnlocked
     );
-    const allModels = getAllModels();
+    const allModels = getAllModels(includeOwnerModels);
     res.json({
       ok: true,
       primaryProvider: 'openrouter',
@@ -845,35 +849,76 @@ async function startServer() {
     });
   });
 
-  // Live OpenRouter Model Catalogue (fetched & cached from OpenRouter API with curated fallback & capability metadata)
+  // Live OpenRouter Model Catalogue (fetched & cached from OpenRouter API with ApexNova branding, Omni models & tier metadata)
   app.get('/api/openrouter/models', async (req, res) => {
     res.setHeader('Cache-Control', 'private, max-age=120');
     try {
+      const authUser = req.headers.authorization
+        ? await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null)
+        : null;
+      const founderUnlocked = isVerifiedFounderCodeRequest({
+        cookie: req.headers.cookie,
+        founderTokenHeader:
+          typeof req.headers['x-apex-founder-token'] === 'string'
+            ? req.headers['x-apex-founder-token']
+            : undefined,
+      });
+      const isOwner = Boolean((authUser?.email && isOwnerAdminEmail(authUser.email)) || founderUnlocked);
       const force = req.query.refresh === '1' || req.query.refresh === 'true';
       const catalog = await fetchLiveOpenRouterCatalog(force);
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
       const capability =
         typeof req.query.capability === 'string' ? req.query.capability.trim().toLowerCase() : '';
 
-      let models = catalog.models.map((m) => ({
-        id: m.id,
-        provider: 'openrouter' as const,
-        label: m.name,
-        shortLabel: m.name.replace(/\s*\(via OpenRouter\)\s*/i, '').slice(0, 28),
-        tagline: `${m.providerSlug} · ${m.isFree ? 'Free tier' : 'OpenRouter'}`,
-        description: m.description,
-        available: true,
-        supportsStreaming: true,
-        supportsSearch: false,
-        supportsVision: m.supportsVision,
-        supportsTools: m.supportsTools,
-        supportsReasoning: m.supportsReasoning,
-        supportsImageGen: m.supportsImageGen,
-        contextLength: m.contextLength,
-        isFreeTier: m.isFree,
-        category: m.supportsReasoning ? ('reasoning' as const) : ('flagship' as const),
-        speedLabel: m.isFree ? 'FREE' : m.supportsReasoning ? 'REASON' : 'OR',
-      }));
+      const omniEntries = APEXNOVA_OMNI_OPENROUTER_MODELS.filter(
+        (m) => isOwner || m.id !== 'apexnova/max-2'
+      );
+      const combined = [...omniEntries, ...catalog.models];
+
+      let models = combined.map((m) => {
+        const branded = brandApexNovaOpenRouterName(m.id, m.name);
+        const minTier = classifyOpenRouterModelMinTier(m);
+        const isOwnerOnly = m.id === 'apexnova/max-2';
+        const isOmni = m.id === 'apexnova/max' || m.id === 'apexnova/max-2';
+        return {
+          id: m.id,
+          provider: 'openrouter' as const,
+          label: branded.label,
+          shortLabel: branded.shortLabel,
+          tagline: isOmni
+            ? isOwnerOnly
+              ? 'Founder-Only · All 474 Models OP Omni'
+              : 'Sovereign Max · All 474 Models Auto-Switch'
+            : `${m.providerSlug} · ${m.isFree ? 'Free tier' : `${minTier.toUpperCase()} tier`}`,
+          description: m.description,
+          available: true,
+          supportsStreaming: true,
+          supportsSearch: false,
+          supportsVision: m.supportsVision,
+          supportsTools: m.supportsTools,
+          supportsReasoning: m.supportsReasoning,
+          supportsImageGen: m.supportsImageGen,
+          contextLength: m.contextLength,
+          isFreeTier: m.isFree,
+          minTier,
+          ownerOnly: isOwnerOnly ? true : undefined,
+          earlyAccess: isOmni ? true : undefined,
+          category: isOmni
+            ? ('pinnacle' as const)
+            : m.supportsReasoning
+            ? ('reasoning' as const)
+            : ('flagship' as const),
+          speedLabel: isOwnerOnly
+            ? 'OP'
+            : m.id === 'apexnova/max'
+            ? 'OMNI'
+            : m.isFree
+            ? 'FREE'
+            : m.supportsReasoning
+            ? 'REASON'
+            : 'PRO',
+        };
+      });
 
       if (q) {
         models = models.filter(
@@ -895,11 +940,15 @@ async function startServer() {
       } else if (capability === 'coding') {
         models = models.filter(
           (m) =>
+            m.id === 'apexnova/max' ||
+            m.id === 'apexnova/max-2' ||
             /code|coder|sonnet|gpt-4o|gpt-5|deepseek|qwen|claude/i.test(`${m.id} ${m.label} ${m.description}`)
         );
       } else if (capability === 'fast') {
         models = models.filter(
           (m) =>
+            m.id === 'apexnova/max' ||
+            m.id === 'apexnova/max-2' ||
             m.id === 'openrouter/auto' ||
             /flash|mini|haiku|instant|fast|8b|scout|llama/i.test(`${m.id} ${m.label}`)
         );
@@ -1091,6 +1140,7 @@ async function startServer() {
           guestConfigured: openrouterGuestConfigured || geminiGuestConfigured,
           openaiGuestConfigured,
           ownerOpenRouterConfigured: Boolean(getOwnerOpenRouterApiKey()),
+          ownerSecondaryOpenRouterConfigured: isOwnerSecondaryOpenRouterConfigured(),
           founderCodeConfigured: isFounderCodeConfigured(),
           founderCodeCanClaim: canClaimStandaloneFounderCode(),
           founderCodeUnlocked,

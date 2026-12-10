@@ -3069,9 +3069,15 @@ export default function App() {
     if (selectedModel.includes('/')) {
       const tail = selectedModel.split('/').pop() || selectedModel;
       const pretty =
-        selectedModel === 'openrouter/auto'
-          ? 'OpenRouter Auto'
-          : tail.replace(/:free$/, '').replace(/[-_]/g, ' ');
+        selectedModel === 'apexnova/max-2'
+          ? 'ApexNova Max 2'
+          : selectedModel === 'apexnova/max'
+          ? 'ApexNova Max'
+          : selectedModel === 'openrouter/auto'
+          ? 'ApexNova Auto'
+          : selectedModel === 'openrouter/free'
+          ? 'ApexNova Free Core'
+          : `ApexNova · ${tail.replace(/:free$/, '').replace(/[-_]/g, ' ')}`;
       return {
         id: selectedModel,
         provider: 'openrouter' as const,
@@ -8567,6 +8573,7 @@ export default function App() {
           providers={providers}
           models={models}
           isOwner={isFounderSession}
+          currentTier={userEntitlement?.tier ?? 'free'}
           hasOpenRouterByok={openrouterAccessChoice === 'personal_key' && Boolean(openrouterKeyMasked)}
           hasGeminiByok={aiAccessMode === 'personal_key' && Boolean(personalKeyMasked)}
           hasOpenAIByok={openaiAccessChoice === 'personal_key' && Boolean(openaiKeyMasked)}
@@ -8574,6 +8581,9 @@ export default function App() {
           maskedGeminiKey={personalKeyMasked}
           maskedOpenAIKey={openaiKeyMasked}
           guestQuota={guestQuota}
+          onOpenShop={() => {
+            setShopOpen(true);
+          }}
           onSelectProviderAndModel={(nextProvider, nextModelId) => {
             setSelectedProvider(nextProvider);
             setSelectedModel(nextModelId);
@@ -8609,7 +8619,7 @@ export default function App() {
 
         <ConnectOpenRouterKeyModal
           open={openrouterKeyModalOpen}
-          modelLabel={activeModelObj.label || 'OpenRouter Auto'}
+          modelLabel={activeModelObj.label || 'ApexNova Auto'}
           guestQuota={guestQuota}
           hasExistingKey={openrouterAccessChoice === 'personal_key' && Boolean(openrouterKeyMasked)}
           maskedExistingKey={openrouterKeyMasked}

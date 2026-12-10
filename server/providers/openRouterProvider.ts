@@ -30,21 +30,57 @@ export interface OpenRouterCatalogModel {
   providerSlug: string;
 }
 
-export function getOwnerOpenRouterApiKey(): string {
-  return (
-    process.env.MY_OPENROUTER_API_KEY?.trim() ||
-    process.env.OPENROUTER_API_KEY?.trim() ||
-    ''
-  );
+export interface OwnerOpenRouterKeySlot {
+  slot: 'primary' | 'secondary';
+  envName: 'MY_OPENROUTER_API_KEY' | 'OPENROUTER_API_KEY';
+  key: string;
 }
+
+const OWNER_KEY_COOLDOWN_MS = 10 * 60 * 1000;
+const ownerKeyCooldownUntil = new Map<'primary' | 'secondary', number>();
 
 export function getGuestOpenRouterApiKey(): string {
   // HARD SECURITY BOUNDARY: Never fall back to MY_OPENROUTER_API_KEY or OPENROUTER_API_KEY!
   return process.env.GUEST_OPENROUTER_API_KEY?.trim() || '';
 }
 
+export function getOwnerOpenRouterApiKeyChain(): OwnerOpenRouterKeySlot[] {
+  const guestKey = getGuestOpenRouterApiKey();
+  const primary = process.env.MY_OPENROUTER_API_KEY?.trim() || '';
+  const secondary = process.env.OPENROUTER_API_KEY?.trim() || '';
+  const chain: OwnerOpenRouterKeySlot[] = [];
+
+  if (primary.length >= 16 && primary !== guestKey) {
+    chain.push({ slot: 'primary', envName: 'MY_OPENROUTER_API_KEY', key: primary });
+  }
+  if (
+    secondary.length >= 16 &&
+    secondary !== guestKey &&
+    !chain.some((entry) => entry.key === secondary)
+  ) {
+    chain.push({
+      slot: chain.length === 0 ? 'primary' : 'secondary',
+      envName: 'OPENROUTER_API_KEY',
+      key: secondary,
+    });
+  }
+  return chain;
+}
+
+export function getOwnerOpenRouterApiKey(): string {
+  const chain = getOwnerOpenRouterApiKeyChain();
+  if (chain.length === 0) return '';
+  const now = Date.now();
+  const active = chain.find((entry) => now >= (ownerKeyCooldownUntil.get(entry.slot) ?? 0));
+  return (active || chain[0]).key;
+}
+
 export function isOwnerOpenRouterConfigured(): boolean {
-  return getOwnerOpenRouterApiKey().length >= 16;
+  return getOwnerOpenRouterApiKeyChain().length > 0;
+}
+
+export function isOwnerSecondaryOpenRouterConfigured(): boolean {
+  return getOwnerOpenRouterApiKeyChain().length >= 2;
 }
 
 export function isGuestOpenRouterConfigured(): boolean {
@@ -108,6 +144,107 @@ export function sanitizeOpenRouterErrorMessage(raw: string, extraSecretToRedact?
   return cleaned.slice(0, 300) || 'OpenRouter could not complete this request right now.';
 }
 
+const APEXNOVA_OPENROUTER_BRAND_MAP: Record<string, { label: string; shortLabel: string }> = {
+  'apexnova/max': { label: 'ApexNova Max · 474-Model Omni', shortLabel: 'ApexNova Max' },
+  'apexnova/max-2': { label: 'ApexNova Max 2 · Founder OP', shortLabel: 'ApexNova Max 2' },
+  'openrouter/auto': { label: 'ApexNova Auto', shortLabel: 'ApexNova Auto' },
+  'openrouter/free': { label: 'ApexNova Free Core', shortLabel: 'ApexNova Free' },
+  'google/gemini-2.5-flash': { label: 'ApexNova Flash 2.5', shortLabel: 'ApexNova Flash 2.5' },
+  'google/gemini-2.5-pro': { label: 'ApexNova Pro 2.5', shortLabel: 'ApexNova Pro 2.5' },
+  'google/gemini-2.0-flash-001': { label: 'ApexNova Swift 2.0', shortLabel: 'ApexNova Swift' },
+  'openai/gpt-4o-mini': { label: 'ApexNova Pulse Mini', shortLabel: 'ApexNova Pulse Mini' },
+  'openai/gpt-4o': { label: 'ApexNova Pulse Omni', shortLabel: 'ApexNova Pulse' },
+  'openai/o3-mini': { label: 'ApexNova Logic Mini', shortLabel: 'ApexNova Logic' },
+  'anthropic/claude-sonnet-4': { label: 'ApexNova Architect 4', shortLabel: 'ApexNova Architect' },
+  'anthropic/claude-3.7-sonnet': { label: 'ApexNova Studio 3.7', shortLabel: 'ApexNova Studio' },
+  'anthropic/claude-opus-4': { label: 'ApexNova Sovereign Opus', shortLabel: 'ApexNova Opus' },
+  'deepseek/deepseek-chat-v3-0324': { label: 'ApexNova Forge V3', shortLabel: 'ApexNova Forge V3' },
+  'deepseek/deepseek-r1': { label: 'ApexNova DeepThink R1', shortLabel: 'ApexNova Think R1' },
+  'meta-llama/llama-3.3-70b-instruct': { label: 'ApexNova Titan 70B', shortLabel: 'ApexNova Titan 70B' },
+  'qwen/qwen-2.5-coder-32b-instruct': { label: 'ApexNova CodeSmith 32B', shortLabel: 'ApexNova CodeSmith' },
+};
+
+export type OpenRouterMinTier = 'free' | 'starter' | 'plus' | 'pro' | 'ultra' | 'sovereign';
+
+export function classifyOpenRouterModelMinTier(m: OpenRouterCatalogModel): OpenRouterMinTier {
+  const id = m.id.toLowerCase();
+  if (id === 'apexnova/max' || id === 'apexnova/max-2') return 'sovereign';
+  if (id === 'openrouter/auto' || id === 'openrouter/free' || m.isFree) return 'free';
+  if (/opus|o1-pro|o3-pro|gpt-5|405b|max-2|sovereign/i.test(id)) return 'sovereign';
+  if (/claude-sonnet-4|claude-3\.7|gemini-2\.5-pro|gpt-4o(?!-mini)|grok-3|mistral-large/i.test(id)) {
+    return 'ultra';
+  }
+  if (/deepseek-r1|o3-mini|o1-mini|qwq|reasoner|claude-3\.5-sonnet/i.test(id)) return 'pro';
+  if (/gemini-2\.5-flash|deepseek-chat-v3|deepseek-v3|sonnet/i.test(id)) return 'plus';
+  if (/gpt-4o-mini|llama-3\.3-70b|qwen-2\.5-coder|flash|haiku|mini/i.test(id)) return 'starter';
+
+  const price = m.promptPricePerMillion ?? 0;
+  if (price >= 8) return 'sovereign';
+  if (price >= 2.5) return 'ultra';
+  if (price >= 0.8) return 'pro';
+  if (price >= 0.25) return 'plus';
+  return 'starter';
+}
+
+export const APEXNOVA_OMNI_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
+  {
+    id: 'apexnova/max',
+    name: 'ApexNova Max · 474-Model Omni',
+    description:
+      'Sovereign Max omni-engine uniting all 474 OpenRouter models — auto-switches live between image, vision, coding, deep reasoning, creative, and speed models based on your task.',
+    contextLength: 1_048_576,
+    supportsVision: true,
+    supportsTools: true,
+    supportsReasoning: true,
+    supportsImageGen: true,
+    isFree: false,
+    promptPricePerMillion: null,
+    completionPricePerMillion: null,
+    providerSlug: 'apexnova',
+  },
+  {
+    id: 'apexnova/max-2',
+    name: 'ApexNova Max 2 · Founder OP',
+    description:
+      'Founder-exclusive overpowered 474-model omni-engine with frontier Opus/R1/Pro priority, deep multi-step verification, and automatic dual Owner OpenRouter key failover.',
+    contextLength: 1_048_576,
+    supportsVision: true,
+    supportsTools: true,
+    supportsReasoning: true,
+    supportsImageGen: true,
+    isFree: false,
+    promptPricePerMillion: null,
+    completionPricePerMillion: null,
+    providerSlug: 'apexnova',
+  },
+];
+
+export function brandApexNovaOpenRouterName(
+  modelId: string,
+  rawName: string
+): { label: string; shortLabel: string } {
+  const cleanId = (modelId || '').trim();
+  const mapped = APEXNOVA_OPENROUTER_BRAND_MAP[cleanId];
+  if (mapped) return mapped;
+
+  const cleanedRaw = (rawName || cleanId)
+    .replace(/\s*\(via OpenRouter\)\s*/gi, '')
+    .replace(/^[^:]{2,28}:\s*/, '')
+    .trim();
+
+  if (/^apexnova\b/i.test(cleanedRaw)) {
+    return {
+      label: cleanedRaw,
+      shortLabel: cleanedRaw.slice(0, 26).trim(),
+    };
+  }
+
+  const label = `ApexNova · ${cleanedRaw || cleanId}`;
+  const shortBase = cleanedRaw.replace(/\s*\(free\)\s*$/i, '').trim() || cleanId.split('/').pop() || cleanId;
+  const shortLabel = `ApexNova ${shortBase}`.slice(0, 26).trim();
+  return { label, shortLabel };
+}
+
 /**
  * Reliable curated top picks used immediately on boot and as resilient fallback
  * whenever the live OpenRouter /models catalogue is still loading or unreachable.
@@ -115,8 +252,8 @@ export function sanitizeOpenRouterErrorMessage(raw: string, extraSecretToRedact?
 export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   {
     id: 'openrouter/auto',
-    name: 'OpenRouter Auto (Smart Best Model)',
-    description: 'Automatically picks the fastest, highest-accuracy available model via OpenRouter.',
+    name: 'ApexNova Auto',
+    description: 'ApexNova smart router that automatically picks the fastest, highest-accuracy available engine.',
     contextLength: 200_000,
     supportsVision: true,
     supportsTools: true,
@@ -129,8 +266,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'google/gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash (via OpenRouter)',
-    description: 'Ultra-fast multimodal reasoning, coding, and 1M-token context via OpenRouter.',
+    name: 'ApexNova Flash 2.5',
+    description: 'Ultra-fast ApexNova multimodal reasoning, coding, and 1M-token context via OpenRouter.',
     contextLength: 1_048_576,
     supportsVision: true,
     supportsTools: true,
@@ -143,8 +280,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'openai/gpt-4o-mini',
-    name: 'GPT-4o Mini (via OpenRouter)',
-    description: 'Fast, accurate everyday intelligence with vision and tool calling via OpenRouter.',
+    name: 'ApexNova Pulse Mini',
+    description: 'Fast, accurate everyday ApexNova intelligence with vision and tool calling via OpenRouter.',
     contextLength: 128_000,
     supportsVision: true,
     supportsTools: true,
@@ -157,8 +294,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'anthropic/claude-sonnet-4',
-    name: 'Claude Sonnet 4 (via OpenRouter)',
-    description: 'Flagship coding, architecture, and nuanced writing model via OpenRouter.',
+    name: 'ApexNova Architect 4',
+    description: 'Flagship ApexNova coding, architecture, and nuanced writing model via OpenRouter.',
     contextLength: 200_000,
     supportsVision: true,
     supportsTools: true,
@@ -171,8 +308,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'deepseek/deepseek-chat-v3-0324',
-    name: 'DeepSeek V3 (via OpenRouter)',
-    description: 'High-accuracy coding, math, and technical reasoning at low latency.',
+    name: 'ApexNova Forge V3',
+    description: 'High-accuracy ApexNova coding, math, and technical reasoning at low latency.',
     contextLength: 163_840,
     supportsVision: false,
     supportsTools: true,
@@ -185,8 +322,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'deepseek/deepseek-r1',
-    name: 'DeepSeek R1 Reasoning (via OpenRouter)',
-    description: 'Deep step-by-step STEM, math, and complex logic reasoning via OpenRouter.',
+    name: 'ApexNova DeepThink R1',
+    description: 'Deep step-by-step ApexNova STEM, math, and complex logic reasoning via OpenRouter.',
     contextLength: 163_840,
     supportsVision: false,
     supportsTools: false,
@@ -199,8 +336,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'meta-llama/llama-3.3-70b-instruct',
-    name: 'Llama 3.3 70B Instruct (via OpenRouter)',
-    description: 'Fast open-weights general intelligence & instruction following via OpenRouter.',
+    name: 'ApexNova Titan 70B',
+    description: 'Fast open-weights ApexNova general intelligence & instruction following via OpenRouter.',
     contextLength: 131_072,
     supportsVision: false,
     supportsTools: true,
@@ -213,8 +350,8 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'qwen/qwen-2.5-coder-32b-instruct',
-    name: 'Qwen 2.5 Coder 32B (via OpenRouter)',
-    description: 'Specialized software engineering, debugging, and code generation via OpenRouter.',
+    name: 'ApexNova CodeSmith 32B',
+    description: 'Specialized ApexNova software engineering, debugging, and code generation via OpenRouter.',
     contextLength: 32_768,
     supportsVision: false,
     supportsTools: true,
@@ -227,7 +364,7 @@ export const CURATED_OPENROUTER_MODELS: OpenRouterCatalogModel[] = [
   },
   {
     id: 'openrouter/free',
-    name: 'OpenRouter Free Router',
+    name: 'ApexNova Free Core',
     description: 'Automatically routes to live free-tier OpenRouter models with zero credit spend.',
     contextLength: 128_000,
     supportsVision: false,
@@ -415,22 +552,34 @@ export function catalogModelToDefinition(
   if (m.isFree) caps.push('Free');
   if (caps.length === 0) caps.push('Streaming');
 
-  const shortName =
-    m.name.length > 26
-      ? m.name.replace(/\s*\(via OpenRouter\)/i, '').slice(0, 26).trim()
-      : m.name.replace(/\s*\(via OpenRouter\)/i, '');
+  const branded = brandApexNovaOpenRouterName(m.id, m.name);
+  const minTier = classifyOpenRouterModelMinTier(m);
+  const isOwnerOnly = m.id === 'apexnova/max-2';
+  const isOmni = m.id === 'apexnova/max' || m.id === 'apexnova/max-2';
 
   return {
     id: m.id,
     provider: 'openrouter',
-    label: m.name,
-    shortLabel: shortName || m.id,
+    label: branded.label,
+    shortLabel: branded.shortLabel || m.id,
     description: m.description,
-    capabilities: caps.slice(0, 4),
-    tier: 'free',
-    category: 'openrouter',
-    minTier: 'free',
-    speedLabel: m.isFree ? 'FREE' : m.supportsReasoning ? 'SMART' : 'FAST',
+    capabilities: isOmni
+      ? ['All 474 Models', 'Auto-Switch', 'Vision + Code', isOwnerOnly ? 'Founder OP' : 'Sovereign Max']
+      : caps.slice(0, 4),
+    tier: minTier === 'free' ? 'free' : 'paid',
+    category: isOmni ? 'pinnacle' : 'openrouter',
+    minTier,
+    ownerOnly: isOwnerOnly ? true : undefined,
+    earlyAccess: isOmni ? true : undefined,
+    speedLabel: isOwnerOnly
+      ? 'OP'
+      : m.id === 'apexnova/max'
+      ? 'OMNI'
+      : m.isFree
+      ? 'FREE'
+      : m.supportsReasoning
+      ? 'SMART'
+      : 'FAST',
     available: true,
     requiresNote,
     contextLength: m.contextLength,
@@ -445,6 +594,7 @@ export function catalogModelToDefinition(
 export function isOpenRouterModelId(modelId: string): boolean {
   const clean = (modelId || '').trim();
   if (!clean) return false;
+  if (clean === 'apexnova/max' || clean === 'apexnova/max-2') return true;
   if (clean.startsWith('openrouter/')) return true;
   if (clean.includes('/') && !clean.startsWith('http')) return true;
   return false;
@@ -579,26 +729,31 @@ export class OpenRouterProvider implements AIProviderAdapter {
     };
   }
 
-  getModels(): ModelDefinition[] {
+  getModels(includeOwnerModels = false): ModelDefinition[] {
     const guestReady = isGuestOpenRouterConfigured();
     const note = guestReady
-      ? 'Ready via OpenRouter Guest Mode (no key needed) or your own OpenRouter BYOK key'
+      ? 'Ready via ApexNova OpenRouter Guest Mode (no key needed) or your own OpenRouter BYOK key'
       : 'Connect your own OpenRouter API key (BYOK)';
-    return CURATED_OPENROUTER_MODELS.map((m) => catalogModelToDefinition(m, note));
+    const omni = APEXNOVA_OMNI_OPENROUTER_MODELS.filter(
+      (m) => includeOwnerModels || m.id !== 'apexnova/max-2'
+    );
+    return [...omni, ...CURATED_OPENROUTER_MODELS].map((m) => catalogModelToDefinition(m, note));
   }
 
   async streamChat(params: StreamChatParams, callbacks: StreamCallbacks): Promise<void> {
     // STRICT 3-WAY CREDENTIAL RESOLUTION — ZERO MIXING, ZERO OWNER FALLBACK FOR GUESTS!
-    let apiKey = '';
+    // Owner mode supports automatic failover from Primary (`MY_OPENROUTER_API_KEY`) to
+    // Secondary (`OPENROUTER_API_KEY`) if the primary owner key's quota/credits run out.
+    let keyCandidates: Array<{ key: string; slot?: 'primary' | 'secondary' }> = [];
     let credentialMode: 'owner' | 'guest' | 'byok' = 'guest';
 
     if (params.apiKeyOverride && params.apiKeyOverride.trim()) {
-      apiKey = params.apiKeyOverride.trim();
+      keyCandidates = [{ key: params.apiKeyOverride.trim() }];
       credentialMode = 'byok';
     } else if (params.isFounder === true) {
-      apiKey = getOwnerOpenRouterApiKey();
+      const ownerChain = getOwnerOpenRouterApiKeyChain();
       credentialMode = 'owner';
-      if (!apiKey) {
+      if (ownerChain.length === 0) {
         callbacks.onError(
           new Error(
             'Owner OpenRouter key (MY_OPENROUTER_API_KEY / OPENROUTER_API_KEY) is not configured in server secrets. Switch to Gemini or OpenAI, or add the secret.'
@@ -606,12 +761,16 @@ export class OpenRouterProvider implements AIProviderAdapter {
         );
         return;
       }
+      const now = Date.now();
+      const healthy = ownerChain.filter((k) => now >= (ownerKeyCooldownUntil.get(k.slot) ?? 0));
+      const cooled = ownerChain.filter((k) => now < (ownerKeyCooldownUntil.get(k.slot) ?? 0));
+      keyCandidates = [...healthy, ...cooled].map((k) => ({ key: k.key, slot: k.slot }));
     } else {
       // Guest / non-owner path: EXCLUSIVELY uses GUEST_OPENROUTER_API_KEY.
       // NEVER falls back to MY_OPENROUTER_API_KEY or OPENROUTER_API_KEY!
-      apiKey = getGuestOpenRouterApiKey();
+      const guestKey = getGuestOpenRouterApiKey();
       credentialMode = 'guest';
-      if (!apiKey) {
+      if (!guestKey) {
         callbacks.onError(
           new Error(
             'OpenRouter Guest Mode is not configured on this server right now. Connect your own OpenRouter API key (BYOK), or switch to Gemini Guest or OpenAI Guest.'
@@ -619,26 +778,150 @@ export class OpenRouterProvider implements AIProviderAdapter {
         );
         return;
       }
+      keyCandidates = [{ key: guestKey }];
     }
+
+    let apiKey = keyCandidates[0].key;
+    let activeOwnerSlot = keyCandidates[0].slot;
 
     const requestedModel =
       typeof params.model === 'string' && isOpenRouterModelId(params.model)
         ? params.model.trim()
         : 'openrouter/auto';
 
+    // Strict Founder-only enforcement for ApexNova Max 2
+    if (requestedModel === 'apexnova/max-2' && params.isFounder !== true) {
+      callbacks.onError(
+        new Error('ApexNova Max 2 is an exclusive Founder-only omni-engine. Switch to ApexNova Max or ApexNova Auto.')
+      );
+      return;
+    }
+
+    const isMaxOmni = requestedModel === 'apexnova/max';
+    const isMax2FounderOP = requestedModel === 'apexnova/max-2';
+    const isOmniAutoSwitch = isMaxOmni || isMax2FounderOP || requestedModel === 'openrouter/auto';
+
     // Check model capability metadata (if known from catalog) before building multimodal payload
     const modelMeta = getCachedOpenRouterModelCapabilities(requestedModel);
-    const modelAllowsVision = modelMeta ? modelMeta.supportsVision : requestedModel === 'openrouter/auto';
+    const modelAllowsVision =
+      isOmniAutoSwitch || (modelMeta ? modelMeta.supportsVision : false);
+    const brandedDisplay = brandApexNovaOpenRouterName(requestedModel, modelMeta?.name || requestedModel);
 
     const qi = analyzeQueryIntelligence({
       message: params.message,
       mode: params.mode,
-      performanceMode: params.performanceMode || 'balanced',
+      performanceMode: isMax2FounderOP ? 'deep' : params.performanceMode || 'balanced',
       hasAttachments: params.attachments.length > 0,
       webSearchEnabled: params.webSearchEnabled,
     });
 
-    const systemPrompt = buildOpenRouterSystemPrompt(params, qi.exactVerificationHint ?? undefined);
+    // Dynamic 474-Model Task-Aware Auto-Router for ApexNova Max, ApexNova Max 2 (Founder OP), and Auto
+    const msgLower = params.message.toLowerCase();
+    const hasImageAttachment = (params.attachments || []).some(
+      (a) => a.kind === 'image' && Boolean(a.base64Data)
+    );
+    const wantsImageCreation =
+      /\b(generate|create|make|draw|render|design|paint|illustrate)\b.{0,40}\b(image|picture|photo|artwork|logo|wallpaper|illustration|poster|portrait|icon)\b/i.test(
+        msgLower
+      ) || /\b(image of|picture of|draw me|generate a photo)\b/i.test(msgLower);
+    const wantsCodingOrBuild =
+      params.mode === 'coding' ||
+      qi.needsCodeVerify ||
+      qi.isGameRequest ||
+      qi.isWebBuildRequest ||
+      /\b(3d website|three\.js|webgl|html|react|typescript|python|code|debug|build an app|game|algorithm)\b/i.test(
+        msgLower
+      );
+    const wantsDeepReasoning =
+      params.mode === 'thinking' ||
+      qi.needsMathOrLogicVerify ||
+      qi.tier === 'frontier' ||
+      /\b(prove|theorem|math|calculus|physics|strategy|architecture|analyze deeply|step by step)\b/i.test(
+        msgLower
+      );
+    const wantsCreativeOrMusic =
+      params.mode === 'creative' ||
+      /\b(song|lyrics|poem|story|screenplay|script|novel|creative)\b/i.test(msgLower);
+
+    const resolveOmniModelsToTry = (): { taskLabel: string; models: string[] } => {
+      if (!isMaxOmni && !isMax2FounderOP) {
+        if (requestedModel === 'openrouter/auto') {
+          const taskLabel = wantsImageCreation
+            ? 'Image & Visual Creative Lane'
+            : hasImageAttachment
+            ? 'Vision Inspection Lane'
+            : wantsCodingOrBuild
+            ? 'Coding & Engineering Lane'
+            : wantsDeepReasoning
+            ? 'Reasoning & STEM Lane'
+            : 'Smart Auto-Router';
+          return { taskLabel, models: ['openrouter/auto', 'openrouter/free'] };
+        }
+        return { taskLabel: brandedDisplay.shortLabel, models: [requestedModel] };
+      }
+
+      const livePool = cachedLiveCatalog || CURATED_OPENROUTER_MODELS;
+      const liveImageModel = livePool.find((m) => m.supportsImageGen)?.id;
+      const liveVisionModel = livePool.find((m) => m.supportsVision && m.id !== 'openrouter/auto')?.id;
+
+      if (wantsImageCreation) {
+        const chain = [
+          ...(liveImageModel ? [liveImageModel] : []),
+          isMax2FounderOP ? 'google/gemini-2.5-pro' : 'google/gemini-2.5-flash',
+          'openai/gpt-4o',
+          'openrouter/auto',
+          'openrouter/free',
+        ];
+        return { taskLabel: 'Auto-Switched · Image & Visual Creation Engine', models: Array.from(new Set(chain)) };
+      }
+      if (hasImageAttachment) {
+        const chain = [
+          isMax2FounderOP ? 'google/gemini-2.5-pro' : 'google/gemini-2.5-flash',
+          'openai/gpt-4o',
+          ...(liveVisionModel ? [liveVisionModel] : []),
+          'openrouter/auto',
+          'openrouter/free',
+        ];
+        return { taskLabel: 'Auto-Switched · Multimodal Vision Engine', models: Array.from(new Set(chain)) };
+      }
+      if (wantsCodingOrBuild) {
+        const chain = isMax2FounderOP
+          ? ['anthropic/claude-opus-4', 'anthropic/claude-sonnet-4', 'deepseek/deepseek-chat-v3-0324', 'openrouter/auto', 'openrouter/free']
+          : ['anthropic/claude-sonnet-4', 'deepseek/deepseek-chat-v3-0324', 'qwen/qwen-2.5-coder-32b-instruct', 'openrouter/auto', 'openrouter/free'];
+        return { taskLabel: 'Auto-Switched · Flagship Engineering & Code Engine', models: chain };
+      }
+      if (wantsDeepReasoning) {
+        const chain = isMax2FounderOP
+          ? ['deepseek/deepseek-r1', 'anthropic/claude-opus-4', 'google/gemini-2.5-pro', 'openrouter/auto', 'openrouter/free']
+          : ['deepseek/deepseek-r1', 'openai/o3-mini', 'google/gemini-2.5-pro', 'openrouter/auto', 'openrouter/free'];
+        return { taskLabel: 'Auto-Switched · Deep Frontier Reasoning Engine', models: chain };
+      }
+      if (wantsCreativeOrMusic) {
+        const chain = isMax2FounderOP
+          ? ['anthropic/claude-opus-4', 'anthropic/claude-sonnet-4', 'openai/gpt-4o', 'openrouter/auto', 'openrouter/free']
+          : ['anthropic/claude-sonnet-4', 'openai/gpt-4o', 'google/gemini-2.5-flash', 'openrouter/auto', 'openrouter/free'];
+        return { taskLabel: 'Auto-Switched · Flagship Creative & Lyric Engine', models: chain };
+      }
+      const fastChain = isMax2FounderOP
+        ? ['google/gemini-2.5-pro', 'anthropic/claude-sonnet-4', 'openai/gpt-4o', 'openrouter/auto', 'openrouter/free']
+        : ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'openrouter/auto', 'openrouter/free'];
+      return { taskLabel: 'Auto-Switched · 474-Model Omni Intelligence', models: fastChain };
+    };
+
+    const omniPlan = resolveOmniModelsToTry();
+
+    const omniSystemAugment = isMax2FounderOP
+      ? '\n\nAPEXNOVA MAX 2 (FOUNDER OVERDRIVE · 474-MODEL OMNI ENGINE): Deliver maximum depth, rigorous multi-step verification, zero-stub production engineering, and complete clarity.'
+      : isMaxOmni
+      ? '\n\nAPEXNOVA MAX (474-MODEL OMNI ENGINE): Deliver flagship precision, complete runnable artifacts, and task-specialized clarity.'
+      : '';
+    const imageGuidanceNote = wantsImageCreation
+      ? '\n\nIMAGE CREATION NOTE: If the user wants a rendered image file, provide a vivid, studio-grade prompt breakdown or inline high-craft SVG artwork and mention they can also open ApexNova Visual Studio for instant photoreal raster rendering.'
+      : '';
+    const systemPrompt =
+      buildOpenRouterSystemPrompt(params, qi.exactVerificationHint ?? undefined) +
+      omniSystemAugment +
+      imageGuidanceNote;
 
     // Build user content (multimodal parts when model supports vision & images are attached)
     const textSections: string[] = [params.message];
@@ -657,7 +940,7 @@ export class OpenRouterProvider implements AIProviderAdapter {
           });
         } else {
           textSections.push(
-            `\n\n[Note: Image "${att.name}" was attached, but "${requestedModel}" is a text-only model. Mention that the user can switch to a Vision-capable model such as google/gemini-2.5-flash or openai/gpt-4o-mini to inspect the image.]`
+            `\n\n[Note: Image "${att.name}" was attached, but "${brandedDisplay.label}" is a text-only model. Mention that the user can switch to a Vision-capable model such as ApexNova Flash 2.5 or ApexNova Pulse Mini to inspect the image.]`
           );
         }
       }
@@ -679,7 +962,7 @@ export class OpenRouterProvider implements AIProviderAdapter {
           ]
         : textSections.join('');
 
-    const historyLimit = params.performanceMode === 'quick' ? 8 : 16;
+    const historyLimit = isMax2FounderOP ? 24 : isMaxOmni ? 20 : params.performanceMode === 'quick' ? 8 : 16;
     const messages = [
       { role: 'system', content: systemPrompt },
       ...params.history
@@ -696,76 +979,121 @@ export class OpenRouterProvider implements AIProviderAdapter {
     const startedAt = Date.now();
     const appOrigin = (process.env.APP_URL || 'https://apexnova-ai.ai.studio').trim();
 
-    try {
-      callbacks.onStatus?.({
-        label:
-          credentialMode === 'owner'
-            ? `OpenRouter Owner Engine (${requestedModel})`
-            : credentialMode === 'byok'
-            ? `OpenRouter BYOK (${requestedModel})`
-            : `OpenRouter (${requestedModel})`,
-        detail:
-          credentialMode === 'owner'
-            ? 'Private Owner Key · Isolated Session'
-            : credentialMode === 'byok'
-            ? 'Your Personal OpenRouter Key'
-            : 'Guest Mode · Ready',
-      });
-
-      let effectiveModelToCall = requestedModel;
-      let upstream = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
+    const callOpenRouterUpstream = (targetModel: string, keyToUse: string) =>
+      fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${keyToUse}`,
           'HTTP-Referer': appOrigin,
           'X-Title': 'ApexNova AI',
         },
         body: JSON.stringify({
-          model: effectiveModelToCall,
+          model: targetModel,
           messages,
           stream: true,
         }),
         signal: controller.signal,
       });
 
-      // If the active key is on OpenRouter's free tier ($0 paid credit balance) and 'openrouter/auto'
-      // returned HTTP 402, automatically retry ONCE using OpenRouter's official free router ('openrouter/free')
-      // with the EXACT SAME API key (zero key mixing, zero cross-provider switching).
-      if (upstream.status === 402 && effectiveModelToCall === 'openrouter/auto') {
-        await upstream.text().catch(() => '');
-        effectiveModelToCall = 'openrouter/free';
-        callbacks.onStatus?.({
-          label: 'OpenRouter Free Router (openrouter/free)',
-          detail:
-            credentialMode === 'owner'
-              ? 'Private Owner Key · Free-tier auto-routing'
-              : credentialMode === 'byok'
-              ? 'Your OpenRouter Key · Free-tier auto-routing'
-              : 'Guest Mode · Free-tier OpenRouter router',
-        });
-        upstream = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-            'HTTP-Referer': appOrigin,
-            'X-Title': 'ApexNova AI',
-          },
-          body: JSON.stringify({
-            model: effectiveModelToCall,
-            messages,
-            stream: true,
-          }),
-          signal: controller.signal,
-        });
+    try {
+      callbacks.onStatus?.({
+        label:
+          isMax2FounderOP
+            ? `ApexNova Max 2 · ${omniPlan.taskLabel}`
+            : isMaxOmni
+            ? `ApexNova Max · ${omniPlan.taskLabel}`
+            : credentialMode === 'owner'
+            ? `${brandedDisplay.shortLabel} · Owner Engine`
+            : credentialMode === 'byok'
+            ? `${brandedDisplay.shortLabel} · BYOK`
+            : `${brandedDisplay.shortLabel} · ${omniPlan.taskLabel}`,
+        detail:
+          credentialMode === 'owner'
+            ? activeOwnerSlot === 'secondary'
+              ? 'Owner Backup OpenRouter Key · Active'
+              : 'Private Owner Key · Isolated Session'
+            : credentialMode === 'byok'
+            ? 'Your Personal OpenRouter Key'
+            : 'Guest Mode · Ready',
+      });
+
+      const modelsToTry = omniPlan.models;
+
+      let upstream: Response | null = null;
+      let effectiveModelToCall = modelsToTry[0] || 'openrouter/auto';
+      let lastErrStatus = 0;
+      let lastErrText = '';
+
+      outer: for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
+        const candidateModel = modelsToTry[mIdx];
+        if (mIdx > 0 && candidateModel === 'openrouter/free') {
+          callbacks.onStatus?.({
+            label: isMax2FounderOP
+              ? 'ApexNova Max 2 · Free-Tier Engine'
+              : isMaxOmni
+              ? 'ApexNova Max · Free-Tier Engine'
+              : 'ApexNova Free Core',
+            detail:
+              credentialMode === 'owner'
+                ? 'Private Owner Key · Free-tier auto-routing'
+                : credentialMode === 'byok'
+                ? 'Your OpenRouter Key · Free-tier auto-routing'
+                : 'Guest Mode · Free-tier ApexNova router',
+          });
+        }
+
+        for (let kIdx = 0; kIdx < keyCandidates.length; kIdx++) {
+          const candidate = keyCandidates[kIdx];
+          apiKey = candidate.key;
+          activeOwnerSlot = candidate.slot;
+          effectiveModelToCall = candidateModel;
+
+          if (kIdx > 0 && credentialMode === 'owner') {
+            callbacks.onStatus?.({
+              label: `${brandedDisplay.shortLabel} · Backup Key`,
+              detail: 'Primary owner quota reached · Switched to backup OpenRouter key',
+            });
+          }
+
+          const res = await callOpenRouterUpstream(candidateModel, apiKey);
+          if (res.ok && res.body) {
+            upstream = res;
+            break outer;
+          }
+
+          lastErrStatus = res.status;
+          lastErrText = await res.text().catch(() => '');
+
+          const isQuotaOrCreditFailure =
+            res.status === 402 ||
+            res.status === 429 ||
+            res.status === 401 ||
+            res.status === 403 ||
+            /insufficient credits|rate limit|quota|exceeded/i.test(lastErrText);
+
+          // Owner-only failover: mark exhausted owner slot on cooldown and immediately switch to secondary owner key!
+          if (credentialMode === 'owner' && candidate.slot && isQuotaOrCreditFailure && keyCandidates.length > 1) {
+            ownerKeyCooldownUntil.set(candidate.slot, Date.now() + OWNER_KEY_COOLDOWN_MS);
+            continue;
+          }
+
+          // For Omni auto-routing models (ApexNova Max / Max 2 / Auto), fall through cleanly to the next candidate on 402/404/429/503
+          if (isOmniAutoSwitch && (res.status === 402 || res.status === 404 || res.status === 429 || res.status === 502 || res.status === 503)) {
+            break;
+          }
+
+          // For explicitly chosen single models with non-402 errors, stop retrying
+          if (res.status !== 402) {
+            break outer;
+          }
+        }
       }
 
-      if (!upstream.ok || !upstream.body) {
-        const errText = await upstream.text().catch(() => '');
+      if (!upstream || !upstream.ok || !upstream.body) {
         throw new Error(
           sanitizeOpenRouterErrorMessage(
-            `OpenRouter API error (${upstream.status}): ${errText.slice(0, 320)}`,
+            `OpenRouter API error (${lastErrStatus || 502}): ${lastErrText.slice(0, 320)}`,
             apiKey
           )
         );

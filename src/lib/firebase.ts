@@ -12,7 +12,11 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const configuredDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = getFirestore(
+  app,
+  configuredDbId || 'ai-studio-4ead8a4e-8ed0-4089-8387-8c27411e354e'
+);
 export const auth = getAuth(app);
 
 const ACTIVE_AUTH_SESSION_KEY = 'apexnova_explicit_auth_session_v1';
@@ -62,7 +66,10 @@ export const WORKSPACE_SERVICE_SCOPES: Record<WorkspaceServiceId, string[]> = {
     'https://www.googleapis.com/auth/meetings.space.readonly',
   ],
   contacts: ['https://www.googleapis.com/auth/contacts'],
-  picker: ['https://www.googleapis.com/auth/drive.file'],
+  picker: [
+    'https://www.googleapis.com/auth/drive.file',
+    'https://www.googleapis.com/auth/drive.metadata.readonly',
+  ],
   classroom: [
     'https://www.googleapis.com/auth/classroom.courses',
     'https://www.googleapis.com/auth/classroom.coursework.me',
@@ -85,6 +92,7 @@ export const WORKSPACE_CORE_SERVICES: WorkspaceServiceId[] = [
   'classroom',
 ];
 
+// All 13 OAuth-supported Workspace services (Google Keep API requires enterprise domain-wide delegation)
 export const WORKSPACE_ALL_14_SERVICES: WorkspaceServiceId[] = [
   'drive',
   'sheets',
@@ -95,7 +103,6 @@ export const WORKSPACE_ALL_14_SERVICES: WorkspaceServiceId[] = [
   'tasks',
   'chat',
   'forms',
-  'keep',
   'meet',
   'contacts',
   'picker',

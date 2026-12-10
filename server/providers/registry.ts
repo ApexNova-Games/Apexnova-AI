@@ -22,8 +22,12 @@ export function getAllProviderStatuses(isOwner = false): ProviderStatus[] {
   });
 }
 
-export function getAllModels(): ModelDefinition[] {
-  return providers.flatMap((p) => p.getModels());
+export function getAllModels(includeOwnerModels = false): ModelDefinition[] {
+  return [
+    ...openRouterProvider.getModels(includeOwnerModels),
+    ...geminiProvider.getModels(),
+    ...openaiProvider.getModels(),
+  ];
 }
 
 /**

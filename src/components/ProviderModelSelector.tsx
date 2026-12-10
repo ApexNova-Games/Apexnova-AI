@@ -3,9 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   Cpu,
+  Crown,
   Eye,
   KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   Search,
   Shield,
@@ -19,6 +21,26 @@ import type { AIProviderId, ModelDefinition, ProviderStatus } from '../types/ape
 import type { GuestQuotaInfo } from '../lib/aiClient';
 import { fetchOpenRouterCatalog } from '../lib/byokOpenRouterClient';
 
+type SubscriptionTierId = 'free' | 'starter' | 'plus' | 'pro' | 'ultra' | 'sovereign' | 'founder';
+
+const TIER_RANK: Record<SubscriptionTierId, number> = {
+  free: 0,
+  starter: 1,
+  plus: 2,
+  pro: 3,
+  ultra: 4,
+  sovereign: 5,
+  founder: 6,
+};
+
+const TIER_BADGE_LABEL: Record<string, string> = {
+  starter: 'Starter',
+  plus: 'Plus',
+  pro: 'Pro',
+  ultra: 'Ultra',
+  sovereign: 'Max',
+};
+
 interface ProviderModelSelectorProps {
   open: boolean;
   onClose: () => void;
@@ -27,6 +49,7 @@ interface ProviderModelSelectorProps {
   providers: ProviderStatus[];
   models: ModelDefinition[];
   isOwner: boolean;
+  currentTier?: SubscriptionTierId;
   hasOpenRouterByok: boolean;
   hasGeminiByok: boolean;
   hasOpenAIByok: boolean;
@@ -36,12 +59,13 @@ interface ProviderModelSelectorProps {
   guestQuota: GuestQuotaInfo | null;
   onSelectProviderAndModel: (provider: AIProviderId, modelId: string) => void;
   onOpenByokModal: (provider: AIProviderId) => void;
+  onOpenShop?: () => void;
 }
 
 type CatalogFilter = 'all' | 'fast' | 'coding' | 'reasoning' | 'vision' | 'free';
 
 const PROVIDER_TABS: Array<{ id: AIProviderId; label: string; subtitle: string }> = [
-  { id: 'openrouter', label: 'OpenRouter', subtitle: 'Primary · 200+ Models' },
+  { id: 'openrouter', label: 'OpenRouter', subtitle: 'Primary · 474+ Models' },
   { id: 'apexnova', label: 'Gemini', subtitle: 'Google Multimodal' },
   { id: 'openai', label: 'OpenAI', subtitle: 'GPT & Reasoning' },
 ];
@@ -70,6 +94,7 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
   providers,
   models,
   isOwner,
+  currentTier = 'free',
   hasOpenRouterByok,
   hasGeminiByok,
   hasOpenAIByok,
@@ -79,6 +104,7 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
   guestQuota,
   onSelectProviderAndModel,
   onOpenByokModal,
+  onOpenShop,
 }) => {
   const [selectedTab, setSelectedTab] = useState<AIProviderId>(activeProvider);
   const [searchQuery, setSearchQuery] = useState('');
@@ -438,33 +464,76 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
                 tabModels.map((model) => {
                   const isSelected = activeProvider === selectedTab && activeModel === model.id;
                   const ctxLabel = formatContext(model.contextLength);
+                  const requiredTier = (model.minTier || 'free') as SubscriptionTierId;
+                  const userRank = isOwner ? TIER_RANK.founder : TIER_RANK[currentTier] ?? 0;
+                  const requiredRank = TIER_RANK[requiredTier] ?? 0;
+                  const hasActiveByok =
+                    (selectedTab === 'openrouter' && hasOpenRouterByok) ||
+                    (selectedTab === 'apexnova' && hasGeminiByok) ||
+                    (selectedTab === 'openai' && hasOpenAIByok);
+                  const isFounderLocked = Boolean(model.ownerOnly && !isOwner);
+                  const isTierLocked =
+                    isFounderLocked ||
+                    (!isOwner &&
+                      !hasActiveByok &&
+                      requiredRank > userRank &&
+                      !model.isFreeTier);
+                  const isOmni = model.id === 'apexnova/max' || model.id === 'apexnova/max-2';
+                  const tierLabel = TIER_BADGE_LABEL[requiredTier];
                   return (
                     <button
                       key={`${selectedTab}:${model.id}`}
                       type="button"
                       onClick={() => {
+                        if (isFounderLocked) return;
+                        if (isTierLocked && onOpenShop) {
+                          onClose();
+                          onOpenShop();
+                          return;
+                        }
                         onSelectProviderAndModel(selectedTab, model.id);
                         onClose();
                       }}
                       className={`w-full text-left p-3 rounded-xl border transition-all flex items-start justify-between gap-3 ${
                         isSelected
                           ? 'border-[#2E7BFF] bg-[#2E7BFF]/10 dark:bg-[#2E7BFF]/15'
+                          : isOmni
+                          ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/5 via-white to-blue-500/5 dark:from-amber-500/10 dark:via-[#0D1528] dark:to-[#2E7BFF]/10 hover:border-amber-400'
+                          : isTierLocked
+                          ? 'border-slate-200/70 dark:border-[#1A2542]/80 bg-slate-50/70 dark:bg-[#0B1222] opacity-85 hover:border-amber-400/60'
                           : 'border-slate-200/80 dark:border-[#1A2542] bg-white dark:bg-[#0D1528] hover:border-slate-300 dark:hover:border-[#2C406B]'
                       }`}
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {isOmni && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                           <span className="text-xs sm:text-sm font-semibold text-slate-950 dark:text-white truncate">
                             {model.label}
                           </span>
+                          {model.ownerOnly && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                              Founder OP
+                            </span>
+                          )}
+                          {!model.ownerOnly && model.id === 'apexnova/max' && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-600 dark:text-violet-300">
+                              All 474 Auto-Switch
+                            </span>
+                          )}
                           {model.isFreeTier && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
                               Free
                             </span>
                           )}
-                          {model.ownerOnly && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300">
-                              Owner
+                          {!model.ownerOnly && tierLabel && !model.isFreeTier && (
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                                isTierLocked
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  : 'bg-blue-500/15 text-blue-600 dark:text-blue-300'
+                              }`}
+                            >
+                              {isTierLocked ? `Unlock · ${tierLabel}` : tierLabel}
                             </span>
                           )}
                         </div>
@@ -503,6 +572,13 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
                         {isSelected ? (
                           <span className="w-6 h-6 rounded-full bg-[#2E7BFF] text-white inline-flex items-center justify-center">
                             <Check className="w-3.5 h-3.5" />
+                          </span>
+                        ) : isTierLocked ? (
+                          <span
+                            className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-500 inline-flex items-center justify-center"
+                            title="Upgrade in Shop or connect BYOK to unlock"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
                           </span>
                         ) : (
                           <span className="w-6 h-6 rounded-full border border-slate-300 dark:border-[#243459] inline-flex items-center justify-center" />

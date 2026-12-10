@@ -2,6 +2,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GeminiProvider } from '../server/providers/geminiProvider.ts';
 import { OpenAIProvider } from '../server/providers/externalProviders.ts';
 import {
+  APEXNOVA_OMNI_OPENROUTER_MODELS,
+  brandApexNovaOpenRouterName,
+  classifyOpenRouterModelMinTier,
   fetchLiveOpenRouterCatalog,
   isGuestOpenRouterConfigured,
   isOpenRouterModelId,
@@ -105,25 +108,39 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   if (pathname === '/api/openrouter/models') {
     const catalog = await fetchLiveOpenRouterCatalog();
-    const mapped = catalog.models.map((m) => ({
-      id: m.id,
-      provider: 'openrouter' as const,
-      label: m.name,
-      shortLabel: m.name.replace(/\s*\(via OpenRouter\)\s*/i, '').slice(0, 28),
-      tagline: `${m.providerSlug} · ${m.isFree ? 'Free tier' : 'OpenRouter'}`,
-      description: m.description,
-      available: true,
-      supportsStreaming: true,
-      supportsSearch: false,
-      supportsVision: m.supportsVision,
-      supportsTools: m.supportsTools,
-      supportsReasoning: m.supportsReasoning,
-      supportsImageGen: m.supportsImageGen,
-      contextLength: m.contextLength,
-      isFreeTier: m.isFree,
-      category: m.supportsReasoning ? ('reasoning' as const) : ('flagship' as const),
-      speedLabel: m.isFree ? 'FREE' : m.supportsReasoning ? 'REASON' : 'OR',
-    }));
+    const publicOmni = APEXNOVA_OMNI_OPENROUTER_MODELS.filter((m) => m.id !== 'apexnova/max-2');
+    const mapped = [...publicOmni, ...catalog.models].map((m) => {
+      const branded = brandApexNovaOpenRouterName(m.id, m.name);
+      const minTier = classifyOpenRouterModelMinTier(m);
+      const isOmni = m.id === 'apexnova/max';
+      return {
+        id: m.id,
+        provider: 'openrouter' as const,
+        label: branded.label,
+        shortLabel: branded.shortLabel,
+        tagline: isOmni
+          ? 'Sovereign Max · All 474 Models Auto-Switch'
+          : `${m.providerSlug} · ${m.isFree ? 'Free tier' : `${minTier.toUpperCase()} tier`}`,
+        description: m.description,
+        available: true,
+        supportsStreaming: true,
+        supportsSearch: false,
+        supportsVision: m.supportsVision,
+        supportsTools: m.supportsTools,
+        supportsReasoning: m.supportsReasoning,
+        supportsImageGen: m.supportsImageGen,
+        contextLength: m.contextLength,
+        isFreeTier: m.isFree,
+        minTier,
+        earlyAccess: isOmni ? true : undefined,
+        category: isOmni
+          ? ('pinnacle' as const)
+          : m.supportsReasoning
+          ? ('reasoning' as const)
+          : ('flagship' as const),
+        speedLabel: isOmni ? 'OMNI' : m.isFree ? 'FREE' : m.supportsReasoning ? 'REASON' : 'PRO',
+      };
+    });
     return sendJson(res, 200, {
       ok: true,
       source: catalog.source === 'live_openrouter_api' ? 'live' : 'fallback',
