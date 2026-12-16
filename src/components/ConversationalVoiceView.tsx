@@ -8,6 +8,7 @@ import {
   Flame,
   Heart,
   History,
+  Languages,
   Mic,
   MicOff,
   Plus,
@@ -20,6 +21,10 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  cleanSpokenTranscript,
+  type VoiceCleanupMode,
+} from '../lib/voiceCleanup';
 import {
   requestConversationSummary,
   streamChatCompletion,
@@ -164,6 +169,8 @@ interface ConversationalVoiceViewProps {
   onVoiceOpenCouncil?: () => void;
   onVoiceSwitchTheme?: (preset: ThemePresetId) => void;
   onNotify?: (msg: string) => void;
+  voiceCleanupMode?: VoiceCleanupMode;
+  voicePersonalDictionary?: string[];
 }
 
 type VoicePhase = 'idle' | 'listening' | 'thinking' | 'speaking';
@@ -322,10 +329,13 @@ export const ConversationalVoiceView: React.FC<ConversationalVoiceViewProps> = (
   onVoiceOpenCouncil,
   onVoiceSwitchTheme,
   onNotify,
+  voiceCleanupMode = 'smart_cleanup',
+  voicePersonalDictionary = [],
 }) => {
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [personaId, setPersonaId] = useState<string>('natural');
   const [selectedVoice, setSelectedVoice] = useState<VoiceName>(defaultVoice || 'Zephyr');
+  const [translateTargetLang, setTranslateTargetLang] = useState<string>('');
   const [localMood, setLocalMood] = useState<VoiceMood>(voiceMood);
   const [speechRate, setSpeechRate] = useState<VoicePlaybackSpeed>(() =>
     normalizePlaybackSpeed(voicePlaybackSpeed)
@@ -847,7 +857,11 @@ export const ConversationalVoiceView: React.FC<ConversationalVoiceViewProps> = (
 
   const sendUserUtterance = useCallback(
     async (rawText: string) => {
-      const cleaned = rawText.trim();
+      const cleanedResult = cleanSpokenTranscript(rawText, {
+        mode: voiceCleanupMode,
+        personalDictionary: voicePersonalDictionary,
+      });
+      const cleaned = cleanedResult.cleaned.trim();
       if (!cleaned) {
         setPhase('idle');
         return;
@@ -894,6 +908,10 @@ export const ConversationalVoiceView: React.FC<ConversationalVoiceViewProps> = (
         })
       );
 
+      const translateDirective = translateTargetLang
+        ? `LIVE SPEECH TRANSLATOR ACTIVE (gemini-4-live-translate): Translate the user's spoken words accurately and naturally into ${translateTargetLang}. Respond with ONLY the natural spoken translation in ${translateTargetLang}, no brackets or meta commentary.`
+        : `${activePersona.instruction}\n${activeMoodConfig.promptDirective}`;
+
       let fullReply = '';
       try {
         await streamChatCompletion({
@@ -907,8 +925,8 @@ export const ConversationalVoiceView: React.FC<ConversationalVoiceViewProps> = (
           personality: 'balanced',
           responseLength: 'concise',
           responseStyle: 'quick',
-          preferredLanguage: preferredLanguage || 'auto',
-          customInstructions: `${activePersona.instruction}\n${activeMoodConfig.promptDirective}`,
+          preferredLanguage: translateTargetLang || preferredLanguage || 'auto',
+          customInstructions: translateDirective,
           memories: [],
           signal: controller.signal,
           onDelta: (delta) => {
@@ -950,7 +968,10 @@ export const ConversationalVoiceView: React.FC<ConversationalVoiceViewProps> = (
       speakResponse,
       stopAudioPlayback,
       stopListening,
+      translateTargetLang,
       tryHandleVoiceCommand,
+      voiceCleanupMode,
+      voicePersonalDictionary,
     ]
   );
 
@@ -1797,6 +1818,27 @@ export const ConversationalVoiceView: React.FC<ConversationalVoiceViewProps> = (
                 </option>
               ))}
             </select>
+
+            <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-xs">
+              <Languages className="h-3.5 w-3.5 text-sky-300" />
+              <select
+                aria-label="Live Speech Translator language"
+                value={translateTargetLang}
+                onChange={(e) => setTranslateTargetLang(e.target.value)}
+                className="bg-transparent text-xs text-white focus:outline-none"
+              >
+                <option value="" className="bg-slate-900 text-white">
+                  Translate: Off
+                </option>
+                {['English', 'Hindi', 'Spanish', 'French', 'German', 'Japanese', 'Arabic', 'Portuguese'].map(
+                  (lang) => (
+                    <option key={lang} value={lang} className="bg-slate-900 text-white">
+                      Translate → {lang}
+                    </option>
+                  )
+                )}
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center gap-1">

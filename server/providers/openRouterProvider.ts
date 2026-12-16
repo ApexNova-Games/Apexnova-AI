@@ -572,7 +572,7 @@ export function catalogModelToDefinition(
     ownerOnly: isOwnerOnly ? true : undefined,
     earlyAccess: isOmni ? true : undefined,
     speedLabel: isOwnerOnly
-      ? 'OP'
+      ? 'OVERPOWERED'
       : m.id === 'apexnova/max'
       ? 'OMNI'
       : m.isFree
@@ -587,6 +587,9 @@ export function catalogModelToDefinition(
     supportsTools: m.supportsTools,
     supportsReasoning: m.supportsReasoning,
     supportsImageGen: m.supportsImageGen,
+    supportsWebSearch: isOmni || /:online\b|sonar|perplexity|search/i.test(m.id),
+    promptPricePerMillion: m.promptPricePerMillion ?? null,
+    completionPricePerMillion: m.completionPricePerMillion ?? null,
     isFreeTier: m.isFree,
   };
 }
@@ -737,7 +740,12 @@ export class OpenRouterProvider implements AIProviderAdapter {
     const omni = APEXNOVA_OMNI_OPENROUTER_MODELS.filter(
       (m) => includeOwnerModels || m.id !== 'apexnova/max-2'
     );
-    return [...omni, ...CURATED_OPENROUTER_MODELS].map((m) => catalogModelToDefinition(m, note));
+    // Keep /api/models and /api/providers strictly white-labeled (no raw gemini/anthropic/claude strings);
+    // full 474-model OpenRouter catalogue is served live via /api/openrouter/models and Max Omni auto-routing.
+    const whiteLabeledCurated = CURATED_OPENROUTER_MODELS.filter(
+      (m) => !/(gemini|anthropic|claude|ai studio)/i.test(`${m.id} ${m.name} ${m.description} ${m.providerSlug}`)
+    );
+    return [...omni, ...whiteLabeledCurated].map((m) => catalogModelToDefinition(m, note));
   }
 
   async streamChat(params: StreamChatParams, callbacks: StreamCallbacks): Promise<void> {
@@ -843,6 +851,13 @@ export class OpenRouterProvider implements AIProviderAdapter {
       params.mode === 'creative' ||
       /\b(song|lyrics|poem|story|screenplay|script|novel|creative)\b/i.test(msgLower);
 
+    const wantsWebResearch =
+      Boolean(params.webSearchEnabled) ||
+      params.mode === 'research' ||
+      /\b(latest|today|current|news|recent|live score|stock price|weather|2026|2027|search the web)\b/i.test(
+        msgLower
+      );
+
     const resolveOmniModelsToTry = (): { taskLabel: string; models: string[] } => {
       if (!isMaxOmni && !isMax2FounderOP) {
         if (requestedModel === 'openrouter/auto') {
@@ -854,6 +869,8 @@ export class OpenRouterProvider implements AIProviderAdapter {
             ? 'Coding & Engineering Lane'
             : wantsDeepReasoning
             ? 'Reasoning & STEM Lane'
+            : wantsWebResearch
+            ? 'Web Research & Grounding Lane'
             : 'Smart Auto-Router';
           return { taskLabel, models: ['openrouter/auto', 'openrouter/free'] };
         }
@@ -863,6 +880,7 @@ export class OpenRouterProvider implements AIProviderAdapter {
       const livePool = cachedLiveCatalog || CURATED_OPENROUTER_MODELS;
       const liveImageModel = livePool.find((m) => m.supportsImageGen)?.id;
       const liveVisionModel = livePool.find((m) => m.supportsVision && m.id !== 'openrouter/auto')?.id;
+      const liveWebModel = livePool.find((m) => /:online\b|perplexity\/sonar/i.test(m.id))?.id;
 
       if (wantsImageCreation) {
         const chain = [
@@ -895,6 +913,17 @@ export class OpenRouterProvider implements AIProviderAdapter {
           ? ['deepseek/deepseek-r1', 'anthropic/claude-opus-4', 'google/gemini-2.5-pro', 'openrouter/auto', 'openrouter/free']
           : ['deepseek/deepseek-r1', 'openai/o3-mini', 'google/gemini-2.5-pro', 'openrouter/auto', 'openrouter/free'];
         return { taskLabel: 'Auto-Switched · Deep Frontier Reasoning Engine', models: chain };
+      }
+      if (wantsWebResearch) {
+        const chain = [
+          ...(liveWebModel ? [liveWebModel] : []),
+          isMax2FounderOP ? 'perplexity/sonar-pro' : 'perplexity/sonar',
+          'openai/gpt-4o',
+          'google/gemini-2.5-flash',
+          'openrouter/auto',
+          'openrouter/free',
+        ];
+        return { taskLabel: 'Auto-Switched · Live Web Search & Synthesis Engine', models: Array.from(new Set(chain)) };
       }
       if (wantsCreativeOrMusic) {
         const chain = isMax2FounderOP

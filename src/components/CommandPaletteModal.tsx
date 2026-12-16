@@ -13,6 +13,7 @@ import {
   Gamepad2,
   Gauge,
   Globe,
+  HelpCircle,
   Keyboard,
   LayoutDashboard,
   MessageSquare,
@@ -77,6 +78,7 @@ interface CommandPaletteModalProps {
   onOpenConversationalVoice?: () => void;
   onOpenPlayCompliance?: () => void;
   onOpenKeyboardShortcuts?: () => void;
+  onOpenHelpCenter?: () => void;
   onOpenCommandCenter?: () => void;
   onCopyConversationSummary?: () => void;
   onExportConversationPdf?: () => void;
@@ -111,6 +113,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenConversationalVoice,
   onOpenPlayCompliance,
   onOpenKeyboardShortcuts,
+  onOpenHelpCenter,
   onOpenCommandCenter,
   onCopyConversationSummary,
   onExportConversationPdf,
@@ -145,7 +148,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             },
           ]
         : []),
-      ...(onOpenKeyboardShortcuts
+        ...(onOpenKeyboardShortcuts
         ? [
             {
               id: 'act-keyboard-shortcuts',
@@ -156,6 +159,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               shortcut: 'Ctrl+/',
               icon: Keyboard,
               onSelect: onOpenKeyboardShortcuts,
+            },
+          ]
+        : []),
+      ...(onOpenHelpCenter
+        ? [
+            {
+              id: 'act-help-center',
+              label: 'Open Help Center & Docs',
+              subtitle: 'Search guides, storage & CDN status, billing & direct support',
+              category: 'Quick Actions' as const,
+              keywords: 'help center documentation faq support billing storage cdn',
+              icon: HelpCircle,
+              onSelect: onOpenHelpCenter,
             },
           ]
         : []),

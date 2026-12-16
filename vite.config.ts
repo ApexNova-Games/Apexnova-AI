@@ -145,11 +145,9 @@ export default defineConfig(({command}) => {
             }),
           ]
         : []),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Emit universal static-host SPA fallback without duplicating raw src/assets into dist/
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'emit-spa-static-fallbacks',
         apply: 'build',
         configResolved(config) {
           (this as unknown as { _outDir?: string })._outDir = path.resolve(
@@ -164,11 +162,6 @@ export default defineConfig(({command}) => {
           const distDir =
             (this as unknown as { _outDir?: string })._outDir ||
             path.resolve(import.meta.dirname, 'dist');
-          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
           // Emit universal static-host SPA fallback (GitHub Pages / Cloudflare / Netlify / S3)
           const indexHtml = path.join(distDir, 'index.html');
           if (fs.existsSync(indexHtml)) {
@@ -205,10 +198,15 @@ export default defineConfig(({command}) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return;
+            if (id.includes('@google/genai')) return 'vendor-genai';
+            if (id.includes('@googlemaps') || id.includes('google-maps')) return 'vendor-maps';
+            if (id.includes('dompurify')) return 'vendor-sanitize';
             if (id.includes('sucrase')) return 'vendor-ts-sandbox';
             if (id.includes('three')) return 'vendor-three';
             if (id.includes('framer-motion') || id.includes('/motion/')) return 'vendor-motion';
-            if (id.includes('jspdf') || id.includes('xlsx') || id.includes('mammoth')) return 'vendor-docs';
+            if (id.includes('jspdf') || id.includes('xlsx') || id.includes('mammoth') || id.includes('jszip')) {
+              return 'vendor-docs';
+            }
             if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
             if (id.includes('firebase')) return 'vendor-firebase';
             if (
@@ -225,7 +223,9 @@ export default defineConfig(({command}) => {
               return 'vendor-markdown';
             }
             if (id.includes('lucide-react')) return 'vendor-icons';
-            if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {
+              return 'vendor-react';
+            }
           },
         },
       },

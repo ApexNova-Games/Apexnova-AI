@@ -19,3 +19,10 @@ data/
 *.p12
 *.ipa
 .DS_Store
+tests
+docs
+desktop
+cloudflare-worker
+*.md
+bun.lock
+dist-itch

@@ -850,8 +850,8 @@ export async function streamChatCompletion(req: StreamChatRequest): Promise<void
         !req.signal?.aborted
       ) {
         // Recover automatically from stale owner-model selection or proxy auth rejection
-        if (payload.model === 'apexnova-max-2') {
-          payload.model = 'apexnova-turbo';
+        if (payload.model === 'apexnova-max-2' || payload.model === 'apexnova/max-2') {
+          payload.model = 'openrouter/auto';
         }
         delete headers['Authorization'];
         req.onStatus?.({
@@ -4330,5 +4330,468 @@ export async function requestLyriaSong(params: {
   }
   return data as LyriaSongResult;
 }
+
+export async function generateNanoBanana3Visual(params: {
+  prompt: string;
+  mode: 'svg_layering' | 'transparent_png' | 'upscale';
+  aspectRatio?: string;
+  imageSize?: '1K' | '2K' | '4K';
+  sourceImageBase64?: string;
+  sourceImageMimeType?: string;
+}): Promise<{
+  ok: boolean;
+  mode: string;
+  modelUsed: string;
+  svgMarkup?: string;
+  imageDataUrl?: string;
+  mimeType: string;
+}> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const userKey = getActivePersonalKey();
+  if (userKey && userKey.trim().length >= 10) headers['x-user-gemini-key'] = userKey.trim();
+  const res = await apiFetch('/api/ai/nano-banana-3', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Nano Banana 3 generation failed.');
+  return data;
+}
+
+export async function runDecisionScoring(params: {
+  input: string;
+  questions: Record<string, unknown>;
+}): Promise<{ ok: boolean; modelUsed: string; answers: Record<string, unknown> }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const userKey = getActivePersonalKey();
+  if (userKey && userKey.trim().length >= 10) headers['x-user-gemini-key'] = userKey.trim();
+  const res = await apiFetch('/api/ai/decide', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Decisions API evaluation failed.');
+  return data;
+}
+
+export async function embedTexts(texts: string[]): Promise<{ ok: boolean; modelUsed: string; embeddings: number[][] }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const userKey = getActivePersonalKey();
+  if (userKey && userKey.trim().length >= 10) headers['x-user-gemini-key'] = userKey.trim();
+  const res = await apiFetch('/api/ai/embed', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ texts }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Semantic embedding failed.');
+  return data;
+}
+
+export async function createGenieWorldToken(): Promise<{
+  ok: boolean;
+  interactionId: string;
+  authToken: string;
+  modelUsed: string;
+}> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const userKey = getActivePersonalKey();
+  if (userKey && userKey.trim().length >= 10) headers['x-user-gemini-key'] = userKey.trim();
+  const res = await apiFetch('/api/ai/genie/token', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Genie 4 ephemeral token request failed.');
+  return data;
+}
+
+export async function startDeepResearch(query: string): Promise<{
+  ok: boolean;
+  interactionId: string;
+  status: string;
+  agent: string;
+}> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const userKey = getActivePersonalKey();
+  if (userKey && userKey.trim().length >= 10) headers['x-user-gemini-key'] = userKey.trim();
+  const res = await apiFetch('/api/ai/deep-research', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ query }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to start Deep Research.');
+  return data;
+}
+
+export async function getDeepResearchStatus(interactionId: string): Promise<{
+  ok: boolean;
+  interactionId: string;
+  status: string;
+  outputText: string;
+  stepsSummary: Array<{ type: string; detail: string }>;
+  error?: string;
+}> {
+  const headers: Record<string, string> = {};
+  const userKey = getActivePersonalKey();
+  if (userKey && userKey.trim().length >= 10) headers['x-user-gemini-key'] = userKey.trim();
+  const res = await apiFetch(`/api/ai/deep-research/${encodeURIComponent(interactionId)}`, {
+    method: 'GET',
+    headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to check Deep Research progress.');
+  return data;
+}
+
+export interface LiveNewsArticle {
+  id: string;
+  title: string;
+  url: string;
+  publishedAt: string;
+  source: string;
+  topic: string;
+}
+
+export async function fetchLatestNews(params?: { topic?: string; q?: string }): Promise<{
+  ok: boolean;
+  source: string;
+  fetchedAt: string;
+  topic: string;
+  articles: LiveNewsArticle[];
+  error?: string;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.topic) qs.set('topic', params.topic);
+  if (params?.q) qs.set('q', params.q);
+  const res = await apiFetch(`/api/news/latest?${qs.toString()}`);
+  const data = await res.json().catch(() => ({ ok: false, articles: [], error: 'News service unreachable.' }));
+  if (!res.ok && !Array.isArray(data.articles)) {
+    throw new Error(data.error || 'Unable to fetch live news.');
+  }
+  return data;
+}
+
+export async function promoteCreatorCreation(
+  authToken: string,
+  creationId: string,
+  payload: {
+    tier: 'boost_starter' | 'boost_pro' | 'boost_viral';
+    billingChannel: 'web_upi' | 'google_play';
+    paymentReference: string;
+  }
+): Promise<{
+  ok: boolean;
+  pendingVerification?: boolean;
+  message?: string;
+  promotion?: Record<string, unknown>;
+  creation?: PublishedCreationItem;
+  error?: string;
+}> {
+  const res = await apiFetch(`/api/creator/creations/${encodeURIComponent(creationId)}/promote`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to promote video.');
+  return data;
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// ApexNova GamePilot — Client API Wrappers
+// ──────────────────────────────────────────────────────────────────────────
+
+export type GamePilotGameId =
+  | 'chess'
+  | 'lol'
+  | 'dota2'
+  | 'minecraft'
+  | 'custom_permitted';
+
+export type GamePilotModeId =
+  | 'victory_coach'
+  | 'live_assistant'
+  | 'strategy_planner'
+  | 'practice_training'
+  | 'automation';
+
+export type GamePilotIntegrationMethod =
+  | 'official_api'
+  | 'local_telemetry'
+  | 'telemetry_webhook'
+  | 'official_modding'
+  | 'screen_capture';
+
+export interface GamePilotCatalogEntry {
+  id: GamePilotGameId;
+  name: string;
+  genre: string;
+  tagline: string;
+  integrations: Array<{
+    method: GamePilotIntegrationMethod;
+    label: string;
+    detail: string;
+    isOfficial: boolean;
+  }>;
+  capabilities: string[];
+  supportsAutomation: boolean;
+  automationScopeNote: string;
+  sampleTelemetryHint: string;
+}
+
+export interface GamePilotModeDef {
+  id: GamePilotModeId;
+  code: string;
+  name: string;
+  summary: string;
+}
+
+export interface GamePilotAccessInfo {
+  entitled: boolean;
+  tier: string;
+  source: string;
+  reason: string;
+  expiresAt: string | null;
+}
+
+export interface GamePilotNormalizedTelemetry {
+  gameId: GamePilotGameId;
+  receivedAt: number;
+  sourceLabel: string;
+  summaryLines: string[];
+  metrics: Record<string, string | number | boolean>;
+  chessEval?: {
+    fen: string;
+    sideToMove: 'White' | 'Black';
+    materialBalancePawns: number;
+    lichessDepth?: number;
+    lichessBestMove?: string;
+    lichessScoreCp?: number;
+    lichessMate?: number;
+    lichessSource: 'lichess_cloud_eval' | 'local_parser';
+  };
+}
+
+export interface GamePilotPracticeEntry {
+  id: string;
+  gameId: GamePilotGameId;
+  drillTopic: string;
+  score: number;
+  strengths: string;
+  focusNext: string;
+  createdAt: number;
+}
+
+export interface GamePilotAutomationPlan {
+  id: string;
+  gameId: GamePilotGameId;
+  title: string;
+  steps: Array<{ index: number; action: string; safetyCheck: string; approved: boolean }>;
+  status: 'awaiting_approval' | 'approved' | 'emergency_stopped';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GamePilotSessionRecord {
+  uid: string;
+  connected: boolean;
+  gameId: GamePilotGameId;
+  integrationMethod: GamePilotIntegrationMethod;
+  mode: GamePilotModeId;
+  telemetryToken: string;
+  connectedAt: number | null;
+  lastTelemetry: GamePilotNormalizedTelemetry | null;
+  practiceHistory: GamePilotPracticeEntry[];
+  automationPlan: GamePilotAutomationPlan | null;
+  recentAdvice: Array<{
+    id: string;
+    mode: GamePilotModeId;
+    gameId: GamePilotGameId;
+    prompt: string;
+    response: string;
+    modelUsed: string;
+    createdAt: number;
+  }>;
+}
+
+function buildGamePilotHeaders(authToken?: string | null, json = true): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (json) headers['Content-Type'] = 'application/json';
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  return headers;
+}
+
+export async function fetchGamePilotCatalog(authToken?: string | null): Promise<{
+  ok: boolean;
+  tagline: string;
+  catalog: GamePilotCatalogEntry[];
+  modes: GamePilotModeDef[];
+  access: GamePilotAccessInfo;
+}> {
+  const res = await apiFetch('/api/gamepilot/catalog', {
+    method: 'GET',
+    headers: buildGamePilotHeaders(authToken, false),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to load GamePilot catalog.');
+  return data;
+}
+
+export async function fetchGamePilotSession(authToken: string): Promise<{
+  ok: boolean;
+  session: GamePilotSessionRecord;
+  access: GamePilotAccessInfo;
+}> {
+  const res = await apiFetch('/api/gamepilot/session', {
+    method: 'GET',
+    headers: buildGamePilotHeaders(authToken, false),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to load GamePilot session.');
+  return data;
+}
+
+export async function connectGamePilot(
+  authToken: string,
+  params: {
+    gameId: GamePilotGameId;
+    integrationMethod?: GamePilotIntegrationMethod;
+    mode?: GamePilotModeId;
+  }
+): Promise<{ ok: boolean; session: GamePilotSessionRecord }> {
+  const res = await apiFetch('/api/gamepilot/connect', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to connect game.');
+  return data;
+}
+
+export async function disconnectGamePilot(
+  authToken: string
+): Promise<{ ok: boolean; session: GamePilotSessionRecord }> {
+  const res = await apiFetch('/api/gamepilot/disconnect', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify({}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to disconnect game.');
+  return data;
+}
+
+export async function pushGamePilotTelemetry(
+  authToken: string,
+  params: {
+    gameId: GamePilotGameId;
+    payload: Record<string, unknown>;
+    sourceLabel?: string;
+  }
+): Promise<{ ok: boolean; telemetry: GamePilotNormalizedTelemetry }> {
+  const res = await apiFetch('/api/gamepilot/telemetry', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Telemetry ingestion failed.');
+  return data;
+}
+
+export async function analyzeWithGamePilot(
+  authToken: string,
+  params: {
+    gameId: GamePilotGameId;
+    mode: GamePilotModeId;
+    prompt: string;
+    screenshotBase64?: string;
+    screenshotMime?: string;
+  }
+): Promise<{
+  ok: boolean;
+  advice: string;
+  modelUsed: string;
+  fairPlayChecked: boolean;
+  telemetryUsed: GamePilotNormalizedTelemetry | null;
+  session: GamePilotSessionRecord;
+}> {
+  const res = await apiFetch('/api/gamepilot/analyze', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'GamePilot analysis failed.');
+  return data;
+}
+
+export async function recordGamePilotPractice(
+  authToken: string,
+  params: {
+    gameId: GamePilotGameId;
+    drillTopic: string;
+    score: number;
+    strengths?: string;
+    focusNext?: string;
+  }
+): Promise<{
+  ok: boolean;
+  entry: GamePilotPracticeEntry;
+  practiceHistory: GamePilotPracticeEntry[];
+}> {
+  const res = await apiFetch('/api/gamepilot/practice/session', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to save practice drill.');
+  return data;
+}
+
+export async function createGamePilotAutomationPlan(
+  authToken: string,
+  params: {
+    gameId: GamePilotGameId;
+    goal: string;
+  }
+): Promise<{ ok: boolean; plan: GamePilotAutomationPlan }> {
+  const res = await apiFetch('/api/gamepilot/automation/plan', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to create automation plan.');
+  return data;
+}
+
+export async function actOnGamePilotAutomationPlan(
+  authToken: string,
+  params: {
+    action: 'approve_step' | 'approve_all' | 'emergency_stop';
+    stepIndex?: number;
+  }
+): Promise<{ ok: boolean; plan: GamePilotAutomationPlan | null }> {
+  const res = await apiFetch('/api/gamepilot/automation/action', {
+    method: 'POST',
+    headers: buildGamePilotHeaders(authToken, true),
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to update automation step.');
+  return data;
+}
+
 
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AudioLines,
+  BookOpen,
   Bookmark,
   Brain,
   Check,
@@ -9,16 +10,19 @@ import {
   Cloud,
   Code2,
   Compass,
+  Crown,
   Download,
   FileText,
   Film,
   Flame,
   FolderKanban,
+  Gamepad2,
   Gauge,
   Gift,
   Globe,
   Globe2,
   GraduationCap,
+  HelpCircle,
   Image as ImageIcon,
   IndianRupee,
   Kanban,
@@ -30,6 +34,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Music,
+  Newspaper,
   Palette,
   Pencil,
   Pin,
@@ -48,6 +53,7 @@ import {
   Tv,
   UserCheck,
   Users,
+  Wand2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -150,6 +156,16 @@ interface SidebarProps {
   onOpenShootingStar3D?: () => void;
   onOpenGoogleWorkspace?: () => void;
   onOpenSongStudio?: () => void;
+  onOpenTutorial?: () => void;
+  onOpenLibrary?: () => void;
+  onOpenNotebook?: () => void;
+  onOpenNewsFeed?: () => void;
+  onOpenGeminiLab?: () => void;
+  onOpenPlusBenefits?: () => void;
+  onOpenOfflineHub?: () => void;
+  onOpenGamePilot?: () => void;
+  onOpenHelpCenter?: () => void;
+  offlinePendingCount?: number;
   effectiveOffline?: boolean;
 }
 
@@ -228,6 +244,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   installedPluginsCount = 0,
   onOpenGoogleWorkspace,
   onOpenSongStudio,
+  onOpenTutorial,
+  onOpenLibrary,
+  onOpenNotebook,
+  onOpenNewsFeed,
+  onOpenGeminiLab,
+  onOpenPlusBenefits,
+  onOpenOfflineHub,
+  onOpenGamePilot,
+  onOpenHelpCenter,
+  offlinePendingCount = 0,
   onOpenMediaStudio,
   onOpenGoalWorkflow,
   onOpenDeleteData,
@@ -363,6 +389,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
           ]
         : []),
+      ...(onOpenTutorial
+        ? [
+            {
+              id: 'tutorial',
+              label: 'Platform Tutorial',
+              description: '7-chapter interactive tour for new users',
+              icon: GraduationCap,
+              iconColor: 'text-sky-500',
+              badge: 'Guide',
+              onClick: () => runAndClose(onOpenTutorial),
+            },
+          ]
+        : []),
+      ...(onOpenGamePilot
+        ? [
+            {
+              id: 'gamepilot',
+              label: 'ApexNova GamePilot',
+              description: 'AI gaming strategy coach, telemetry & vision',
+              icon: Gamepad2,
+              iconColor: 'text-amber-500',
+              badge: 'PRO',
+              onClick: () => runAndClose(onOpenGamePilot),
+            },
+          ]
+        : []),
+      ...(onOpenGeminiLab
+        ? [
+            {
+              id: 'gemini_lab',
+              label: 'Next-Gen AI Lab',
+              description: 'Nano Banana 3, Genie 4 Worlds & Decisions',
+              icon: Wand2,
+              iconColor: 'text-fuchsia-500',
+              badge: 'Lab',
+              onClick: () => runAndClose(onOpenGeminiLab),
+            },
+          ]
+        : []),
       {
         id: 'prompts',
         label: 'Saved Prompts',
@@ -481,6 +546,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
           ]
         : []),
+      ...(onOpenNotebook
+        ? [
+            {
+              id: 'notebook_studio',
+              label: 'Notebook Studio',
+              description: 'Mind maps, audio overviews, flashcards & slides',
+              icon: BookOpen,
+              iconColor: 'text-emerald-500',
+              badge: 'Sources',
+              onClick: () => runAndClose(onOpenNotebook),
+            },
+          ]
+        : []),
+      ...(onOpenNewsFeed
+        ? [
+            {
+              id: 'latest_news',
+              label: 'Latest Live News',
+              description: 'Global headlines, AI news & Deep Research',
+              icon: Newspaper,
+              iconColor: 'text-sky-500',
+              badge: 'Live',
+              onClick: () => runAndClose(onOpenNewsFeed),
+            },
+          ]
+        : []),
       ...(onOpenMapsExplorer
         ? [
             {
@@ -549,6 +640,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         iconColor: 'text-[#2E7BFF]',
         onClick: () => runAndClose(onOpenProjects),
       },
+      ...(onOpenLibrary
+        ? [
+            {
+              id: 'library_workspace',
+              label: 'Library Workspace',
+              description: 'Saved answers, images, folders & pins',
+              icon: LayoutGrid,
+              iconColor: 'text-sky-500',
+              onClick: () => runAndClose(onOpenLibrary),
+            },
+          ]
+        : []),
       {
         id: 'uploaded_files',
         label: 'Documents & Files',
@@ -637,6 +740,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         iconColor: 'text-[#2E7BFF]',
         onClick: () => runAndClose(onOpenProfile),
       },
+      ...(onOpenPlusBenefits
+        ? [
+            {
+              id: 'plus_benefits',
+              label: 'Plus Benefits & Wallpapers',
+              description: 'Custom wallpapers, accent colors, reactions & icons',
+              icon: Crown,
+              iconColor: 'text-amber-500',
+              badge: 'Customize',
+              onClick: () => runAndClose(onOpenPlusBenefits),
+            },
+          ]
+        : []),
       {
         id: 'shop',
         label: isOwnerAdmin ? 'Shop & Revenue' : 'Shop & Passes',
@@ -663,6 +779,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             },
           ]
         : []),
+      ...(onOpenOfflineHub
+        ? [
+            {
+              id: 'offline_hub',
+              label: 'Offline Vault & Notes',
+              description: 'Cached chats, offline notes, drafts & local AI',
+              icon: Layers,
+              iconColor: 'text-emerald-500',
+              badge: offlinePendingCount > 0 ? `${offlinePendingCount} sync` : 'Local',
+              onClick: () => runAndClose(onOpenOfflineHub),
+            },
+          ]
+        : []),
       ...(onOpenDiagnostics
         ? [
             {
@@ -672,6 +801,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               icon: Gauge,
               iconColor: 'text-emerald-500',
               onClick: () => runAndClose(onOpenDiagnostics),
+            },
+          ]
+        : []),
+      ...(onOpenHelpCenter
+        ? [
+            {
+              id: 'help_center',
+              label: 'Help Center & Docs',
+              description: 'Guides, shortcuts, billing & storage status',
+              icon: HelpCircle,
+              iconColor: 'text-[#2E7BFF]',
+              badge: 'Help',
+              onClick: () => runAndClose(onOpenHelpCenter),
             },
           ]
         : []),
@@ -868,6 +1010,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onOpenVisualStudio,
     onOpenSongStudio,
     onOpenGoogleWorkspace,
+    onOpenTutorial,
+    onOpenLibrary,
+    onOpenNotebook,
+    onOpenNewsFeed,
+    onOpenGeminiLab,
+    onOpenPlusBenefits,
+    onOpenOfflineHub,
+    onOpenGamePilot,
+    offlinePendingCount,
     onOpenWebsite,
     onOpenWorkspace,
     onRestartApp,
@@ -923,16 +1074,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* Primary New Chat + Search */}
+      {/* Primary New Chat + Quick Tutorial + Search */}
       <div className="p-3 space-y-2 border-b border-slate-200/70 dark:border-[#162038] shrink-0">
-        <button
-          type="button"
-          onClick={() => runAndClose(onNewChat)}
-          className="w-full min-h-[44px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Chat</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => runAndClose(onNewChat)}
+            className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Chat</span>
+          </button>
+          {onOpenTutorial && (
+            <button
+              type="button"
+              onClick={() => runAndClose(onOpenTutorial)}
+              className="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0D1426] hover:border-[#2E7BFF] text-slate-700 dark:text-[#D5E1F8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+              title="Interactive Platform Tutorial"
+              aria-label="Open platform tutorial"
+            >
+              <GraduationCap className="w-4 h-4 text-[#2E7BFF]" />
+              <span>Tour</span>
+            </button>
+          )}
+        </div>
 
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 dark:text-[#66789A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

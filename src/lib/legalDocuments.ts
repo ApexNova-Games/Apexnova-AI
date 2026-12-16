@@ -1,8 +1,8 @@
 import { BRAND_CONFIG } from '../config/brand.ts';
 import { TERMS_VERSION } from '../types/apex.ts';
 
-export const LEGAL_EFFECTIVE_DATE = 'December 10, 2026';
-export const LEGAL_LAST_UPDATED = 'December 10, 2026';
+export const LEGAL_EFFECTIVE_DATE = 'December 16, 2026';
+export const LEGAL_LAST_UPDATED = 'December 16, 2026';
 export const LEGAL_CONTACT_EMAIL = BRAND_CONFIG.contact.email;
 export const LEGAL_AGE_RATING = '13+';
 export const LEGAL_PUBLIC_PRIVACY_URL = 'https://apexnova-ai.ai.studio/privacy';
@@ -170,6 +170,12 @@ export const PRIVACY_THIRD_PARTY_TABLE: ThirdPartyDisclosureRow[] = [
     avoidable: 'Yes — only used if you explicitly grant notification permission and subscribe.',
   },
   {
+    service: 'Public RSS News Feeds (Google News RSS)',
+    dataSent: 'Topic category or optional search keyword entered inside Latest Live News (no user identity, account ID, or chat history).',
+    purpose: 'Fetching public live news headlines and article links inside the News Briefing modal.',
+    avoidable: 'Yes — do not open Latest Live News.',
+  },
+  {
     service: 'Approved External Plugin Webhook Hosts',
     dataSent: 'Only the input you submit to that plugin (plus any credential you saved for that plugin), sent over HTTPS to declared allowlisted hosts.',
     purpose: 'Executing third-party webhook plugins you intentionally invoke in Community Hub.',
@@ -324,14 +330,14 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
           'Documents you attach to chat or Workspace Hub (PDF, DOCX, XLSX, CSV, TXT, Markdown, JSON, and code files) are parsed on our backend in memory (using mammoth for DOCX, xlsx for spreadsheets, and text/PDF extractors) so the extracted content can be passed to your chosen AI model.',
       },
       {
-        label: 'OpenRouter (Primary), Google Gemini & OpenAI Transmission',
+        label: 'OpenRouter (Primary), ApexNova Max Auto-Switch, Google Gemini & OpenAI Transmission',
         detail:
-          'ApexNova AI routes primary requests from our server to OpenRouter (https://openrouter.ai/api/v1) using the live OpenRouter model you select (defaulting to openrouter/auto). When you explicitly choose Google Gemini or OpenAI (GPT-4.1, GPT-4.1 Mini, GPT-4o Mini, or o3-mini), requests are routed directly to Google Gemini API or OpenAI API (https://api.openai.com/v1) with no silent provider switching.',
+          'ApexNova AI routes primary requests from our server to OpenRouter (https://openrouter.ai/api/v1) using the model you select or ApexNova Max / Founder-only ApexNova Max 2 automatic task routing across our live catalog. Owner failover OpenRouter credentials are strictly isolated from dedicated Guest OpenRouter keys. When you explicitly choose Google Gemini (including Nano Banana 3 visuals, Genie 4 interactive worlds, Deep Research, Decisions scoring, or Semantic Embeddings) or OpenAI, requests are routed directly to those providers with no silent cross-provider switching.',
       },
       {
-        label: 'Web Search Grounding & Inline Reference Images',
+        label: 'Web Search Grounding, Live News RSS & Inline Reference Images',
         detail:
-          'When web search grounding is active (e.g., Research Mode), query context is processed via Google Gemini with Google Search grounding to return clickable citations. For visual enrichment, our backend may send sanitized search keywords to Wikipedia and Wikimedia Commons APIs (cached in server memory for 15 minutes) to display public reference thumbnails.',
+          'When web search grounding is active (e.g., Research Mode), query context is processed via Google Gemini with Google Search grounding to return clickable citations. When you open Latest Live News, our backend fetches public Google News RSS feeds using only your selected topic or search keyword without transmitting your identity or chat history. For visual enrichment, our backend may send sanitized search keywords to Wikipedia and Wikimedia Commons APIs (cached in server memory for 15 minutes) to display public reference thumbnails.',
       },
       {
         label: 'AI Song & Music Generation (Google Lyria 3)',
@@ -431,14 +437,14 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
     ],
     clauses: [
       {
-        label: 'Voice Dictation & Read Aloud',
+        label: 'Voice Dictation, Smart Voice Cleanup & Read Aloud',
         detail:
-          'Microphone audio is captured only while you press the dictation or voice button. Read-aloud uses your browser’s native speech synthesis or server-assisted speech output when requested.',
+          'Microphone audio is captured only while you press the dictation or voice button. Smart Voice Cleanup, Personal Dictionary casing rules, and Sensitive Input Lock (auto-pausing cleanup when a password/key field is focused) process your dictated transcript locally in your browser before sending any prompt. Read-aloud uses your browser’s native speech synthesis or server-assisted speech output when requested.',
       },
       {
-        label: 'Live Voice Mode (WebSocket to Gemini Live)',
+        label: 'Live Voice Mode & Live Speech Translation (WebSocket to Gemini Live)',
         detail:
-          'When you start a Live Voice session, microphone audio is streamed over a WebSocket connection (/ws/live) through our backend bridge to the Google Gemini Live API, which streams back real-time synthesized voice and text transcripts.',
+          'When you start a Live Voice or Live Speech Translator session, microphone audio is streamed over a WebSocket connection (/ws/live) through our backend bridge to the Google Gemini Live API, which streams back real-time synthesized voice and text transcripts.',
       },
       {
         label: 'Camera Visual Capture',
@@ -478,9 +484,9 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
           'Creating a share link saves a read-only conversation snapshot (title, mode, model, and messages—excluding your email address) in Firestore and/or our backend share store (capped at 500 entries with SHA-256 revoke token hashes) accessible to anyone with the link until revoked. Prompts or chats you publish to Shared Showcase are publicly visible with your display name, likes, and views.',
       },
       {
-        label: 'ApexNova Studio Channels & Moderation Strikes',
+        label: 'ApexNova Studio Channels, Deep Links, Promotions & Moderation Strikes',
         detail:
-          'Creator channels (handle, name, bio, avatar, follower counts) and published creations (videos, HTML5 games, images, audio, documents, code, prompts, thumbnails, comments, likes, views) are stored in PostgreSQL and displayed publicly. Every submission undergoes server-side safety screening; policy flags and strike records are stored to enforce our 8-strike Studio ban.',
+          'Creator channels (handle, name, bio, avatar, follower counts) and published creations (videos, HTML5 games, images, audio, documents, code, prompts, thumbnails, comments, likes, views, shareable /videos/:id links, and creator-selected promotion boosts) are stored in PostgreSQL and displayed publicly. Personalization settings such as custom chat wallpapers (compressed locally), custom accent colors, app icon styles, pinned social chats, and custom reaction sets stay in your browser preferences (or your signed-in settings). Every Studio submission undergoes server-side safety screening; policy flags and strike records are stored to enforce our 8-strike Studio ban.',
       },
     ],
   },
@@ -927,9 +933,9 @@ export const TERMS_OF_SERVICE_ARTICLES: LegalSection[] = [
     ],
     clauses: [
       {
-        label: 'Exclusive Google Play Billing (All In-App Digital Purchases)',
+        label: 'Exclusive Google Play Billing (All In-App Digital Purchases & Video Promotions)',
         detail:
-          'All digital subscriptions, passes, and consumable credit packs offered inside ApexNova AI are billed exclusively through Google Play Billing (Native Android Play Billing Library v7.1.1 and W3C Digital Goods API for Google Play TWA/ChromeOS) and verified server-side via the Google Play Developer API. In-app Direct UPI, bank transfer, PayPal, and crypto checkout flows are not offered inside the app in strict compliance with Google Play’s Payments Policy.',
+          'All digital subscriptions, passes, Creator Video Promotion boosts, and consumable credit packs offered inside ApexNova AI are billed exclusively through Google Play Billing (Native Android Play Billing Library v7.1.1 and W3C Digital Goods API for Google Play TWA/ChromeOS) and verified server-side via the Google Play Developer API. In-app Direct UPI, bank transfer, PayPal, and crypto checkout flows are not offered on Android builds in strict compliance with Google Play’s Payments Policy.',
       },
       {
         label: 'Monthly (30-Day Free Trial) vs. Yearly (12 Months Upfront, 14% Off, No Trial)',

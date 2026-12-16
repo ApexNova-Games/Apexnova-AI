@@ -319,6 +319,35 @@ import {
 } from './server/mediaProviders.ts';
 import { executeCodeInIsolatedSandbox } from './server/codeSandbox.ts';
 import { getRoutingMatrixSummary, routeTaskToOptimalModel } from './server/modelRouter.ts';
+import {
+  GAMEPILOT_CATALOG,
+  GAMEPILOT_MODES,
+  assertFairPlaySafePrompt,
+  connectGamePilotSession,
+  createAutomationPlanForGame,
+  disconnectGamePilotSession,
+  getOrCreateUserGamePilotSession,
+  isValidGameId,
+  isValidModeId,
+  normalizeAndStoreTelemetry,
+  recordPracticeSessionEntry,
+  runGamePilotCoachAnalysis,
+  updateAutomationPlanStepOrStop,
+  verifyGamePilotGsiToken,
+  type GamePilotIntegrationMethod,
+} from './server/gamePilotService.ts';
+import {
+  MAX_PRIVATE_UPLOAD_BYTES,
+  buildPublicAssetManifestPayload,
+  createPrivateSignedDownloadUrl,
+  deletePrivateAssetForOwner,
+  getExternalStorageStatus,
+  getPrivateAssetById,
+  listPrivateAssetsForOwner,
+  resolvePublicAssetDiskPath,
+  savePrivateAssetRecord,
+  verifyPrivateSignedDownloadParams,
+} from './server/assetStorageService.ts';
 
 const VALID_PERF_MODES = new Set<PerformanceMode>(['quick', 'balanced', 'plan', 'deep']);
 
@@ -880,6 +909,7 @@ async function startServer() {
         const minTier = classifyOpenRouterModelMinTier(m);
         const isOwnerOnly = m.id === 'apexnova/max-2';
         const isOmni = m.id === 'apexnova/max' || m.id === 'apexnova/max-2';
+        const supportsWebSearch = isOmni || /:online\b|sonar|perplexity|search/i.test(m.id);
         return {
           id: m.id,
           provider: 'openrouter' as const,
@@ -893,12 +923,15 @@ async function startServer() {
           description: m.description,
           available: true,
           supportsStreaming: true,
-          supportsSearch: false,
+          supportsSearch: supportsWebSearch,
+          supportsWebSearch,
           supportsVision: m.supportsVision,
           supportsTools: m.supportsTools,
           supportsReasoning: m.supportsReasoning,
           supportsImageGen: m.supportsImageGen,
           contextLength: m.contextLength,
+          promptPricePerMillion: m.promptPricePerMillion ?? null,
+          completionPricePerMillion: m.completionPricePerMillion ?? null,
           isFreeTier: m.isFree,
           minTier,
           ownerOnly: isOwnerOnly ? true : undefined,
@@ -909,14 +942,14 @@ async function startServer() {
             ? ('reasoning' as const)
             : ('flagship' as const),
           speedLabel: isOwnerOnly
-            ? 'OP'
+            ? 'OVERPOWERED'
             : m.id === 'apexnova/max'
             ? 'OMNI'
             : m.isFree
             ? 'FREE'
             : m.supportsReasoning
             ? 'REASON'
-            : 'PRO',
+            : 'FAST',
         };
       });
 
@@ -935,6 +968,10 @@ async function startServer() {
         models = models.filter((m) => m.supportsTools);
       } else if (capability === 'reasoning') {
         models = models.filter((m) => m.supportsReasoning);
+      } else if (capability === 'web_search' || capability === 'search') {
+        models = models.filter((m) => m.supportsWebSearch);
+      } else if (capability === 'pinnacle') {
+        models = models.filter((m) => m.category === 'pinnacle' || m.minTier === 'sovereign' || m.minTier === 'ultra');
       } else if (capability === 'free') {
         models = models.filter((m) => m.isFreeTier);
       } else if (capability === 'coding') {
@@ -1295,9 +1332,11 @@ async function startServer() {
       typeof body.model === 'string' && body.model.trim()
         ? body.model.trim()
         : defaultModelForRequest;
+    if (model === 'apexnova-max') model = 'apexnova/max';
+    if (model === 'apexnova-max-2') model = 'apexnova/max-2';
 
     // Strict server-side enforcement for verified Founder/Co-Owner exclusive ApexNova Max 2:
-    if (model === 'apexnova-max-2') {
+    if (model === 'apexnova/max-2') {
       const verifiedOwnerEmail = await verifyOwnerBearerTokenWithEmail(req.headers.authorization);
       if (verifiedOwnerEmail) {
         if (isOwnerTwoFactorEnabled(verifiedOwnerEmail)) {
@@ -1313,7 +1352,7 @@ async function startServer() {
           }
         }
       } else if (!founderCodeUnlocked) {
-        model = 'apexnova-turbo';
+        model = 'openrouter/auto';
       }
     }
 
@@ -2550,12 +2589,16 @@ async function startServer() {
       const verifiedPlayEntitlement = authIdentity?.uid
         ? getVerifiedPlayEntitlement(authIdentity.uid)
         : null;
-      const playTier = verifiedPlayEntitlement?.tier;
+      const effectiveSub = getEffectiveUserSubscription({
+        uid: authIdentity?.uid,
+        email: authIdentity?.email,
+        playEntitlement: verifiedPlayEntitlement,
+      });
       const commercialAllowed = Boolean(
         authIdentity?.isOwnerAdmin ||
           founderCodeUnlocked ||
-          playTier === 'sovereign' ||
-          playTier === 'founder'
+          (effectiveSub.isActive &&
+            (effectiveSub.tier === 'sovereign' || effectiveSub.tier === 'founder'))
       );
 
       const userGeminiKey =
@@ -2583,6 +2626,235 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'AI song generation failed.';
       return res.status(500).json({ error: msg });
+    }
+  });
+
+  // Nano Banana 3: Editable Layered SVGs, Transparent PNGs & 2K/4K Upscaling
+  app.post('/api/ai/nano-banana-3', mediaLimiter, async (req, res) => {
+    try {
+      const { prompt, mode, aspectRatio, imageSize, sourceImageBase64, sourceImageMimeType } = req.body ?? {};
+      const cleanMode =
+        mode === 'transparent_png' || mode === 'upscale' ? mode : 'svg_layering';
+      if (cleanMode !== 'upscale' && (typeof prompt !== 'string' || prompt.trim().length < 2)) {
+        return res.status(400).json({ error: 'Describe the artwork or visual you want to generate.' });
+      }
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+      const result = await geminiProvider.generateNanoBanana3Visual({
+        prompt: typeof prompt === 'string' ? prompt : '',
+        mode: cleanMode,
+        aspectRatio: typeof aspectRatio === 'string' ? aspectRatio : '1:1',
+        imageSize: imageSize === '4K' ? '4K' : imageSize === '2K' ? '2K' : '1K',
+        sourceImageBase64: typeof sourceImageBase64 === 'string' ? sourceImageBase64 : undefined,
+        sourceImageMimeType: typeof sourceImageMimeType === 'string' ? sourceImageMimeType : undefined,
+        apiKeyOverride: userGeminiKey,
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Nano Banana 3 generation failed.',
+      });
+    }
+  });
+
+  // Gemini Decisions API (gemini-decision-1 calibrated zero-output-token scoring & ranking)
+  app.post('/api/ai/decide', chatLimiter, async (req, res) => {
+    try {
+      const { input, questions } = req.body ?? {};
+      if (typeof input !== 'string' || input.trim().length < 2) {
+        return res.status(400).json({ error: 'Input text to evaluate is required.' });
+      }
+      if (!questions || typeof questions !== 'object' || Object.keys(questions).length === 0) {
+        return res.status(400).json({ error: 'At least one structured decision question is required.' });
+      }
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+      const result = await geminiProvider.runDecisionScoring({
+        input: input.trim().slice(0, 12_000),
+        questions,
+        apiKeyOverride: userGeminiKey,
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Decision evaluation failed.',
+      });
+    }
+  });
+
+  // Semantic Embeddings (gemini-embedding-2)
+  app.post('/api/ai/embed', chatLimiter, async (req, res) => {
+    try {
+      const texts = Array.isArray(req.body?.texts)
+        ? req.body.texts.filter((t: unknown): t is string => typeof t === 'string')
+        : [];
+      if (texts.length === 0) {
+        return res.status(400).json({ error: 'Provide an array of texts to embed.' });
+      }
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+      const result = await geminiProvider.embedTexts({
+        texts,
+        apiKeyOverride: userGeminiKey,
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Embedding generation failed.',
+      });
+    }
+  });
+
+  // Genie 4 Playable World Ephemeral Token (NEVER sends GEMINI_API_KEY to browser)
+  app.post('/api/ai/genie/token', mediaLimiter, async (req, res) => {
+    try {
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+      const result = await geminiProvider.createGenieWorldToken({
+        apiKeyOverride: userGeminiKey,
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to start Genie 4 live world session.',
+      });
+    }
+  });
+
+  // Deep Research Agent (deep-research-preview-04-2026)
+  app.post('/api/ai/deep-research', chatLimiter, async (req, res) => {
+    try {
+      const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+      if (query.length < 3) {
+        return res.status(400).json({ error: 'Enter a research topic (minimum 3 characters).' });
+      }
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+      const result = await geminiProvider.startDeepResearch({
+        query,
+        apiKeyOverride: userGeminiKey,
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Deep Research agent could not be started.',
+      });
+    }
+  });
+
+  app.get('/api/ai/deep-research/:id', chatLimiter, async (req, res) => {
+    try {
+      const interactionId = String(req.params.id || '').trim();
+      if (!interactionId) {
+        return res.status(400).json({ error: 'Research interaction ID is required.' });
+      }
+      const userGeminiKey =
+        typeof req.headers['x-user-gemini-key'] === 'string' &&
+        req.headers['x-user-gemini-key'].trim().length >= 10
+          ? req.headers['x-user-gemini-key'].trim()
+          : undefined;
+      const result = await geminiProvider.getDeepResearchStatus({
+        interactionId,
+        apiKeyOverride: userGeminiKey,
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to check Deep Research status.',
+      });
+    }
+  });
+
+  // Live Real-Time News Briefing (Google News RSS XML — zero fabricated headlines)
+  app.get('/api/news/latest', mediaLimiter, async (req, res) => {
+    try {
+      const topicRaw = typeof req.query.topic === 'string' ? req.query.topic.trim().toLowerCase() : 'top';
+      const queryParam = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const topicMap: Record<string, string> = {
+        top: 'https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en',
+        technology: 'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-US&gl=US&ceid=US:en',
+        world: 'https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en',
+        business: 'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en',
+        science: 'https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=en-US&gl=US&ceid=US:en',
+        sports: 'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=en-US&gl=US&ceid=US:en',
+      };
+      const feedUrl = queryParam
+        ? `https://news.google.com/rss/search?q=${encodeURIComponent(queryParam)}&hl=en-US&gl=US&ceid=US:en`
+        : topicMap[topicRaw] || topicMap.top;
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 9000);
+      try {
+        const rssRes = await fetch(feedUrl, {
+          headers: { 'User-Agent': 'ApexNova-NewsReader/1.0' },
+          signal: controller.signal,
+        });
+        if (!rssRes.ok) {
+          return res.status(502).json({
+            ok: false,
+            error: `Live news feed temporarily returned HTTP ${rssRes.status}.`,
+            articles: [],
+          });
+        }
+        const xml = await rssRes.text();
+        const decodeEntities = (s: string) =>
+          s
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .trim();
+
+        const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+        const articles = itemMatches.slice(0, 24).map((itemXml, idx) => {
+          const titleRaw = (itemXml.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '';
+          const linkRaw = (itemXml.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '';
+          const pubDateRaw = (itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
+          const sourceRaw = (itemXml.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || 'News Source';
+          return {
+            id: `news-${idx}-${Date.now()}`,
+            title: decodeEntities(titleRaw),
+            url: decodeEntities(linkRaw),
+            publishedAt: decodeEntities(pubDateRaw),
+            source: decodeEntities(sourceRaw),
+            topic: queryParam ? `Search: ${queryParam}` : topicRaw,
+          };
+        }).filter((a) => a.title && a.url.startsWith('http'));
+
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        return res.json({
+          ok: true,
+          source: 'Google News RSS (Live)',
+          fetchedAt: new Date().toISOString(),
+          topic: topicRaw,
+          articles,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch (err) {
+      return res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to reach live news service right now.',
+        articles: [],
+      });
     }
   });
 
@@ -6428,6 +6700,145 @@ async function startServer() {
     }
   );
 
+  // Video & Creation Promotion Boost (tracks paid boost tiers in creator creation metadata)
+  app.post(
+    '/api/creator/creations/:id/promote',
+    socialLimiter,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const actor = req.user!;
+        const creationId = String(req.params.id || '').trim();
+        const existing = await getPublishedCreationById(creationId, false);
+        if (!existing || existing.moderationStatus === 'removed') {
+          return res.status(404).json({ error: 'Creation not found.' });
+        }
+        if (existing.authorUid !== actor.uid && !actor.isOwnerAdmin) {
+          return res.status(403).json({ error: 'Only the creator or admin can promote this video.' });
+        }
+
+        const tierRaw = String(req.body?.tier || 'boost_starter').trim();
+        const tierConfig: Record<string, { label: string; durationDays: number; budgetInrPaise: number; budgetUsdCents: number }> = {
+          boost_starter: { label: 'Starter Spotlight · 48h', durationDays: 2, budgetInrPaise: 9900, budgetUsdCents: 199 },
+          boost_pro: { label: 'Pro Feed Boost · 7 Days', durationDays: 7, budgetInrPaise: 29900, budgetUsdCents: 499 },
+          boost_viral: { label: 'Sovereign Top Banner · 30 Days', durationDays: 30, budgetInrPaise: 79900, budgetUsdCents: 1299 },
+        };
+        const chosen = tierConfig[tierRaw] || tierConfig.boost_starter;
+        const paymentReference = String(req.body?.paymentReference || '').trim();
+        const billingChannel = req.body?.billingChannel === 'google_play' ? 'google_play' : 'web_upi';
+
+        let verifiedActive = Boolean(actor.isOwnerAdmin);
+        let normalizedOrderRef = paymentReference || `FOUNDER-${Date.now()}`;
+
+        if (!verifiedActive) {
+          if (billingChannel === 'google_play') {
+            if (paymentReference.length < 10) {
+              return res.status(400).json({
+                error: 'Valid Google Play purchase token (min 10 characters) is required to activate promotion.',
+              });
+            }
+            const existingPlayTx = await findTransactionByIdOrOrderRef(paymentReference).catch(() => null);
+            const playEntitlement = getVerifiedPlayEntitlement(actor.uid);
+            const matchesCompletedPlayTx = Boolean(
+              existingPlayTx &&
+                (existingPlayTx.status === 'completed' || existingPlayTx.status === 'verified') &&
+                existingPlayTx.buyerUid === actor.uid
+            );
+            const matchesPlayPurchaseToken = Boolean(
+              playEntitlement?.lastOrderId && playEntitlement.lastOrderId === paymentReference
+            );
+            if (!matchesCompletedPlayTx && !matchesPlayPurchaseToken) {
+              return res.status(402).json({
+                error: 'Google Play promotion payment could not be verified yet. Complete checkout via Google Play Billing first.',
+              });
+            }
+            verifiedActive = true;
+            normalizedOrderRef = paymentReference;
+          } else {
+            const utrCheck = validateUpiTransactionIdFormat(paymentReference);
+            if (!utrCheck.valid) {
+              return res.status(400).json({
+                error: utrCheck.reason || 'Valid 12-digit UPI UTR transaction ID is required to submit promotion payment.',
+              });
+            }
+            normalizedOrderRef = utrCheck.normalized;
+            const existingTx = await findTransactionByIdOrOrderRef(normalizedOrderRef).catch(() => null);
+            if (
+              existingTx &&
+              (existingTx.status === 'completed' || existingTx.status === 'verified') &&
+              (existingTx.buyerUid === actor.uid ||
+                (actor.email && existingTx.buyerEmail?.toLowerCase() === actor.email.toLowerCase()))
+            ) {
+              verifiedActive = true;
+            } else {
+              // Record pending UTR transaction in server ledger; never auto-activate 'promoted' until verified
+              await recordPaymentTransaction({
+                transactionId: normalizedOrderRef,
+                orderRef: `PROMO-${creationId}-${Date.now()}`,
+                paymentMethod: 'upi',
+                itemId: `creator_promo_${tierRaw}`,
+                itemName: `Promote Video: ${existing.title.slice(0, 60)} (${chosen.label})`,
+                buyerUid: actor.uid,
+                buyerEmail: actor.email || '',
+                amountInrPaise: chosen.budgetInrPaise,
+                currency: 'INR',
+                payoutAccountMasked: getOwnerPayoutSummary().maskedUpi,
+                status: 'pending_owner_confirmation',
+                gatewayStatusNote: `Creator promotion (${creationId}, ${tierRaw}) by ${actor.displayName || existing.channel?.name || 'Creator'} awaiting UTR confirmation.`,
+              }).catch(() => {});
+            }
+          }
+        }
+
+        const nowMs = Date.now();
+        const expiresAt = new Date(nowMs + chosen.durationDays * 86_400_000).toISOString();
+        const currentTags = Array.isArray(existing.tagsJson) ? existing.tagsJson : [];
+        const mergedTags = verifiedActive
+          ? Array.from(new Set([...currentTags.filter((t) => !t.startsWith('promo:')), 'promoted', `promo:${tierRaw}`]))
+          : Array.from(new Set([...currentTags.filter((t) => !t.startsWith('promo:')), `promo_pending:${tierRaw}`]));
+        const nextEndScreen = {
+          ...(existing.endScreenJson && typeof existing.endScreenJson === 'object'
+            ? existing.endScreenJson
+            : { enabled: true, headline: existing.title, ctaLabel: 'Promoted Creator Showcase' }),
+          promotion: {
+            active: verifiedActive,
+            status: verifiedActive ? 'active' : 'pending_verification',
+            tier: tierRaw,
+            badgeLabel: verifiedActive ? chosen.label : `${chosen.label} (Verifying Payment)`,
+            billingChannel,
+            orderRef: normalizedOrderRef,
+            promotedAt: new Date(nowMs).toISOString(),
+            expiresAt,
+          },
+        };
+
+        const updated = await updatePublishedCreation({
+          id: creationId,
+          actorUid: actor.uid,
+          isOwnerAdmin: actor.isOwnerAdmin,
+          tags: mergedTags,
+          endScreen: nextEndScreen,
+        });
+        if (!updated.ok) {
+          return res.status(updated.status).json({ error: updated.error });
+        }
+        return res.status(verifiedActive ? 200 : 202).json({
+          ok: true,
+          pendingVerification: !verifiedActive,
+          message: verifiedActive
+            ? 'Promotion active! Your video now appears in the Promoted Discover spotlight.'
+            : `Payment reference ${normalizedOrderRef} recorded and awaiting verification. Spotlight activates once confirmed.`,
+          promotion: nextEndScreen.promotion,
+          creation: updated.creation,
+        });
+      } catch (err) {
+        return res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to promote creation right now.',
+        });
+      }
+    }
+  );
+
   // ============================================================================
   // Native Phone / Multi-Device Web Push Notification Routes
   // ============================================================================
@@ -6523,6 +6934,322 @@ async function startServer() {
     }
   });
 
+  // ──────────────────────────────────────────────────────────────────────────
+  // ApexNova GamePilot — Premium Subscription-Gated AI Gaming Integration
+  // ──────────────────────────────────────────────────────────────────────────
+  const gamePilotLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 60,
+    label: 'ApexNova GamePilot',
+  });
+
+  const evaluateGamePilotAccess = (
+    req: express.Request,
+    authUser: { uid: string; email?: string | null } | null
+  ) => {
+    const isFounder = isVerifiedFounderCodeRequest({
+      cookie: req.headers.cookie,
+      founderTokenHeader:
+        typeof req.headers['x-apex-founder-token'] === 'string'
+          ? req.headers['x-apex-founder-token']
+          : undefined,
+    });
+    const isOwner = Boolean(authUser?.email && isOwnerAdminEmail(authUser.email));
+    if (isOwner || isFounder) {
+      return {
+        entitled: true,
+        tier: 'sovereign' as const,
+        source: isOwner ? 'owner_admin' : 'founder_code',
+        reason: isOwner ? 'Owner Sovereign access' : 'Founder access unlocked',
+        expiresAt: null as string | null,
+      };
+    }
+    if (!authUser) {
+      return {
+        entitled: false,
+        tier: 'free' as const,
+        source: 'guest',
+        reason: 'Sign in and activate an eligible paid ApexNova subscription (Starter or higher) to unlock ApexNova GamePilot.',
+        expiresAt: null as string | null,
+      };
+    }
+    const playEntitlement = getVerifiedPlayEntitlement(authUser.uid);
+    const sub = getEffectiveUserSubscription({
+      uid: authUser.uid,
+      email: authUser.email,
+      playEntitlement,
+    });
+    const entitled = Boolean(sub.isActive && sub.tier !== 'free');
+    return {
+      entitled,
+      tier: sub.tier,
+      source: sub.source,
+      reason: entitled
+        ? `${sub.planName || sub.tier.toUpperCase()} active`
+        : 'ApexNova GamePilot requires an active paid subscription (Starter, Plus, Pro, Ultra, or Sovereign).',
+      expiresAt: sub.expiresAt,
+    };
+  };
+
+  const requireGamePilotEntitlement = (
+    req: AuthenticatedRequest,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    const access = evaluateGamePilotAccess(req, req.user || null);
+    if (!access.entitled) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.status(403).json({
+        ok: false,
+        code: 'SUBSCRIPTION_REQUIRED',
+        error: access.reason,
+        access,
+      });
+    }
+    return next();
+  };
+
+  app.get('/api/gamepilot/catalog', gamePilotLimiter, async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerUser(req.headers.authorization).catch(() => null);
+      const access = evaluateGamePilotAccess(req, authUser);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({
+        ok: true,
+        tagline: 'Your AI. Your Game. Your Winning Strategy.',
+        catalog: GAMEPILOT_CATALOG,
+        modes: GAMEPILOT_MODES,
+        access,
+      });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Unable to load GamePilot catalog.' });
+    }
+  });
+
+  app.get('/api/gamepilot/session', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, (req: AuthenticatedRequest, res) => {
+    const actor = req.user!;
+    const access = evaluateGamePilotAccess(req, actor);
+    const session = getOrCreateUserGamePilotSession(actor.uid);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ ok: true, session, access });
+  });
+
+  app.post('/api/gamepilot/connect', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      if (!isValidGameId(body.gameId)) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Unsupported game selected. Only supported GamePilot adapters can be connected.',
+        });
+      }
+      const catalogEntry = GAMEPILOT_CATALOG.find((g) => g.id === body.gameId)!;
+      const requestedMethod = String(body.integrationMethod || catalogEntry.integrations[0]?.method || 'official_api') as GamePilotIntegrationMethod;
+      const allowedMethod = catalogEntry.integrations.some((i) => i.method === requestedMethod)
+        ? requestedMethod
+        : catalogEntry.integrations[0].method;
+      const mode = isValidModeId(body.mode) ? body.mode : 'victory_coach';
+
+      const session = connectGamePilotSession({
+        uid: actor.uid,
+        gameId: body.gameId,
+        integrationMethod: allowedMethod,
+        mode,
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, session });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to connect GamePilot adapter.',
+      });
+    }
+  });
+
+  app.post('/api/gamepilot/disconnect', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, (req: AuthenticatedRequest, res) => {
+    const actor = req.user!;
+    const session = disconnectGamePilotSession(actor.uid);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ ok: true, session });
+  });
+
+  app.post('/api/gamepilot/telemetry', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const session = getOrCreateUserGamePilotSession(actor.uid);
+      const gameId = isValidGameId(body.gameId) ? body.gameId : session.gameId;
+      if (!body.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
+        return res.status(400).json({ ok: false, error: 'Telemetry payload must be a JSON object.' });
+      }
+      const normalized = await normalizeAndStoreTelemetry({
+        uid: actor.uid,
+        gameId,
+        payload: body.payload as Record<string, unknown>,
+        sourceLabel: typeof body.sourceLabel === 'string' ? body.sourceLabel.slice(0, 80) : 'Live Client / Telemetry Input',
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ ok: true, telemetry: normalized });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to process game telemetry.',
+      });
+    }
+  });
+
+  // Token-authenticated official Dota 2 Valve GSI / Local Bridge webhook
+  app.post('/api/gamepilot/telemetry/gsi', gamePilotLimiter, async (req, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const uid = String(body.uid || req.query.uid || '').trim();
+      const authObj = (body.auth && typeof body.auth === 'object' ? body.auth : {}) as Record<string, unknown>;
+      const token = String(body.token || authObj.token || req.headers['x-gamepilot-token'] || '').trim();
+      if (!uid || !token || !verifyGamePilotGsiToken(uid, token)) {
+        return res.status(401).json({ ok: false, error: 'Invalid or missing GamePilot GSI webhook token.' });
+      }
+      const playEntitlement = getVerifiedPlayEntitlement(uid);
+      const sub = getEffectiveUserSubscription({ uid, playEntitlement });
+      if (!sub.isActive || sub.tier === 'free') {
+        return res.status(403).json({
+          ok: false,
+          code: 'SUBSCRIPTION_REQUIRED',
+          error: 'Active paid GamePilot subscription required for GSI webhook ingestion.',
+        });
+      }
+      const session = getOrCreateUserGamePilotSession(uid);
+      const targetGameId = isValidGameId(body.gameId)
+        ? body.gameId
+        : body.hero || body.map
+        ? 'dota2'
+        : session.gameId;
+      const normalized = await normalizeAndStoreTelemetry({
+        uid,
+        gameId: targetGameId,
+        payload: body,
+        sourceLabel: 'HTTP GSI Webhook',
+      });
+      return res.json({ ok: true, telemetry: normalized });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'GSI telemetry ingestion error.' });
+    }
+  });
+
+  app.post('/api/gamepilot/analyze', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const session = getOrCreateUserGamePilotSession(actor.uid);
+      const gameId = isValidGameId(body.gameId) ? body.gameId : session.gameId;
+      const mode = isValidModeId(body.mode) ? body.mode : session.mode;
+      const prompt = String(body.prompt || '').slice(0, 2200);
+      const safety = assertFairPlaySafePrompt(prompt);
+      if (!safety.safe) {
+        return res.status(400).json({ ok: false, error: safety.reason, code: 'FAIR_PLAY_BLOCKED' });
+      }
+
+      const screenshotBase64 =
+        typeof body.screenshotBase64 === 'string'
+          ? body.screenshotBase64.replace(/^data:[^;]+;base64,/, '')
+          : undefined;
+      if (screenshotBase64 && screenshotBase64.length > 2_500_000) {
+        return res.status(400).json({ ok: false, error: 'Captured frame exceeds 1.8 MB limit.' });
+      }
+      const screenshotMime =
+        typeof body.screenshotMime === 'string' && /^image\/(png|jpeg|webp)$/i.test(body.screenshotMime)
+          ? body.screenshotMime
+          : 'image/jpeg';
+
+      const access = evaluateGamePilotAccess(req, actor);
+      const result = await runGamePilotCoachAnalysis({
+        uid: actor.uid,
+        gameId,
+        mode,
+        prompt,
+        screenshotBase64,
+        screenshotMime,
+        isFounder: access.tier === 'sovereign',
+      });
+
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({
+        ok: true,
+        ...result,
+        session: getOrCreateUserGamePilotSession(actor.uid),
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'GamePilot analysis failed.',
+      });
+    }
+  });
+
+  app.post('/api/gamepilot/practice/session', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const session = getOrCreateUserGamePilotSession(actor.uid);
+      const gameId = isValidGameId(body.gameId) ? body.gameId : session.gameId;
+      const entry = recordPracticeSessionEntry({
+        uid: actor.uid,
+        gameId,
+        drillTopic: String(body.drillTopic || 'Tactical Review'),
+        score: Number(body.score ?? 75),
+        strengths: String(body.strengths || ''),
+        focusNext: String(body.focusNext || ''),
+      });
+      return res.json({
+        ok: true,
+        entry,
+        practiceHistory: getOrCreateUserGamePilotSession(actor.uid).practiceHistory,
+      });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Unable to record practice session.' });
+    }
+  });
+
+  app.post('/api/gamepilot/automation/plan', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const session = getOrCreateUserGamePilotSession(actor.uid);
+      const gameId = isValidGameId(body.gameId) ? body.gameId : session.gameId;
+      const goal = String(body.goal || '').slice(0, 220);
+      const safety = assertFairPlaySafePrompt(goal);
+      if (!safety.safe) {
+        return res.status(400).json({ ok: false, error: safety.reason, code: 'FAIR_PLAY_BLOCKED' });
+      }
+      const plan = createAutomationPlanForGame({
+        uid: actor.uid,
+        gameId,
+        goal,
+      });
+      return res.json({ ok: true, plan });
+    } catch (err) {
+      return res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Automation plan unavailable for this game.',
+      });
+    }
+  });
+
+  app.post('/api/gamepilot/automation/action', gamePilotLimiter, requireAuth, requireGamePilotEntitlement, (req: AuthenticatedRequest, res) => {
+    const actor = req.user!;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const action = String(body.action || '') as 'approve_step' | 'approve_all' | 'emergency_stop';
+    if (!['approve_step', 'approve_all', 'emergency_stop'].includes(action)) {
+      return res.status(400).json({ ok: false, error: 'Invalid automation control action.' });
+    }
+    const plan = updateAutomationPlanStepOrStop({
+      uid: actor.uid,
+      action,
+      stepIndex: typeof body.stepIndex === 'number' ? body.stepIndex : undefined,
+    });
+    return res.json({ ok: true, plan });
+  });
+
   // Ensure the official Founder Creator channel exists on boot
   void ensureOfficialCreatorChannel().catch((e) =>
     console.warn('[CreatorHub] Official channel seed warning:', e)
@@ -6534,6 +7261,193 @@ async function startServer() {
   httpServer.headersTimeout = 66_000;
   attachLiveVoiceWebSocket(httpServer);
   attachMultiplayerWebSocket(httpServer);
+
+  // ===========================================================================
+  // External Asset Hosting, CDN Manifest & Private Signed URLs
+  // ===========================================================================
+  const privateAssetUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: MAX_PRIVATE_UPLOAD_BYTES,
+    },
+  });
+
+  app.get('/api/assets/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      ...getExternalStorageStatus(),
+    });
+  });
+
+  app.get('/api/assets/manifest', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.json(buildPublicAssetManifestPayload());
+  });
+
+  app.get('/api/assets/public/*', (req, res) => {
+    try {
+      const requestedKey = String((req.params as Record<string, string>)[0] || '');
+      if (!requestedKey || requestedKey.includes('..') || requestedKey.includes('\0')) {
+        return res.status(400).json({ ok: false, error: 'Invalid asset path.' });
+      }
+      const { descriptor, absPath } = resolvePublicAssetDiskPath(requestedKey);
+      if (!descriptor || !absPath) {
+        return res.status(404).json({ ok: false, error: 'External public asset not found.' });
+      }
+      const stat = fs.statSync(absPath);
+      const etag = `"apex-${descriptor.version}-${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', descriptor.cacheControl);
+      res.setHeader('Content-Type', descriptor.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+      res.setHeader('Content-Length', String(stat.size));
+      return fs.createReadStream(absPath).pipe(res);
+    } catch {
+      return res.status(400).json({ ok: false, error: 'Unable to serve external asset.' });
+    }
+  });
+
+  app.post(
+    '/api/assets/private/upload',
+    mediaLimiter,
+    requireAuth,
+    (req, res, next) => {
+      privateAssetUpload.single('file')(req, res, (err) => {
+        if (err) {
+          const isSize =
+            typeof err === 'object' &&
+            err !== null &&
+            'code' in err &&
+            (err as { code?: string }).code === 'LIMIT_FILE_SIZE';
+          return res.status(isSize ? 413 : 400).json({
+            ok: false,
+            error: isSize
+              ? `File exceeds the ${Math.round(MAX_PRIVATE_UPLOAD_BYTES / (1024 * 1024))} MB limit.`
+              : err instanceof Error
+                ? err.message
+                : 'Private asset upload rejected.',
+          });
+        }
+        next();
+      });
+    },
+    (req: AuthenticatedRequest, res) => {
+      try {
+        const actor = req.user!;
+        const file = req.file;
+        if (!file) {
+          return res.status(400).json({ ok: false, error: 'Please select a file to upload.' });
+        }
+        const record = savePrivateAssetRecord({
+          ownerUid: actor.uid,
+          originalName: file.originalname || 'file',
+          mimeType: file.mimetype || 'application/octet-stream',
+          buffer: file.buffer,
+        });
+        const signed = createPrivateSignedDownloadUrl({ record, expiresInSeconds: 300 });
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(201).json({
+          ok: true,
+          asset: {
+            id: record.id,
+            originalName: record.originalName,
+            mimeType: record.mimeType,
+            sizeBytes: record.sizeBytes,
+            sha256: record.sha256,
+            createdAt: record.createdAt,
+          },
+          signedUrl: signed.url,
+          expiresAt: signed.expiresAt,
+        });
+      } catch (err) {
+        const statusCode =
+          typeof err === 'object' && err !== null && 'statusCode' in err
+            ? Number((err as { statusCode?: number }).statusCode) || 400
+            : 400;
+        return res.status(statusCode).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Private upload failed.',
+        });
+      }
+    }
+  );
+
+  app.get('/api/assets/private/list', requireAuth, (req: AuthenticatedRequest, res) => {
+    const actor = req.user!;
+    const records = listPrivateAssetsForOwner(actor.uid).map((r) => ({
+      id: r.id,
+      originalName: r.originalName,
+      mimeType: r.mimeType,
+      sizeBytes: r.sizeBytes,
+      sha256: r.sha256,
+      createdAt: r.createdAt,
+    }));
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ ok: true, assets: records });
+  });
+
+  app.get('/api/assets/private/signed-url', requireAuth, (req: AuthenticatedRequest, res) => {
+    const actor = req.user!;
+    const id = String(req.query.id || '').trim();
+    const ttl = Number(req.query.ttl || 300);
+    if (!id) {
+      return res.status(400).json({ ok: false, error: 'Missing private asset id.' });
+    }
+    const record = getPrivateAssetById(id);
+    if (!record) {
+      return res.status(404).json({ ok: false, error: 'Private asset not found.' });
+    }
+    if (record.ownerUid !== actor.uid) {
+      return res.status(403).json({ ok: false, error: 'You do not have permission to access this private asset.' });
+    }
+    const signed = createPrivateSignedDownloadUrl({
+      record,
+      expiresInSeconds: Number.isFinite(ttl) ? ttl : 300,
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({
+      ok: true,
+      id: record.id,
+      signedUrl: signed.url,
+      expiresAt: signed.expiresAt,
+    });
+  });
+
+  app.delete('/api/assets/private/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+    const actor = req.user!;
+    const result = deletePrivateAssetForOwner(String(req.params.id || ''), actor.uid);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/assets/private/file/:id', (req, res) => {
+    const result = verifyPrivateSignedDownloadParams({
+      id: String(req.params.id || ''),
+      uid: String(req.query.uid || ''),
+      exp: String(req.query.exp || ''),
+      sig: String(req.query.sig || ''),
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const stat = fs.statSync(result.filePath);
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', result.record.mimeType);
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.record.originalName.replace(/["\\\r\n]/g, '_')}"`
+    );
+    return fs.createReadStream(result.filePath).pipe(res);
+  });
 
   // Return clean JSON 404 for unknown /api/* routes instead of falling through to SPA index.html
   app.use('/api', (_req, res) => {

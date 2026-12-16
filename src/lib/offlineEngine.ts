@@ -372,7 +372,34 @@ export function generateOfflineAiResponse(
     }
   }
 
-  // 6. Built-in Offline Knowledge Cards
+  // 6. Offline JSON validator & formatter
+  const jsonPrefixMatch = prompt.match(/^(?:format|validate|pretty|minify)\s+json\s*[:\-\n]?\s*([\s\S]+)$/i);
+  if (jsonPrefixMatch?.[1]) {
+    const rawJson = jsonPrefixMatch[1].trim();
+    try {
+      const parsed = JSON.parse(rawJson);
+      const formatted = JSON.stringify(parsed, null, 2);
+      const keyCount =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? Object.keys(parsed).length
+          : Array.isArray(parsed)
+          ? parsed.length
+          : 1;
+      return {
+        capabilityUsed: 'Offline JSON Validator & Formatter',
+        reply: `**Valid JSON** (${Array.isArray(parsed) ? `${keyCount} array items` : `${keyCount} top-level fields`})\n\n\`\`\`json\n${formatted.slice(0, 6000)}\n\`\`\`\n\n*Validated 100% locally offline.*`,
+        suggestions: ['Show a TypeScript interface template', 'Explain Big-O time complexity', 'Convert 256 MB to KB'],
+      };
+    } catch (jsonErr) {
+      return {
+        capabilityUsed: 'Offline JSON Validator',
+        reply: `**Invalid JSON Syntax**\n\n- Error: \`${jsonErr instanceof Error ? jsonErr.message : 'Malformed JSON'}\`\n\nFix missing quotes, trailing commas, or mismatched brackets and try again.`,
+        suggestions: ['Format JSON: {"status":"ready","offline":true}', 'Show a SQL query template'],
+      };
+    }
+  }
+
+  // 7. Built-in Offline Knowledge Cards
   for (const card of OFFLINE_KNOWLEDGE_CARDS) {
     if (card.keywords.test(prompt)) {
       return {
@@ -383,14 +410,14 @@ export function generateOfflineAiResponse(
     }
   }
 
-  // 7. Helpful Offline Capabilities Guide + Smart Local Response
+  // 8. Helpful Offline Capabilities Guide + Smart Local Response
   return {
     capabilityUsed: 'APEXNOVA Offline Edge Assistant',
-    reply: `### APEXNOVA Offline Mode Active\n\nI received your prompt: **"${prompt.slice(0, 140)}${prompt.length > 140 ? '…' : ''}"**\n\nBecause you are currently in **Offline Mode**, cloud LLMs and live multiplayer servers are paused — however, **APEXNOVA Offline Edge Engine** can immediately help you right now with:\n\n1. **Scientific Math & Percentages** — e.g. \`(48 * 19) + sqrt(144)\` or \`18% of 2499\`\n2. **Instant Unit & Data Conversions** — e.g. \`100 km to miles\`, \`37 C to F\`, \`4 GB to MB\`\n3. **Coding Templates & Cheatsheets** — ask for **React**, **Python**, **SQL**, or **Algorithms / Big-O**\n4. **Writing, Study Plans & Text Analysis** — ask to **draft an email**, build a **study plan**, or \`count words: <your text>\`\n5. **Local Chat & Memory Recall** — searches your saved memories and cached conversations on this device\n6. **Offline Arcade & Calm Planner** — play *Orbit Blaster*, *Neural Memory*, and *Quantum 2048* completely offline!\n\n*As soon as your connection returns (or you switch Offline Mode off in the top bar), APEXNOVA will seamlessly resume full cloud AI & real-time multiplayer.*`,
+    reply: `### APEXNOVA Offline Mode Active\n\nI received your prompt: **"${prompt.slice(0, 140)}${prompt.length > 140 ? '…' : ''}"**\n\nBecause you are currently in **Offline Mode**, cloud LLMs are paused — however, **APEXNOVA Offline Edge Engine** runs locally with zero internet for:\n\n1. **Scientific Math & Percentages** — e.g. \`(48 * 19) + sqrt(144)\` or \`18% of 2499\`\n2. **Instant Unit & Data Conversions** — e.g. \`100 km to miles\`, \`37 C to F\`, \`4 GB to MB\`\n3. **JSON Formatter & Validator** — e.g. \`format json: {"ok":true}\`\n4. **Coding Templates & Cheatsheets** — ask for **React**, **Python**, **SQL**, or **Algorithms / Big-O**\n5. **Writing, Study Plans & Text Analysis** — ask to **draft an email**, build a **study plan**, or \`count words: <your text>\`\n6. **Offline Vault & Cached Chat Search** — browse/search cached conversations, notes, checklists, drafts & Studio code snapshots\n\n*As soon as your connection returns, queued local edits sync safely to the cloud and full cloud AI resumes.*`,
     suggestions: [
       'Calculate (125 * 48) + sqrt(625)',
       'Convert 100 km to miles',
-      'Show a React TypeScript component',
+      'Format JSON: {"app":"ApexNova","offline":true}',
       'Create a high-retention study blueprint',
     ],
   };

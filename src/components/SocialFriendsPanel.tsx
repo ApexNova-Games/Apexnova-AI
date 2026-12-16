@@ -8,6 +8,7 @@ import {
   Edit3,
   Loader2,
   MessageCircle,
+  Palette,
   Phone,
   Plus,
   Search,
@@ -46,6 +47,8 @@ interface SocialFriendsPanelProps {
   onStartDirectChat: (targetUid: string, callMode?: 'voice' | 'video' | null) => Promise<void>;
   onNotify: (kind: 'ok' | 'err', text: string) => void;
   onFriendsLoaded?: (friends: SocialPersonEntry[]) => void;
+  onOpenPlusBenefits?: () => void;
+  onOpenThemeCustomizer?: () => void;
 }
 
 const STORY_GRADIENTS = [
@@ -63,6 +66,8 @@ export const SocialFriendsPanel: React.FC<SocialFriendsPanelProps> = ({
   onStartDirectChat,
   onNotify,
   onFriendsLoaded,
+  onOpenPlusBenefits,
+  onOpenThemeCustomizer,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SocialPersonEntry[]>([]);
@@ -309,14 +314,36 @@ export const SocialFriendsPanel: React.FC<SocialFriendsPanelProps> = ({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onOpenUsernameModal}
-          className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow hover:brightness-110 transition shrink-0"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          <span>{socialProfile?.username ? 'Edit @Username & Note' : 'Claim @Username'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenThemeCustomizer && (
+            <button
+              type="button"
+              onClick={onOpenThemeCustomizer}
+              className="h-9 px-3 rounded-xl border border-indigo-400/35 bg-white/75 dark:bg-[#0D162C] text-slate-700 dark:text-indigo-200 text-xs font-bold inline-flex items-center gap-1.5 hover:border-[#2E7BFF] transition"
+            >
+              <Palette className="w-3.5 h-3.5 text-[#2E7BFF]" />
+              <span>Theme &amp; Wallpaper</span>
+            </button>
+          )}
+          {onOpenPlusBenefits && (
+            <button
+              type="button"
+              onClick={onOpenPlusBenefits}
+              className="h-9 px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-500/20 transition"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>Explore Plus Benefits</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenUsernameModal}
+            className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow hover:brightness-110 transition shrink-0"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>{socialProfile?.username ? 'Edit @Username & Note' : 'Claim @Username'}</span>
+          </button>
+        </div>
       </div>
 
       {/* 24-Hour Stories Strip (Public & Trusted Friends Only) */}

@@ -17,6 +17,7 @@ import {
   openAdPrivacyChoices,
   openManageGooglePlaySubscriptions,
 } from '../lib/playBillingAndAds';
+import { SmartExternalImage } from './SmartExternalMedia';
 
 interface PlayStoreComplianceModalProps {
   isOpen: boolean;
@@ -412,10 +413,9 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                 <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-3 space-y-2">
                   <p className="text-xs font-bold text-text-primary">Play Store Feature Graphic (16:9)</p>
                   <div className="aspect-video w-full overflow-hidden rounded-lg bg-[#060913] border border-border-subtle">
-                    <img
-                      src="/src/assets/images/play_store_feature_graphic_1795509559091.jpg"
+                    <SmartExternalImage
+                      assetId="play_feature_graphic"
                       alt="ApexNova AI Google Play Feature Graphic"
-                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   </div>
@@ -427,10 +427,9 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
                 <div className="rounded-xl border border-border-subtle bg-bg-primary/70 p-3 space-y-2">
                   <p className="text-xs font-bold text-text-primary">Social Launch Visual (16:9)</p>
                   <div className="aspect-video w-full overflow-hidden rounded-lg bg-[#060913] border border-border-subtle">
-                    <img
-                      src="/src/assets/images/play_store_social_launch_1795509559849.jpg"
+                    <SmartExternalImage
+                      assetId="play_social_launch"
                       alt="ApexNova AI Social Launch Announcement Visual"
-                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   </div>
@@ -442,10 +441,9 @@ export const PlayStoreComplianceModal: React.FC<PlayStoreComplianceModalProps> =
 
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 rounded-xl border border-border-subtle bg-bg-primary/70 p-3.5">
                 <div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-[#060913] border border-border-subtle">
-                  <img
-                    src="/src/assets/images/play_store_app_icon_1795509559203.jpg"
+                  <SmartExternalImage
+                    assetId="play_app_icon"
                     alt="ApexNova AI High-Resolution App Icon"
-                    referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
                 </div>

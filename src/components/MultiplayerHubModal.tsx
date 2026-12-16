@@ -16,6 +16,8 @@ import {
   CornerUpLeft,
   Crown,
   Edit3,
+  Eye,
+  EyeOff,
   Flag,
   Gift,
   Heart,
@@ -29,6 +31,7 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  Palette,
   Paperclip,
   Phone,
   PhoneCall,
@@ -159,10 +162,14 @@ interface MultiplayerHubModalProps {
   pendingOpenServerId?: string | null;
   pendingAutoAnswerCallMode?: 'audio' | 'video' | null;
   onConsumedOpenServer?: () => void;
+  chatWallpaperStyle?: React.CSSProperties;
+  onOpenPlusBenefits?: () => void;
+  onOpenThemeCustomizer?: () => void;
 }
 
 const SHOWCASE_CATEGORIES = ['All', 'Coding', 'Creative', 'Study', 'Business', 'General'];
 const SERVER_EMOJIS = ['🚀', '⚡', '🎮', '🧠', '🎨', '💻', '🌍', '🔥'];
+const REACTION_CANDIDATES = ['👍', '❤️', '🔥', '😂', '🚀', '✨', '😮', '🎉', '👏', '🙏', '💯', '🤩'];
 
 export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
   open,
@@ -182,6 +189,9 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
   pendingOpenServerId = null,
   pendingAutoAnswerCallMode = null,
   onConsumedOpenServer,
+  chatWallpaperStyle,
+  onOpenPlusBenefits,
+  onOpenThemeCustomizer,
 }) => {
   const [tab, setTab] = useState<MultiplayerTab>(initialTab);
   const [onlinePlatformCount, setOnlinePlatformCount] = useState(1);
@@ -277,6 +287,78 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [cachedFriends, setCachedFriends] = useState<SocialPersonEntry[]>([]);
   const [pendingAutoCallMode, setPendingAutoCallMode] = useState<'voice' | 'video' | null>(null);
+
+  // WhatsApp-style Chat Filters, Pinned Chats, Scheduled Mute/Hide & 6 Customizable Default Reactions
+  const [chatFilterTab, setChatFilterTab] = useState<'all' | 'unread' | 'favourites' | 'groups'>('all');
+  const [pinnedChatIds, setPinnedChatIds] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('apexnova_pinned_social_chats_v1') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [hiddenChatSchedule, setHiddenChatSchedule] = useState<Record<string, number>>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('apexnova_hidden_social_chats_v1') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const [showHiddenChats, setShowHiddenChats] = useState(false);
+  const [customReactions, setCustomReactions] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('apexnova_custom_reactions_v1') || '[]');
+      return Array.isArray(parsed) && parsed.length === 6 ? parsed : [...QUICK_REACTIONS];
+    } catch {
+      return [...QUICK_REACTIONS];
+    }
+  });
+  const [editingReactions, setEditingReactions] = useState(false);
+
+  const togglePinChat = useCallback((serverId: string) => {
+    setPinnedChatIds((prev) => {
+      const exists = prev.includes(serverId);
+      const next = exists ? prev.filter((id) => id !== serverId) : [serverId, ...prev].slice(0, 10);
+      try {
+        localStorage.setItem('apexnova_pinned_social_chats_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const scheduleHideChat = useCallback((serverId: string, durationMinutes: number | null) => {
+    setHiddenChatSchedule((prev) => {
+      const next = { ...prev };
+      if (durationMinutes === null) {
+        delete next[serverId];
+      } else {
+        next[serverId] = durationMinutes === 0 ? 0 : Date.now() + durationMinutes * 60_000;
+      }
+      try {
+        localStorage.setItem('apexnova_hidden_social_chats_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const updateCustomReactionSlot = useCallback((index: number, emoji: string) => {
+    setCustomReactions((prev) => {
+      const next = [...prev];
+      next[index] = emoji;
+      try {
+        localStorage.setItem('apexnova_custom_reactions_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   // Media attachment & notifications in Multiplayer Chat Servers
   const serverMediaInputRef = useRef<HTMLInputElement | null>(null);
@@ -1979,14 +2061,26 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
               @Usernames · Friends &amp; Trusted Stories · Direct Calls · Servers · Stickers &amp; GIFs{isOwnerAdmin ? ` · ${onlinePlatformCount} online` : ''}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-indigo-500/15 dark:text-indigo-200"
-            aria-label="Close Live Hub"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenPlusBenefits && (
+              <button
+                type="button"
+                onClick={onOpenPlusBenefits}
+                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 border border-indigo-400/35 text-xs font-bold text-indigo-700 dark:text-indigo-200 hover:brightness-110 transition"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-500" />
+                <span>Explore Plus Benefits</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-indigo-500/15 dark:text-indigo-200"
+              aria-label="Close Live Hub"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
@@ -2090,6 +2184,8 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
             onStartDirectChat={handleStartDirectChat}
             onNotify={showToast}
             onFriendsLoaded={setCachedFriends}
+            onOpenPlusBenefits={onOpenPlusBenefits}
+            onOpenThemeCustomizer={onOpenThemeCustomizer}
           />
         )}
 
@@ -2191,123 +2287,264 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                     </button>
                   </form>
 
-                  {/* Separate Direct Messages (1-on-1) & Group Servers Lists */}
-                  <div className="space-y-3">
-                    {serversLoading && servers.length === 0 ? (
-                      <div className="py-6 flex justify-center">
-                        <Loader2 className="w-5 h-5 animate-spin text-[#6D4AFF]" />
-                      </div>
-                    ) : servers.length === 0 ? (
-                      <p className="text-xs text-slate-500 dark:text-[#8E9FBE] py-4 text-center">
-                        Create a group server, enter an invite code, or search friends in the Friends &amp; Stories tab to start a 1-on-1 chat!
-                      </p>
-                    ) : (
-                      <>
-                        {servers.some((s) => s.isDirectMessage) && (
-                          <div className="space-y-1.5">
-                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-purple-500 dark:text-purple-300 px-1">
-                              Direct Chats (1-on-1)
-                            </div>
-                            {servers
-                              .filter((s) => s.isDirectMessage)
-                              .map((srv) => (
-                                <button
-                                  key={srv.id}
-                                  type="button"
-                                  onClick={() => setActiveServerId(srv.id)}
-                                  className={`w-full text-left p-2.5 rounded-xl border transition-all ${
-                                    activeServerId === srv.id
-                                      ? 'border-[#6D4AFF] bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 shadow-sm'
-                                      : 'border-slate-200 dark:border-[#1C2742] hover:bg-white dark:hover:bg-[#111B33]'
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs sm:text-sm font-bold truncate flex items-center gap-1.5">
-                                      <span
-                                        className={`w-2 h-2 rounded-full shrink-0 ${
-                                          srv.onlineCount > 0 ? 'bg-emerald-500' : 'bg-slate-400/70'
-                                        }`}
-                                        title={srv.onlineCount > 0 ? 'Online' : 'Offline'}
-                                      />
-                                      <span className="truncate">{srv.name}</span>
-                                    </span>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {srv.muted && (
-                                        <BellOff className="w-3 h-3 text-slate-400" aria-label="Muted" />
-                                      )}
-                                      {Boolean(srv.unreadCount && srv.unreadCount > 0) && (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-[#2E7BFF] text-white text-[10px] font-bold tabular-nums">
-                                          {srv.unreadCount! > 99 ? '99+' : srv.unreadCount}
-                                        </span>
-                                      )}
-                                      <span className="text-[10px] font-bold text-purple-500 dark:text-purple-300">
-                                        DM
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <div className="text-[11px] text-slate-400 dark:text-indigo-300/70 truncate mt-0.5">
-                                    {srv.lastMessagePreview || srv.description}
-                                  </div>
-                                </button>
-                              ))}
-                          </div>
-                        )}
+                  {/* WhatsApp-Style Filter Chips: All · Unread · Favourites · Groups */}
+                  {servers.length > 0 && (() => {
+                    const nowMs = Date.now();
+                    const isHiddenSrv = (id: string) => {
+                      const until = hiddenChatSchedule[id];
+                      return until !== undefined && (until === 0 || until > nowMs);
+                    };
+                    const hiddenCount = servers.filter((s) => isHiddenSrv(s.id)).length;
+                    const unreadTotal = servers.filter((s) => (s.unreadCount || 0) > 0 && !isHiddenSrv(s.id)).length;
+                    const favCount = servers.filter((s) => pinnedChatIds.includes(s.id) && !isHiddenSrv(s.id)).length;
+                    const groupsCount = servers.filter((s) => !s.isDirectMessage && !isHiddenSrv(s.id)).length;
 
-                        {servers.some((s) => !s.isDirectMessage) && (
-                          <div className="space-y-1.5">
-                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-blue-500 dark:text-sky-300 px-1">
-                              Group Servers
-                            </div>
-                            {servers
-                              .filter((s) => !s.isDirectMessage)
-                              .map((srv) => (
-                                <button
-                                  key={srv.id}
-                                  type="button"
-                                  onClick={() => setActiveServerId(srv.id)}
-                                  className={`w-full text-left p-2.5 rounded-xl border transition-all ${
-                                    activeServerId === srv.id
-                                      ? 'border-[#6D4AFF] bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 shadow-sm'
-                                      : 'border-slate-200 dark:border-[#1C2742] hover:bg-white dark:hover:bg-[#111B33]'
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5">
-                                      {srv.avatarUrl ? (
-                                        <img
-                                          src={srv.avatarUrl}
-                                          alt={srv.name}
-                                          className="w-5 h-5 rounded-md object-cover shrink-0"
-                                        />
-                                      ) : (
-                                        <span>{srv.iconEmoji}</span>
-                                      )}
-                                      <span className="truncate">{srv.name}</span>
-                                    </span>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {srv.muted && (
-                                        <BellOff className="w-3 h-3 text-slate-400" aria-label="Muted" />
-                                      )}
-                                      {Boolean(srv.unreadCount && srv.unreadCount > 0) && (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-[#2E7BFF] text-white text-[10px] font-bold tabular-nums">
-                                          {srv.unreadCount! > 99 ? '99+' : srv.unreadCount}
-                                        </span>
-                                      )}
-                                      <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                        {srv.memberCount} mem
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <div className="text-[11px] text-slate-400 dark:text-[#6E80A3] truncate mt-0.5">
-                                    {srv.lastMessagePreview || srv.inviteCode}
-                                  </div>
-                                </button>
-                              ))}
-                          </div>
+                    const visibleServers = [...servers]
+                      .filter((s) => (showHiddenChats ? isHiddenSrv(s.id) : !isHiddenSrv(s.id)))
+                      .filter((s) => {
+                        if (chatFilterTab === 'unread') return (s.unreadCount || 0) > 0;
+                        if (chatFilterTab === 'favourites') return pinnedChatIds.includes(s.id);
+                        if (chatFilterTab === 'groups') return !s.isDirectMessage;
+                        return true;
+                      })
+                      .sort((a, b) => {
+                        const aPin = pinnedChatIds.includes(a.id) ? 1 : 0;
+                        const bPin = pinnedChatIds.includes(b.id) ? 1 : 0;
+                        return bPin - aPin;
+                      });
+
+                    return (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                          {(
+                            [
+                              { id: 'all' as const, label: 'All' },
+                              { id: 'unread' as const, label: unreadTotal > 0 ? `Unread ${unreadTotal}` : 'Unread' },
+                              { id: 'favourites' as const, label: favCount > 0 ? `Favourites ${favCount}` : 'Favourites' },
+                              { id: 'groups' as const, label: groupsCount > 0 ? `Groups ${groupsCount}` : 'Groups' },
+                            ]
+                          ).map((chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              onClick={() => {
+                                setShowHiddenChats(false);
+                                setChatFilterTab(chip.id);
+                              }}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition ${
+                                !showHiddenChats && chatFilterTab === chip.id
+                                  ? 'bg-emerald-500/20 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-slate-100 dark:bg-[#111A33] border border-transparent text-slate-600 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                          {hiddenCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowHiddenChats((v) => !v)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1 transition ${
+                                showHiddenChats
+                                  ? 'bg-amber-500/20 border border-amber-500/45 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-[#111A33] text-slate-500 dark:text-[#8E9FBE]'
+                              }`}
+                            >
+                              <EyeOff className="w-3 h-3" />
+                              <span>Hidden ({hiddenCount})</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {visibleServers.length === 0 ? (
+                          <p className="text-xs text-slate-500 dark:text-[#8E9FBE] py-4 text-center">
+                            {showHiddenChats
+                              ? 'No hidden chats.'
+                              : chatFilterTab === 'favourites'
+                              ? 'Pin any chat to add it to Favourites.'
+                              : `No chats match the ${chatFilterTab} filter.`}
+                          </p>
+                        ) : (
+                          <>
+                            {visibleServers.some((s) => s.isDirectMessage) && (
+                              <div className="space-y-1.5">
+                                <div className="text-[10px] font-extrabold uppercase tracking-wider text-purple-500 dark:text-purple-300 px-1">
+                                  Direct Chats (1-on-1)
+                                </div>
+                                {visibleServers
+                                  .filter((s) => s.isDirectMessage)
+                                  .map((srv) => {
+                                    const isPinned = pinnedChatIds.includes(srv.id);
+                                    const hiddenUntil = hiddenChatSchedule[srv.id];
+                                    return (
+                                      <div key={srv.id} className="group/item relative flex items-stretch gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setActiveServerId(srv.id)}
+                                          className={`flex-1 min-w-0 text-left p-2.5 rounded-xl border transition-all ${
+                                            activeServerId === srv.id
+                                              ? 'border-[#6D4AFF] bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 shadow-sm'
+                                              : 'border-slate-200 dark:border-[#1C2742] hover:bg-white dark:hover:bg-[#111B33]'
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs sm:text-sm font-bold truncate flex items-center gap-1.5">
+                                              <span
+                                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                                  srv.onlineCount > 0 ? 'bg-emerald-500' : 'bg-slate-400/70'
+                                                }`}
+                                                title={srv.onlineCount > 0 ? 'Online' : 'Offline'}
+                                              />
+                                              <span className="truncate">{srv.name}</span>
+                                            </span>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              {isPinned && (
+                                                <Pin className="w-3 h-3 text-[#2E7BFF]" aria-label="Pinned" />
+                                              )}
+                                              {(srv.muted || hiddenUntil !== undefined) && (
+                                                <BellOff className="w-3 h-3 text-slate-400" aria-label="Muted" />
+                                              )}
+                                              {Boolean(srv.unreadCount && srv.unreadCount > 0) && (
+                                                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold tabular-nums">
+                                                  {srv.unreadCount! > 99 ? '99+' : srv.unreadCount}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+                                          <div className="text-[11px] text-slate-400 dark:text-indigo-300/70 truncate mt-0.5">
+                                            {srv.lastMessagePreview || srv.description}
+                                          </div>
+                                        </button>
+                                        <div className="flex flex-col justify-center gap-0.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => togglePinChat(srv.id)}
+                                            title={isPinned ? 'Unpin chat' : 'Pin chat to top'}
+                                            className={`w-6 h-6 rounded-md flex items-center justify-center transition ${
+                                              isPinned
+                                                ? 'text-[#2E7BFF] bg-[#2E7BFF]/12'
+                                                : 'text-slate-400 hover:text-[#2E7BFF]'
+                                            }`}
+                                          >
+                                            <Pin className="w-3 h-3" />
+                                          </button>
+                                          {hiddenUntil !== undefined ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => scheduleHideChat(srv.id, null)}
+                                              title="Unhide chat"
+                                              className="w-6 h-6 rounded-md flex items-center justify-center text-amber-500 hover:bg-amber-500/10"
+                                            >
+                                              <Eye className="w-3 h-3" />
+                                            </button>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                              </div>
+                            )}
+
+                            {visibleServers.some((s) => !s.isDirectMessage) && (
+                              <div className="space-y-1.5">
+                                <div className="text-[10px] font-extrabold uppercase tracking-wider text-blue-500 dark:text-sky-300 px-1">
+                                  Group Servers
+                                </div>
+                                {visibleServers
+                                  .filter((s) => !s.isDirectMessage)
+                                  .map((srv) => {
+                                    const isPinned = pinnedChatIds.includes(srv.id);
+                                    const hiddenUntil = hiddenChatSchedule[srv.id];
+                                    return (
+                                      <div key={srv.id} className="group/item relative flex items-stretch gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setActiveServerId(srv.id)}
+                                          className={`flex-1 min-w-0 text-left p-2.5 rounded-xl border transition-all ${
+                                            activeServerId === srv.id
+                                              ? 'border-[#6D4AFF] bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 shadow-sm'
+                                              : 'border-slate-200 dark:border-[#1C2742] hover:bg-white dark:hover:bg-[#111B33]'
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5">
+                                              {srv.avatarUrl ? (
+                                                <img
+                                                  src={srv.avatarUrl}
+                                                  alt={srv.name}
+                                                  className="w-5 h-5 rounded-md object-cover shrink-0"
+                                                />
+                                              ) : (
+                                                <span>{srv.iconEmoji}</span>
+                                              )}
+                                              <span className="truncate">{srv.name}</span>
+                                            </span>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              {isPinned && (
+                                                <Pin className="w-3 h-3 text-[#2E7BFF]" aria-label="Pinned" />
+                                              )}
+                                              {(srv.muted || hiddenUntil !== undefined) && (
+                                                <BellOff className="w-3 h-3 text-slate-400" aria-label="Muted" />
+                                              )}
+                                              {Boolean(srv.unreadCount && srv.unreadCount > 0) && (
+                                                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold tabular-nums">
+                                                  {srv.unreadCount! > 99 ? '99+' : srv.unreadCount}
+                                                </span>
+                                              )}
+                                              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                                {srv.memberCount}
+                                              </span>
+                                            </div>
+                                          </div>
+                                          <div className="text-[11px] text-slate-400 dark:text-[#6E80A3] truncate mt-0.5">
+                                            {srv.lastMessagePreview || srv.inviteCode}
+                                          </div>
+                                        </button>
+                                        <div className="flex flex-col justify-center gap-0.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => togglePinChat(srv.id)}
+                                            title={isPinned ? 'Unpin chat' : 'Pin chat to top'}
+                                            className={`w-6 h-6 rounded-md flex items-center justify-center transition ${
+                                              isPinned
+                                                ? 'text-[#2E7BFF] bg-[#2E7BFF]/12'
+                                                : 'text-slate-400 hover:text-[#2E7BFF]'
+                                            }`}
+                                          >
+                                            <Pin className="w-3 h-3" />
+                                          </button>
+                                          {hiddenUntil !== undefined ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => scheduleHideChat(srv.id, null)}
+                                              title="Unhide chat"
+                                              className="w-6 h-6 rounded-md flex items-center justify-center text-amber-500 hover:bg-amber-500/10"
+                                            >
+                                              <Eye className="w-3 h-3" />
+                                            </button>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                              </div>
+                            )}
+                          </>
                         )}
-                      </>
-                    )}
-                  </div>
+                      </div>
+                    );
+                  })()}
+
+                  {serversLoading && servers.length === 0 && (
+                    <div className="py-6 flex justify-center">
+                      <Loader2 className="w-5 h-5 animate-spin text-[#6D4AFF]" />
+                    </div>
+                  )}
+                  {!serversLoading && servers.length === 0 && (
+                    <p className="text-xs text-slate-500 dark:text-[#8E9FBE] py-4 text-center">
+                      Create a group server, enter an invite code, or search friends in the Friends &amp; Stories tab to start a 1-on-1 chat!
+                    </p>
+                  )}
                 </div>
 
                 {/* Right Active Server Chat Room */}
@@ -2497,6 +2734,92 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                          </div>
+
+                          {/* Scheduled Mute / Hide Chat + 6 Default Reactions + Theme Personalization */}
+                          <div className="rounded-xl border border-indigo-400/25 bg-white dark:bg-[#0F1833] p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-600 dark:text-indigo-200 inline-flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                                <span>Protect Time: Scheduled Hide / Mute</span>
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                {(
+                                  [
+                                    { label: '1h', mins: 60 },
+                                    { label: '8h Sleep', mins: 480 },
+                                    { label: '24h', mins: 1440 },
+                                    { label: 'Hide Always', mins: 0 },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    onClick={() => {
+                                      scheduleHideChat(activeServer.id, opt.mins);
+                                      showToast('ok', `Scheduled chat mute/hide (${opt.label}). Use Hidden filter anytime to restore.`);
+                                    }}
+                                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-[#243459] text-[10px] font-semibold hover:border-[#2E7BFF]"
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                                {hiddenChatSchedule[activeServer.id] !== undefined && (
+                                  <button
+                                    type="button"
+                                    onClick={() => scheduleHideChat(activeServer.id, null)}
+                                    className="px-2 py-1 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[10px] font-bold"
+                                  >
+                                    Restore Now
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-[#1E2B4A]">
+                              <span className="text-[11px] font-bold text-slate-600 dark:text-indigo-200">
+                                6 Default Reactions: {customReactions.join(' ')}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {onOpenThemeCustomizer && (
+                                  <button
+                                    type="button"
+                                    onClick={onOpenThemeCustomizer}
+                                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-[#243459] text-[10px] font-semibold inline-flex items-center gap-1 hover:border-[#2E7BFF]"
+                                  >
+                                    <Palette className="w-3 h-3 text-[#2E7BFF]" />
+                                    <span>Wallpaper</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingReactions((v) => !v)}
+                                  className="px-2 py-1 rounded-md bg-[#2E7BFF]/12 text-[#2E7BFF] text-[10px] font-bold"
+                                >
+                                  {editingReactions ? 'Done' : 'Customize 6'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {editingReactions && (
+                              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
+                                {customReactions.map((currEmoji, slotIdx) => (
+                                  <select
+                                    key={slotIdx}
+                                    value={currEmoji}
+                                    onChange={(e) => updateCustomReactionSlot(slotIdx, e.target.value)}
+                                    aria-label={`Reaction slot ${slotIdx + 1}`}
+                                    className="h-8 rounded-lg border border-slate-200 dark:border-[#243459] bg-slate-50 dark:bg-[#090F1E] text-center text-sm"
+                                  >
+                                    {REACTION_CANDIDATES.map((em) => (
+                                      <option key={em} value={em}>
+                                        {em}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           {canManageActiveGroup && (
@@ -2819,7 +3142,10 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                         </div>
                       )}
 
-                      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                      <div
+                        className="flex-1 overflow-y-auto apex-scroll p-4 space-y-3"
+                        style={chatWallpaperStyle}
+                      >
                         {/* Translate Language Selector Bar */}
                         <div className="flex items-center justify-end gap-2 text-[11px] text-slate-500 dark:text-indigo-200/75">
                           <Languages className="w-3.5 h-3.5 text-[#6D4AFF]" />
@@ -3003,7 +3329,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                               {/* WhatsApp/Instagram Per-Message Action Row */}
                               <div className="mt-1 flex flex-wrap items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
                                 <div className="inline-flex items-center rounded-lg bg-slate-100/90 dark:bg-[#0F1733] border border-indigo-400/15 px-1 py-0.5 gap-0.5">
-                                  {QUICK_REACTIONS.map((em) => (
+                                  {customReactions.map((em) => (
                                     <button
                                       key={em}
                                       type="button"

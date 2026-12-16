@@ -60,6 +60,11 @@ import {
 import { subscribeGlobalMicToggle } from '../lib/audioPlaybackBus';
 import { redactSensitiveInput } from '../lib/piiShield';
 import { playUiSound } from '../lib/soundEffects';
+import {
+  cleanSpokenTranscript,
+  isSensitiveInputFocused,
+  type VoiceCleanupMode,
+} from '../lib/voiceCleanup';
 
 interface BrowserSpeechRecognitionAlternative {
   transcript: string;
@@ -162,6 +167,9 @@ interface ChatComposerProps {
   onOpenShop?: () => void;
   activeModelLabel?: string;
   onOpenModelSelector?: () => void;
+  voiceCleanupMode?: VoiceCleanupMode;
+  voicePersonalDictionary?: string[];
+  voiceSensitiveLock?: boolean;
 }
 
 interface SlashCommandItem {
@@ -225,6 +233,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onOpenShop,
   activeModelLabel,
   onOpenModelSelector,
+  voiceCleanupMode = 'smart_cleanup',
+  voicePersonalDictionary = [],
+  voiceSensitiveLock = true,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -251,6 +262,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [assistError, setAssistError] = useState<string | null>(null);
   const [quickEnhancing, setQuickEnhancing] = useState(false);
   const [draftBeforeEnhance, setDraftBeforeEnhance] = useState<string | null>(null);
+  const [dictationUndoState, setDictationUndoState] = useState<{
+    rawCombined: string;
+    cleanedCombined: string;
+  } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
@@ -677,9 +692,16 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         if (blob.size < 400) return;
         setIsTranscribing(true);
         try {
-          const transcript = await transcribeVoiceBlob(blob);
-          if (transcript.trim()) {
-            onChange(value ? `${value.trim()} ${transcript.trim()}` : transcript.trim());
+          const rawTranscript = await transcribeVoiceBlob(blob);
+          if (rawTranscript.trim()) {
+            const res = cleanSpokenTranscript(rawTranscript, {
+              mode: voiceCleanupMode,
+              personalDictionary: voicePersonalDictionary,
+            });
+            const rawCombined = value ? `${value.trim()} ${rawTranscript.trim()}` : rawTranscript.trim();
+            const cleanedCombined = value ? `${value.trim()} ${res.cleaned}` : res.cleaned;
+            setDictationUndoState(res.changed ? { rawCombined, cleanedCombined } : null);
+            onChange(cleanedCombined);
             textareaRef.current?.focus();
           }
         } catch (err) {
@@ -699,6 +721,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const handleVoiceToggle = async () => {
     setComposerError(null);
+
+    if (voiceSensitiveLock && isSensitiveInputFocused()) {
+      setComposerError('Voice dictation paused because a password or sensitive field is currently focused.');
+      return;
+    }
 
     if (isDictating) {
       stopLiveDictation();
@@ -750,10 +777,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
           if (finalizedChunk.trim()) {
             dictationFinalRef.current = `${dictationFinalRef.current} ${finalizedChunk.trim()}`.trim();
-            const combined = [dictationPrefixRef.current, dictationFinalRef.current]
+            const res = cleanSpokenTranscript(dictationFinalRef.current, {
+              mode: voiceCleanupMode,
+              personalDictionary: voicePersonalDictionary,
+            });
+            const rawCombined = [dictationPrefixRef.current, dictationFinalRef.current]
               .filter(Boolean)
               .join(' ');
-            onChange(combined);
+            const cleanedCombined = [dictationPrefixRef.current, res.cleaned]
+              .filter(Boolean)
+              .join(' ');
+            setDictationUndoState(res.changed ? { rawCombined, cleanedCombined } : null);
+            onChange(cleanedCombined);
           }
           setInterimTranscript(liveInterim.trim());
         };
@@ -822,6 +857,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       isDictating,
     });
     setDraftBeforeEnhance(null);
+    setDictationUndoState(null);
     if (isDictating) {
       stopLiveDictation();
     }
@@ -908,10 +944,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             setIsFocused(false);
           }
         }}
-        className={`relative rounded-2xl border bg-white dark:bg-[#0C1229] origin-bottom will-change-transform transition-all duration-200 ease-out ${
+        className={`relative rounded-2xl border apex-composer-glass bg-white/90 dark:bg-[#0C1229]/90 origin-bottom will-change-transform transition-all duration-200 ease-out ${
           isFocused
-            ? 'scale-[1.012] -translate-y-0.5 border-[#6D4AFF] dark:border-[#7C5CFF] shadow-[0_14px_40px_rgba(109,74,255,0.22)] dark:shadow-[0_16px_48px_rgba(109,74,255,0.34)] ring-2 ring-[#6D4AFF]/25'
-            : 'scale-100 translate-y-0 border-indigo-200/80 dark:border-[#242F59] shadow-sm dark:shadow-[0_8px_32px_rgba(17,12,48,0.45)]'
+            ? 'scale-[1.01] -translate-y-0.5 border-[#2E7BFF] dark:border-[#6D4AFF] shadow-[0_14px_40px_rgba(46,123,255,0.18)] dark:shadow-[0_16px_48px_rgba(109,74,255,0.34)] ring-2 ring-[#2E7BFF]/20'
+            : 'scale-100 translate-y-0 border-slate-200/90 dark:border-[#242F59] shadow-md dark:shadow-[0_8px_32px_rgba(17,12,48,0.45)]'
         }`}
       >
         {/* Zero-Latency Slash Command Palette (type /photo, /video, /game, /research, /code, /pdf, /boost) */}
@@ -1159,6 +1195,27 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             >
               <MicOff className="w-3 h-3" />
               <span>Stop</span>
+            </button>
+          </div>
+        )}
+
+        {/* Smart Voice Cleanup Undo Strip */}
+        {dictationUndoState && value.trim() === dictationUndoState.cleanedCombined && !isStreaming && (
+          <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/8 px-3 py-1.5 text-[11px]">
+            <span className="text-slate-700 dark:text-[#CFE0FF] inline-flex items-center gap-1.5 truncate">
+              <Wand2 className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
+              <span>Smart Voice Cleanup removed speech fillers &amp; formatted transcript</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(dictationUndoState.rawCombined);
+                setDictationUndoState(null);
+                textareaRef.current?.focus();
+              }}
+              className="font-semibold text-[#1D64E8] dark:text-[#7EB0FF] hover:underline shrink-0"
+            >
+              Restore Raw
             </button>
           </div>
         )}

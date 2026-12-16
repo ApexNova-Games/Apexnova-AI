@@ -132,7 +132,7 @@ function buildReportHtml(r: ResearchReport): string {
   ${
     r.sources.length > 0
       ? `<h2>Verified Citations</h2><ol>${r.sources
-          .map((s) => `<li><a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a> (${esc(s.domain || '')})</li>`)
+          .map((s) => `<li><a href="${esc(s.uri)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a> (${esc(s.domain || '')})</li>`)
           .join('')}</ol>`
       : ''
   }

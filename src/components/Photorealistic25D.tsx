@@ -19,8 +19,11 @@ export const DepthStageFrame: React.FC<{
   specLabel?: string;
 }> = ({ src, alt, aspectClass, priority = false, caption, specLabel }) => {
   const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 25, active: false });
+  const resolvedSrc =
+    src && retry > 0 ? `${src}${src.includes('?') ? '&' : '?'}retry=${retry}` : src;
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse') return;
@@ -69,7 +72,7 @@ export const DepthStageFrame: React.FC<{
       >
         {/* Crisp clipped studio photograph container */}
         <div className="relative w-full h-full overflow-hidden rounded-2xl">
-          {failed ? (
+          {!resolvedSrc || failed ? (
             <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#071024] via-[#0C1833] to-[#050914] p-8 text-center">
               <ApexLogo size={52} glow />
               <div className="mt-4 font-display text-sm font-semibold tracking-[0.22em] text-blue-300">
@@ -79,12 +82,18 @@ export const DepthStageFrame: React.FC<{
             </div>
           ) : (
             <img
-              src={src}
+              src={resolvedSrc}
               alt={alt}
               referrerPolicy="no-referrer"
               loading={priority ? 'eager' : 'lazy'}
               decoding={priority ? 'sync' : 'async'}
-              onError={() => setFailed(true)}
+              onError={() => {
+                if (retry < 2) {
+                  window.setTimeout(() => setRetry((r) => r + 1), 350 * (retry + 1));
+                } else {
+                  setFailed(true);
+                }
+              }}
               className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
             />
           )}

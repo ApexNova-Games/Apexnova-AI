@@ -356,120 +356,15 @@ export function executeCodeInIsolatedSandbox(params: {
     Math.max(250, Number(params.timeoutMs) || DEFAULT_TIMEOUT_MS)
   );
 
-  // Build isolated VM context with zero host references & string codegen disabled
+  // Build pure isolated VM context with null-prototype global, string/wasm codegen disabled,
+  // and ZERO host-realm functions, closures, arrays, or objects injected into the sandbox.
   const sandboxGlobal: Record<string, unknown> = Object.create(null);
-
-  const suiteStack: string[] = [];
-  const registeredTests: Array<{ name: string; fn: () => void }> = [];
-
-  const sandboxAssert = {
-    ok(condition: unknown, message?: string) {
-      if (!condition) {
-        throw new Error(message || `Expected truthy value, got ${safeFormatValue(condition)}`);
-      }
-    },
-    equal(actual: unknown, expected: unknown, message?: string) {
-      if (actual !== expected) {
-        throw new Error(
-          message ||
-            `Assertion failed: expected ${safeFormatValue(expected)}, got ${safeFormatValue(actual)}`
-        );
-      }
-    },
-    strictEqual(actual: unknown, expected: unknown, message?: string) {
-      if (!Object.is(actual, expected)) {
-        throw new Error(
-          message ||
-            `Strict assertion failed: expected ${safeFormatValue(expected)}, got ${safeFormatValue(actual)}`
-        );
-      }
-    },
-    deepEqual(actual: unknown, expected: unknown, message?: string) {
-      if (!deepEqual(actual, expected)) {
-        throw new Error(
-          message ||
-            `Deep assertion failed: expected ${safeFormatValue(expected)}, got ${safeFormatValue(actual)}`
-        );
-      }
-    },
-    throws(fn: () => unknown, message?: string) {
-      let threw = false;
-      try {
-        fn();
-      } catch {
-        threw = true;
-      }
-      if (!threw) {
-        throw new Error(message || 'Expected function to throw an error, but it did not throw.');
-      }
-    },
-  };
-
-  const sandboxExpect = (actual: unknown) => ({
-    toBe(expected: unknown) {
-      sandboxAssert.strictEqual(actual, expected);
-    },
-    toEqual(expected: unknown) {
-      sandboxAssert.deepEqual(actual, expected);
-    },
-    toBeTruthy() {
-      sandboxAssert.ok(actual);
-    },
-    toBeFalsy() {
-      sandboxAssert.ok(!actual, `Expected falsy value, got ${safeFormatValue(actual)}`);
-    },
-    toContain(item: unknown) {
-      if (typeof actual === 'string') {
-        if (!actual.includes(String(item))) {
-          throw new Error(`Expected "${actual}" to contain "${String(item)}"`);
-        }
-        return;
-      }
-      if (Array.isArray(actual)) {
-        if (!actual.some((el) => deepEqual(el, item))) {
-          throw new Error(`Expected array to contain ${safeFormatValue(item)}`);
-        }
-        return;
-      }
-      throw new Error('toContain() expects a string or array.');
-    },
-    toThrow() {
-      if (typeof actual !== 'function') {
-        throw new Error('toThrow() expects a function.');
-      }
-      sandboxAssert.throws(actual as () => unknown);
-    },
-  });
-
-  sandboxGlobal.console = Object.freeze({
-    log: (...args: unknown[]) => pushOut(stdout, args),
-    info: (...args: unknown[]) => pushOut(stdout, args),
-    warn: (...args: unknown[]) => pushOut(stderr, ['[warn]', ...args]),
-    error: (...args: unknown[]) => pushOut(stderr, args),
-  });
-  sandboxGlobal.assert = Object.freeze(sandboxAssert);
-  sandboxGlobal.expect = sandboxExpect;
-  sandboxGlobal.describe = (label: string, fn: () => void) => {
-    suiteStack.push(String(label));
-    try {
-      fn();
-    } finally {
-      suiteStack.pop();
-    }
-  };
-  const registerTest = (name: string, fn: () => void) => {
-    const fullName = suiteStack.length > 0 ? `${suiteStack.join(' > ')} > ${String(name)}` : String(name);
-    registeredTests.push({ name: fullName, fn });
-  };
-  sandboxGlobal.test = registerTest;
-  sandboxGlobal.it = registerTest;
-
-  // Explicitly expose undefined for sensitive Node globals so scripts see clean Reference/undefined
   sandboxGlobal.process = undefined;
   sandboxGlobal.Buffer = undefined;
   sandboxGlobal.fetch = undefined;
   sandboxGlobal.setTimeout = undefined;
   sandboxGlobal.setInterval = undefined;
+  sandboxGlobal.globalThis = sandboxGlobal;
 
   const context = vm.createContext(sandboxGlobal, {
     name: 'apexnova-isolated-sandbox',
@@ -479,128 +374,339 @@ export function executeCodeInIsolatedSandbox(params: {
     },
   });
 
-  const moduleCache = new Map<string, { exports: Record<string, unknown> }>();
-  const activeStack = new Set<string>();
+  // Pre-compile every JS/TS file with Sucrase + vm.compileFunction({ parsingContext: context })
+  // so compiled module bodies belong 100% to the VM realm and cannot break out of wrapper syntax.
+  const compiledModules: Array<{ path: string; dirname: string; fn: (...args: unknown[]) => unknown }> = [];
+  const jsonAssets: Array<{ path: string; rawJson: string }> = [];
 
-  const findModuleInProject = (fromFile: string, specifier: string): string | null => {
-    if (BLOCKED_BUILTINS.has(specifier) || specifier.startsWith('node:')) {
-      const msg = `Blocked restricted host module import: "${specifier}"`;
-      securityBlocks.push(msg);
-      throw new Error(`Sandbox security boundary: ${msg}`);
+  try {
+    for (const [virtualPath, rawSource] of fileMap.entries()) {
+      if (virtualPath.toLowerCase().endsWith('.json')) {
+        // Validate JSON on host before passing raw string to VM JSON.parse
+        JSON.parse(rawSource);
+        jsonAssets.push({ path: virtualPath, rawJson: rawSource });
+        continue;
+      }
+      if (!/\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(virtualPath)) {
+        continue;
+      }
+      const cjsCode = transpileToCommonJs(rawSource, virtualPath);
+      const dirname = virtualPath.includes('/')
+        ? virtualPath.slice(0, virtualPath.lastIndexOf('/'))
+        : '.';
+      const fn = vm.compileFunction(
+        `"use strict";\n${cjsCode}`,
+        ['exports', 'require', 'module', '__filename', '__dirname'],
+        {
+          parsingContext: context,
+          filename: virtualPath,
+        }
+      ) as unknown as (...args: unknown[]) => unknown;
+      compiledModules.push({ path: virtualPath, dirname, fn });
     }
-    if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
-      const msg = `Blocked external package import "${specifier}" (only relative project files are accessible inside the sandbox).`;
-      securityBlocks.push(msg);
-      throw new Error(`Sandbox security boundary: ${msg}`);
+  } catch (compileErr) {
+    const rawMsg = compileErr instanceof Error ? compileErr.message : String(compileErr);
+    pushOut(stderr, [rawMsg]);
+    return {
+      ok: false,
+      executed: true,
+      executionMode: 'isolated_vm_sandbox',
+      entryFile,
+      durationMs: Math.max(1, Date.now() - startedAt),
+      stdout,
+      stderr,
+      testsPassed: 0,
+      testsFailed: 0,
+      testResults,
+      error: rawMsg.slice(0, 500),
+      securityBlocks,
+      limitations,
+    };
+  }
+
+  const blockedBuiltinsJson = JSON.stringify(Array.from(BLOCKED_BUILTINS));
+  const bootstrapSource = `
+(function () {
+  "use strict";
+  const BLOCKED_BUILTINS = new Set(${blockedBuiltinsJson});
+  const MAX_OUT_LINES = ${MAX_OUTPUT_LINES};
+  const MAX_OUT_BYTES = ${MAX_OUTPUT_BYTES};
+  const VM_TIMEOUT_MS = ${timeoutMs};
+  const stdout = [];
+  const stderr = [];
+  const securityBlocks = [];
+  const testResults = [];
+  const registeredTests = [];
+  const suiteStack = [];
+  const modFactories = Object.create(null);
+  const jsonSources = Object.create(null);
+  const moduleCache = Object.create(null);
+  const activeStack = new Set();
+  let outputBytes = 0;
+
+  function safeFormat(value, depth) {
+    const d = depth || 0;
+    if (d > 3) return "[Object]";
+    if (value === null) return "null";
+    if (value === undefined) return "undefined";
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+      return String(value);
     }
-    const base = resolveRelativeVirtualPath(fromFile, specifier);
+    if (typeof value === "function") {
+      return "[Function: " + (value.name || "anonymous") + "]";
+    }
+    if (value instanceof Error) {
+      return value.name + ": " + value.message;
+    }
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+
+  function pushOut(target, args) {
+    if (target.length >= MAX_OUT_LINES || outputBytes >= MAX_OUT_BYTES) return;
+    const parts = [];
+    for (let i = 0; i < args.length; i++) parts.push(safeFormat(args[i], 0));
+    const line = parts.join(" ").slice(0, 1200);
+    outputBytes += line.length;
+    target.push(line);
+  }
+
+  function vmDeepEqual(a, b) {
+    if (Object.is(a, b)) return true;
+    if (typeof a !== typeof b || a === null || b === null) return false;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (!vmDeepEqual(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (typeof a === "object" && typeof b === "object") {
+      if (Array.isArray(a) !== Array.isArray(b)) return false;
+      const keysA = Object.keys(a);
+      const keysB = Object.keys(b);
+      if (keysA.length !== keysB.length) return false;
+      for (let i = 0; i < keysA.length; i++) {
+        const k = keysA[i];
+        if (!Object.prototype.hasOwnProperty.call(b, k) || !vmDeepEqual(a[k], b[k])) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  const vmAssert = Object.freeze({
+    ok(condition, message) {
+      if (!condition) {
+        throw new Error(message || ("Expected truthy value, got " + safeFormat(condition, 0)));
+      }
+    },
+    equal(actual, expected, message) {
+      if (actual !== expected) {
+        throw new Error(
+          message || ("Assertion failed: expected " + safeFormat(expected, 0) + ", got " + safeFormat(actual, 0))
+        );
+      }
+    },
+    strictEqual(actual, expected, message) {
+      if (!Object.is(actual, expected)) {
+        throw new Error(
+          message || ("Strict assertion failed: expected " + safeFormat(expected, 0) + ", got " + safeFormat(actual, 0))
+        );
+      }
+    },
+    deepEqual(actual, expected, message) {
+      if (!vmDeepEqual(actual, expected)) {
+        throw new Error(
+          message || ("Deep assertion failed: expected " + safeFormat(expected, 0) + ", got " + safeFormat(actual, 0))
+        );
+      }
+    },
+    throws(fn, message) {
+      let threw = false;
+      try {
+        fn();
+      } catch {
+        threw = true;
+      }
+      if (!threw) {
+        throw new Error(message || "Expected function to throw an error, but it did not throw.");
+      }
+    },
+  });
+
+  function vmExpect(actual) {
+    return {
+      toBe(expected) { vmAssert.strictEqual(actual, expected); },
+      toEqual(expected) { vmAssert.deepEqual(actual, expected); },
+      toBeTruthy() { vmAssert.ok(actual); },
+      toBeFalsy() { vmAssert.ok(!actual, "Expected falsy value, got " + safeFormat(actual, 0)); },
+      toContain(item) {
+        if (typeof actual === "string") {
+          if (!actual.includes(String(item))) {
+            throw new Error('Expected "' + actual + '" to contain "' + String(item) + '"');
+          }
+          return;
+        }
+        if (Array.isArray(actual)) {
+          if (!actual.some(function (el) { return vmDeepEqual(el, item); })) {
+            throw new Error("Expected array to contain " + safeFormat(item, 0));
+          }
+          return;
+        }
+        throw new Error("toContain() expects a string or array.");
+      },
+      toThrow() {
+        if (typeof actual !== "function") {
+          throw new Error("toThrow() expects a function.");
+        }
+        vmAssert.throws(actual);
+      },
+    };
+  }
+
+  function registerTest(name, fn) {
+    const fullName = suiteStack.length > 0 ? suiteStack.join(" > ") + " > " + String(name) : String(name);
+    registeredTests.push({ name: fullName, fn: fn });
+  }
+
+  globalThis.console = Object.freeze({
+    log: function () { pushOut(stdout, arguments); },
+    info: function () { pushOut(stdout, arguments); },
+    warn: function () {
+      const a = ["[warn]"];
+      for (let i = 0; i < arguments.length; i++) a.push(arguments[i]);
+      pushOut(stderr, a);
+    },
+    error: function () { pushOut(stderr, arguments); },
+  });
+  globalThis.assert = vmAssert;
+  globalThis.expect = vmExpect;
+  globalThis.describe = function (label, fn) {
+    suiteStack.push(String(label));
+    try {
+      fn();
+    } finally {
+      suiteStack.pop();
+    }
+  };
+  globalThis.test = registerTest;
+  globalThis.it = registerTest;
+
+  function resolveRelative(fromFile, request) {
+    if (!request.startsWith("./") && !request.startsWith("../") && request !== ".") return null;
+    const fromParts = fromFile.split("/");
+    fromParts.pop();
+    const reqParts = request.split("/");
+    const combined = fromParts.slice();
+    for (let i = 0; i < reqParts.length; i++) {
+      const part = reqParts[i];
+      if (!part || part === ".") continue;
+      if (part === "..") {
+        if (combined.length === 0) return null;
+        combined.pop();
+      } else {
+        combined.push(part);
+      }
+    }
+    return combined.length > 0 ? combined.join("/") : null;
+  }
+
+  function hasVirtualFile(p) {
+    return Boolean(modFactories[p]) || typeof jsonSources[p] === "string";
+  }
+
+  function findModule(fromFile, specRaw) {
+    const specifier = String(specRaw);
+    if (BLOCKED_BUILTINS.has(specifier) || specifier.startsWith("node:")) {
+      const msg = 'Blocked restricted host module import: "' + specifier + '"';
+      securityBlocks.push(msg);
+      throw new Error("Sandbox security boundary: " + msg);
+    }
+    if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
+      const msg = 'Blocked external package import "' + specifier + '" (only relative project files are accessible inside the sandbox).';
+      securityBlocks.push(msg);
+      throw new Error("Sandbox security boundary: " + msg);
+    }
+    const base = resolveRelative(fromFile, specifier);
     if (!base) {
-      const msg = `Blocked path traversal outside project root: "${specifier}"`;
+      const msg = 'Blocked path traversal outside project root: "' + specifier + '"';
       securityBlocks.push(msg);
-      throw new Error(`Sandbox security boundary: ${msg}`);
+      throw new Error("Sandbox security boundary: " + msg);
     }
     const candidates = [
       base,
-      `${base}.ts`,
-      `${base}.js`,
-      `${base}.mjs`,
-      `${base}.cjs`,
-      `${base}.json`,
-      `${base}/index.ts`,
-      `${base}/index.js`,
+      base + ".ts",
+      base + ".js",
+      base + ".mjs",
+      base + ".cjs",
+      base + ".json",
+      base + "/index.ts",
+      base + "/index.js",
     ];
-    for (const c of candidates) {
-      if (fileMap.has(c)) return c;
+    for (let i = 0; i < candidates.length; i++) {
+      if (hasVirtualFile(candidates[i])) return candidates[i];
     }
-    throw new Error(`Cannot find project module "${specifier}" from "${fromFile}".`);
-  };
+    throw new Error('Cannot find project module "' + specifier + '" from "' + fromFile + '".');
+  }
 
-  const loadVirtualModule = (virtualPath: string): unknown => {
-    const cached = moduleCache.get(virtualPath);
-    if (cached) return cached.exports;
+  function loadModule(virtualPath) {
+    if (moduleCache[virtualPath]) return moduleCache[virtualPath].exports;
     if (activeStack.has(virtualPath)) {
-      throw new Error(`Circular dependency detected involving "${virtualPath}".`);
+      throw new Error('Circular dependency detected involving "' + virtualPath + '".');
     }
-
-    const rawSource = fileMap.get(virtualPath);
-    if (typeof rawSource !== 'string') {
-      throw new Error(`Virtual file not found: "${virtualPath}".`);
-    }
-
-    if (virtualPath.toLowerCase().endsWith('.json')) {
-      const parsed = JSON.parse(rawSource);
-      moduleCache.set(virtualPath, { exports: parsed });
+    if (typeof jsonSources[virtualPath] === "string") {
+      const parsed = JSON.parse(jsonSources[virtualPath]);
+      moduleCache[virtualPath] = { exports: parsed };
       return parsed;
     }
-
+    const entry = modFactories[virtualPath];
+    if (!entry) {
+      throw new Error('Virtual file not found: "' + virtualPath + '".');
+    }
     activeStack.add(virtualPath);
     try {
-      const cjsCode = transpileToCommonJs(rawSource, virtualPath);
-      const moduleObj: { exports: Record<string, unknown> } = { exports: {} };
-      moduleCache.set(virtualPath, moduleObj);
-
-      const localRequire = (spec: string) => {
-        const resolved = findModuleInProject(virtualPath, String(spec));
-        if (!resolved) {
-          throw new Error(`Module "${spec}" could not be resolved.`);
-        }
-        return loadVirtualModule(resolved);
+      const moduleObj = { exports: {} };
+      moduleCache[virtualPath] = moduleObj;
+      const localRequire = function (spec) {
+        const resolved = findModule(virtualPath, spec);
+        return loadModule(resolved);
       };
-
-      const callKey = `__apex_mod_${Math.random().toString(36).slice(2, 10)}`;
-      const dirname = virtualPath.includes('/') ? virtualPath.slice(0, virtualPath.lastIndexOf('/')) : '.';
-      sandboxGlobal[callKey] = {
-        exports: moduleObj.exports,
-        require: localRequire,
-        module: moduleObj,
-        filename: virtualPath,
-        dirname,
-      };
-
-      const wrapped = `(function(exports, require, module, __filename, __dirname) {\n"use strict";\n${cjsCode}\n})(${callKey}.exports, ${callKey}.require, ${callKey}.module, ${callKey}.filename, ${callKey}.dirname);`;
-      const script = new vm.Script(wrapped, {
-        filename: virtualPath,
-      });
-
-      const elapsed = Date.now() - startedAt;
-      const remaining = Math.max(50, timeoutMs - elapsed);
-      try {
-        const returnVal = script.runInContext(context, {
-          timeout: remaining,
-          breakOnSigint: true,
-        });
-        return returnVal !== undefined ? returnVal : moduleObj.exports;
-      } finally {
-        delete sandboxGlobal[callKey];
-      }
+      const ret = entry.fn(moduleObj.exports, localRequire, moduleObj, virtualPath, entry.dirname);
+      return ret !== undefined ? ret : moduleObj.exports;
     } finally {
       activeStack.delete(virtualPath);
     }
-  };
+  }
 
-  try {
-    const entryResult = loadVirtualModule(entryFile);
-
-    // Execute any registered unit tests sequentially within the remaining CPU budget
-    for (const tc of registeredTests) {
-      const elapsed = Date.now() - startedAt;
-      if (elapsed >= timeoutMs) {
+  function registerModule(path, dirname, fn) {
+    modFactories[path] = { dirname: dirname, fn: fn };
+  }
+  function registerJson(path, rawJson) {
+    jsonSources[path] = rawJson;
+  }
+  function executeEntry(entryFile) {
+    const startMs = Date.now();
+    const entryResult = loadModule(entryFile);
+    for (let i = 0; i < registeredTests.length; i++) {
+      const tc = registeredTests[i];
+      const elapsed = Date.now() - startMs;
+      if (elapsed >= VM_TIMEOUT_MS) {
         testResults.push({
           name: tc.name,
           passed: false,
           durationMs: 0,
-          error: `Skipped: exceeded sandbox CPU timeout (${timeoutMs} ms).`,
+          error: "Skipped: exceeded sandbox CPU timeout (" + VM_TIMEOUT_MS + " ms).",
         });
         continue;
       }
       const tcStart = Date.now();
       try {
-        // Run test function inside VM script with remaining timeout so infinite loops inside test() are caught
-        (sandboxGlobal as Record<string, unknown>).__apex_current_test_fn = tc.fn;
-        const runner = new vm.Script('__apex_current_test_fn();', {
-          filename: `${entryFile}#test`,
-        });
-        runner.runInContext(context, { timeout: Math.max(50, timeoutMs - elapsed) });
+        tc.fn();
         testResults.push({
           name: tc.name,
           passed: true,
@@ -614,22 +720,83 @@ export function executeCodeInIsolatedSandbox(params: {
           durationMs: Math.max(0, Date.now() - tcStart),
           error: msg.slice(0, 400),
         });
-        pushOut(stderr, [`FAIL ${tc.name}: ${msg}`]);
-      } finally {
-        delete (sandboxGlobal as Record<string, unknown>).__apex_current_test_fn;
+        pushOut(stderr, ["FAIL " + tc.name + ": " + msg]);
       }
     }
 
-    const testsPassed = testResults.filter((t) => t.passed).length;
-    const testsFailed = testResults.filter((t) => !t.passed).length;
-
-    let formattedReturn: string | undefined;
+    let formattedReturn;
     if (
       entryResult !== undefined &&
-      !(typeof entryResult === 'object' && entryResult !== null && Object.keys(entryResult).length === 0)
+      !(typeof entryResult === "object" && entryResult !== null && Object.keys(entryResult).length === 0)
     ) {
-      formattedReturn = safeFormatValue(entryResult).slice(0, 600);
+      formattedReturn = safeFormat(entryResult, 0).slice(0, 600);
     }
+
+    return JSON.stringify({
+      stdout: stdout,
+      stderr: stderr,
+      returnValue: formattedReturn,
+      testResults: testResults,
+      securityBlocks: securityBlocks,
+    });
+  }
+
+  function runEntry(entryFile) {
+    try { delete globalThis.__apexExec; } catch {}
+    return executeEntry(entryFile);
+  }
+  Object.defineProperty(globalThis, '__apexExec', {
+    value: runEntry,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+
+  return { registerModule: registerModule, registerJson: registerJson };
+})();
+`;
+
+  try {
+    const bootstrapScript = new vm.Script(bootstrapSource, {
+      filename: 'apexnova-vm-bootstrap.js',
+    });
+    const bridge = bootstrapScript.runInContext(context, {
+      timeout: timeoutMs,
+      breakOnSigint: true,
+    }) as {
+      registerModule: (path: string, dirname: string, fn: (...args: unknown[]) => unknown) => void;
+      registerJson: (path: string, rawJson: string) => void;
+    };
+
+    for (const jsonAsset of jsonAssets) {
+      bridge.registerJson(jsonAsset.path, jsonAsset.rawJson);
+    }
+    for (const mod of compiledModules) {
+      bridge.registerModule(mod.path, mod.dirname, mod.fn);
+    }
+
+    const runnerScript = new vm.Script(`globalThis.__apexExec(${JSON.stringify(entryFile)})`, {
+      filename: 'apexnova-vm-runner.js',
+    });
+    const rawJsonPayload = runnerScript.runInContext(context, {
+      timeout: timeoutMs,
+      breakOnSigint: true,
+    }) as string;
+    const parsed = JSON.parse(rawJsonPayload) as {
+      stdout?: string[];
+      stderr?: string[];
+      returnValue?: string;
+      testResults?: SandboxTestCaseResult[];
+      securityBlocks?: string[];
+    };
+
+    if (Array.isArray(parsed.stdout)) stdout.push(...parsed.stdout);
+    if (Array.isArray(parsed.stderr)) stderr.push(...parsed.stderr);
+    if (Array.isArray(parsed.testResults)) testResults.push(...parsed.testResults);
+    if (Array.isArray(parsed.securityBlocks)) securityBlocks.push(...parsed.securityBlocks);
+
+    const testsPassed = testResults.filter((t) => t.passed).length;
+    const testsFailed = testResults.filter((t) => !t.passed).length;
 
     return {
       ok: testsFailed === 0,
@@ -639,7 +806,7 @@ export function executeCodeInIsolatedSandbox(params: {
       durationMs: Math.max(1, Date.now() - startedAt),
       stdout,
       stderr,
-      returnValue: formattedReturn,
+      returnValue: parsed.returnValue,
       testsPassed,
       testsFailed,
       testResults,
@@ -662,6 +829,9 @@ export function executeCodeInIsolatedSandbox(params: {
       securityBlocks.push(`Terminated runaway script after ${timeoutMs} ms CPU timeout.`);
     } else if (rawMsg.toLowerCase().includes('code generation from strings disallowed')) {
       securityBlocks.push('Blocked dynamic code evaluation (eval / new Function).');
+    } else if (rawMsg.includes('Sandbox security boundary:')) {
+      const idx = rawMsg.indexOf('Sandbox security boundary:');
+      securityBlocks.push(rawMsg.slice(idx + 'Sandbox security boundary:'.length).trim());
     }
 
     pushOut(stderr, [rawMsg]);

@@ -175,7 +175,13 @@ export function routeTaskToOptimalModel(ctx: RoutingRequestContext): ModelRoutin
   if (taskType === 'image_generation') toolsActive.push('Real Image Generation API');
   if (taskType === 'video_generation') toolsActive.push('Video Production Planner + Omni API');
 
-  const rawRequested = (ctx.requestedModel || '').trim();
+  const normalizedRequestedRaw = (ctx.requestedModel || '').trim();
+  const rawRequested =
+    normalizedRequestedRaw === 'apexnova-max'
+      ? 'apexnova/max'
+      : normalizedRequestedRaw === 'apexnova-max-2'
+      ? 'apexnova/max-2'
+      : normalizedRequestedRaw;
   const requested = rawRequested.toLowerCase();
   const wantsOpenRouter =
     ctx.preferredProvider === 'openrouter' ||
@@ -195,20 +201,28 @@ export function routeTaskToOptimalModel(ctx: RoutingRequestContext): ModelRoutin
       ? 'server_configured'
       : 'unconfigured';
     const chosenModel = rawRequested.includes('/') ? rawRequested : 'openrouter/auto';
+    const modelLabel =
+      chosenModel === 'apexnova/max'
+        ? 'ApexNova Max · 474-Model Omni'
+        : chosenModel === 'apexnova/max-2'
+        ? 'ApexNova Max 2 · Founder OP'
+        : chosenModel === 'openrouter/auto'
+        ? 'OpenRouter Auto (Primary)'
+        : chosenModel;
     return {
       taskType,
       taskLabel: TASK_LABELS[taskType],
       provider: 'openrouter',
       model: chosenModel,
-      modelLabel: chosenModel === 'openrouter/auto' ? 'OpenRouter Auto (Primary)' : chosenModel,
+      modelLabel,
       toolsActive,
       keySource,
       rationale:
         keySource === 'personal_byok'
-          ? `Routed ${TASK_LABELS[taskType]} via OpenRouter (${chosenModel}) using your personal OpenRouter BYOK key.`
+          ? `Routed ${TASK_LABELS[taskType]} via OpenRouter (${modelLabel}) using your personal OpenRouter BYOK key.`
           : ctx.isOwner
-          ? `Routed ${TASK_LABELS[taskType]} via OpenRouter (${chosenModel}) using private Owner OpenRouter credentials.`
-          : `Routed ${TASK_LABELS[taskType]} via OpenRouter (${chosenModel}) using isolated Guest OpenRouter credentials.`,
+          ? `Routed ${TASK_LABELS[taskType]} via OpenRouter (${modelLabel}) using private Owner OpenRouter credentials.`
+          : `Routed ${TASK_LABELS[taskType]} via OpenRouter (${modelLabel}) using isolated Guest OpenRouter credentials.`,
       downgraded: !hasOpenRouter,
       downgradeReason: !hasOpenRouter
         ? 'OpenRouter key is not configured — connect your own OpenRouter BYOK key or switch explicitly to Gemini or OpenAI.'

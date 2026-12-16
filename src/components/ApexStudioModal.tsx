@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUp,
+  BarChart3,
   Bug,
   Check,
   CheckCircle2,
   Code2,
   Columns2,
   Copy,
+  Database,
   Download,
   ExternalLink,
   Eye,
@@ -20,6 +22,7 @@ import {
   Gamepad2,
   History,
   Laptop,
+  Layers,
   Loader2,
   Maximize2,
   Minimize2,
@@ -57,7 +60,12 @@ import {
   saveStudioCheckpoints,
   saveStudioFiles,
 } from '../lib/storage';
-import { WEB_3D_TEMPLATES, type Web3DTemplate } from '../data/web3dTemplates';
+import { saveOfflineWorkspaceSnapshot } from '../lib/offlineVault';
+import {
+  WEB_3D_TEMPLATES,
+  resolveWeb3DTemplateById,
+  type Web3DTemplate,
+} from '../data/web3dTemplates';
 
 interface ApexStudioModalProps {
   open: boolean;
@@ -390,7 +398,7 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
   const [expandedCheckpointId, setExpandedCheckpointId] = useState<string | null>(null);
   const [activePath, setActivePath] = useState<string>('index.html');
   const [projectName, setProjectName] = useState('apexnova-studio-app');
-  const [rightMode, setRightMode] = useState<'preview' | 'code' | 'split'>('preview');
+  const [rightMode, setRightMode] = useState<'preview' | 'code' | 'split' | 'analytics' | 'artifacts' | 'database'>('preview');
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [previewKey, setPreviewKey] = useState(0);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
@@ -421,15 +429,16 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const lastExternalNonceRef = useRef<number>(0);
 
-  const handleLoad3DTemplate = (tpl: Web3DTemplate) => {
-    const clonedFiles = tpl.files.map((f) => ({ ...f }));
+  const handleLoad3DTemplate = async (tpl: Web3DTemplate) => {
+    const resolved = await resolveWeb3DTemplateById(tpl.id).catch(() => tpl);
+    const clonedFiles = resolved.files.map((f) => ({ ...f }));
     setFiles(clonedFiles);
     setActivePath(clonedFiles.some((f) => f.path === 'scene.js') ? 'scene.js' : 'index.html');
-    setProjectName(tpl.id);
+    setProjectName(resolved.id);
     setRightMode('preview');
     setConsoleLogs([]);
     setPreviewKey((k) => k + 1);
-    setCopilotPrompt(tpl.promptHint);
+    setCopilotPrompt(resolved.promptHint);
     setCopilotAction('edit');
     setShow3DTemplatesDrawer(false);
     const cp: StudioCheckpoint = {
@@ -636,7 +645,15 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
 
   useEffect(() => {
     saveStudioFiles(scopeKey, files);
-  }, [scopeKey, files]);
+    void saveOfflineWorkspaceSnapshot({
+      id: `studio_${scopeKey}`,
+      scopeKey,
+      title: projectName || 'ApexNova Studio Project',
+      files,
+      updatedAt: Date.now(),
+      unsynced: true,
+    });
+  }, [scopeKey, files, projectName]);
 
   useEffect(() => {
     saveStudioCheckpoints(scopeKey, checkpoints);
@@ -1644,11 +1661,47 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                 <Columns2 className="w-3.5 h-3.5" />
                 <span>Split</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setRightMode('analytics')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  rightMode === 'analytics'
+                    ? 'bg-[#2E7BFF] text-white'
+                    : 'text-slate-600 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Analytics</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightMode('artifacts')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  rightMode === 'artifacts'
+                    ? 'bg-[#2E7BFF] text-white'
+                    : 'text-slate-600 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Artifacts</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightMode('database')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  rightMode === 'database'
+                    ? 'bg-[#2E7BFF] text-white'
+                    : 'text-slate-600 dark:text-[#94A3C2] hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Database</span>
+              </button>
             </div>
 
             {/* Viewport & Sandbox Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {rightMode !== 'code' && (
+              {(rightMode === 'preview' || rightMode === 'split') && (
                 <div className="hidden sm:flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-[#1C2742] bg-white dark:bg-[#0D152B] p-0.5">
                   {(
                     [
@@ -1760,10 +1813,10 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
             </div>
           </div>
 
-          {/* Code + Preview Main Canvas */}
+          {/* Code + Preview + Analytics + Artifacts + Database Main Canvas */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
             {/* Code Panel (File Tabs + Editor) */}
-            {rightMode !== 'preview' && activeFile && (
+            {(rightMode === 'code' || rightMode === 'split') && activeFile && (
               <div
                 className={`flex flex-col min-h-0 min-w-0 bg-white dark:bg-[#060A15] ${
                   rightMode === 'split'
@@ -1864,7 +1917,7 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
             )}
 
             {/* Live Sandboxed Preview (Native Fullscreen API Stage) */}
-            {rightMode !== 'code' && (
+            {(rightMode === 'preview' || rightMode === 'split') && (
               <div
                 ref={previewStageRef}
                 className={`flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col ${
@@ -1911,6 +1964,191 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                     isNativeFullscreen ? 'w-full' : viewportWidthClass
                   }`}
                 />
+              </div>
+            )}
+
+            {/* Analytics Panel */}
+            {rightMode === 'analytics' && (
+              <div className="flex-1 min-h-0 overflow-y-auto apex-scroll p-5 space-y-5 bg-white dark:bg-[#060A15]">
+                <div>
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-white">
+                    Project Code &amp; QA Analytics
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#7E90B0]">
+                    Real metrics computed directly from {projectName} source files, checkpoints, and sandbox logs.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0B1225]">
+                    <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">Source Files</div>
+                    <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{files.length}</div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0B1225]">
+                    <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">Total Lines</div>
+                    <div className="text-xl font-bold text-[#2E7BFF] mt-0.5">
+                      {files.reduce((acc, f) => acc + f.content.split(/\r?\n/).length, 0)}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0B1225]">
+                    <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">Checkpoints</div>
+                    <div className="text-xl font-bold text-emerald-500 mt-0.5">{checkpoints.length}</div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0B1225]">
+                    <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">Bundle Weight</div>
+                    <div className="text-xl font-bold text-violet-500 mt-0.5">
+                      {(new Blob([bundledHtml]).size / 1024).toFixed(1)} KB
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-[#1C2742] p-4 space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#7E90B0]">
+                    File Size Breakdown
+                  </div>
+                  {files.map((f) => {
+                    const kb = (f.content.length / 1024).toFixed(1);
+                    const totalChars = Math.max(1, files.reduce((a, x) => a + x.content.length, 0));
+                    const pct = Math.max(4, Math.round((f.content.length / totalChars) * 100));
+                    return (
+                      <div key={f.path} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{f.path}</span>
+                          <span className="text-slate-500 dark:text-[#8E9FBE] tabular-nums">
+                            {f.content.split(/\r?\n/).length} lines • {kb} KB ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 dark:bg-[#131E38] overflow-hidden">
+                          <div className="h-full bg-[#2E7BFF] rounded-full" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Artifacts Panel */}
+            {rightMode === 'artifacts' && (
+              <div className="flex-1 min-h-0 overflow-y-auto apex-scroll p-5 space-y-4 bg-white dark:bg-[#060A15]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold font-display text-slate-900 dark:text-white">
+                      Build Artifacts &amp; Exports
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-[#7E90B0]">
+                      Download individual project files, the self-contained HTML build, or the full ZIP archive.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([bundledHtml], { type: 'text/html' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${projectName || 'apexnova-app'}-bundle.html`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="px-3 py-2 rounded-xl border border-[#2E7BFF]/40 bg-[#2E7BFF]/10 text-[#1D64E8] dark:text-[#86B6FF] text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Single HTML</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void downloadStudioProjectZip(projectName, files)}
+                      className="px-3 py-2 rounded-xl bg-[#2E7BFF] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <FolderArchive className="w-3.5 h-3.5" />
+                      <span>Export ZIP</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {files.map((f) => (
+                    <div
+                      key={f.path}
+                      className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0B1225] flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate">
+                          {f.path}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">
+                          {f.language.toUpperCase()} • {(f.content.length / 1024).toFixed(1)} KB
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([f.content], { type: 'text/plain;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = f.path.split('/').pop() || 'file.txt';
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#243459] text-xs font-semibold text-slate-700 dark:text-[#CBD5E1] hover:border-[#2E7BFF]"
+                      >
+                        Download
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Database Inspector Panel */}
+            {rightMode === 'database' && (
+              <div className="flex-1 min-h-0 overflow-y-auto apex-scroll p-5 space-y-4 bg-white dark:bg-[#060A15]">
+                <div>
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-white">
+                    Database &amp; Storage Inspector
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#7E90B0]">
+                    Inspect Cloud SQL schema tables powering ApexNova alongside local device storage keys.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    { table: 'users & user_entitlements', desc: 'Firebase UID profiles, subscription tiers, credit balances & founder status' },
+                    { table: 'published_creations & creator_channels', desc: 'Creator videos, games, comments, moderation flags & promotion records' },
+                    { table: 'chat_servers & server_messages', desc: 'Direct 1-on-1 DMs, group servers, reactions & WebRTC signaling' },
+                    { table: 'purchases', desc: 'Google Play Billing & Web UPI verified order records' },
+                  ].map((tbl) => (
+                    <div
+                      key={tbl.table}
+                      className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0B1225] space-y-1"
+                    >
+                      <div className="text-xs font-mono font-bold text-[#2E7BFF]">{tbl.table}</div>
+                      <p className="text-[11px] text-slate-600 dark:text-[#9BB0D4]">{tbl.desc}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-[#1C2742] p-4 space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#7E90B0]">
+                    Browser LocalStorage Keys ({typeof window !== 'undefined' ? Object.keys(window.localStorage).filter((k) => k.startsWith('apexnova')).length : 0})
+                  </div>
+                  <div className="max-h-52 overflow-y-auto apex-scroll space-y-1">
+                    {typeof window !== 'undefined' &&
+                      Object.keys(window.localStorage)
+                        .filter((k) => k.startsWith('apexnova'))
+                        .slice(0, 25)
+                        .map((k) => (
+                          <div
+                            key={k}
+                            className="flex items-center justify-between text-[11px] font-mono px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0D162C]"
+                          >
+                            <span className="truncate text-slate-700 dark:text-slate-200">{k}</span>
+                            <span className="text-slate-400 shrink-0 ml-2">
+                              {((window.localStorage.getItem(k) || '').length / 1024).toFixed(1)} KB
+                            </span>
+                          </div>
+                        ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>

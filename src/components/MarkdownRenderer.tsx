@@ -1032,6 +1032,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               </h3>
             ),
             p: ({ children }) => <p className="leading-[1.7] text-slate-800 dark:text-[#E2EAF7]">{hl(children)}</p>,
+            strong: ({ children }) => (
+              <strong className="apex-entity-highlight font-semibold">{hl(children)}</strong>
+            ),
             ul: ({ children }) => <ul className="list-disc pl-5 space-y-1.5 marker:text-[#2E7BFF]">{children}</ul>,
             ol: ({ children }) => (
               <ol className="list-decimal pl-5 space-y-1.5 marker:text-slate-500 dark:marker:text-[#8E9FBE] tabular-nums">

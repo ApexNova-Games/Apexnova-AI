@@ -81,6 +81,7 @@
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 /* Prevent horizontal page overflow on 320px-430px phones across prose, tables, links, and media */
@@ -125,41 +126,55 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
-/* Usable, accessible scrollbars on desktop & scrollable panels */
+/* Usable, always-visible accessible scrollbars across desktop & mobile WebViews */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.45) transparent;
+  scrollbar-color: rgba(100, 116, 139, 0.58) rgba(148, 163, 184, 0.08);
 }
 
 .dark * {
-  scrollbar-color: rgba(126, 144, 176, 0.48) transparent;
+  scrollbar-color: rgba(126, 144, 176, 0.62) rgba(15, 23, 42, 0.25);
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
+}
+
+@media (min-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(148, 163, 184, 0.08);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.3);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.42);
+  background: rgba(100, 116, 139, 0.56);
   border-radius: 9999px;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   background-clip: content-box;
+  min-height: 36px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.52), rgba(139, 92, 246, 0.58), rgba(236, 72, 153, 0.52));
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.62), rgba(139, 92, 246, 0.66), rgba(236, 72, 153, 0.58));
   border-radius: 9999px;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   background-clip: content-box;
+  min-height: 36px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(46, 123, 255, 0.72);
+  background: rgba(46, 123, 255, 0.82);
   border: 1px solid transparent;
   background-clip: content-box;
 }
@@ -440,6 +455,43 @@ button:not(:disabled):active {
   content-visibility: auto;
   contain-intrinsic-size: 1px 180px;
 }
+
+/* Google AI Overview-inspired visual effects */
+@keyframes apex-star-twinkle {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+    filter: drop-shadow(0 0 6px rgba(46, 123, 255, 0.55));
+  }
+  50% {
+    transform: rotate(18deg) scale(1.1);
+    filter: drop-shadow(0 0 11px rgba(109, 74, 255, 0.72));
+  }
+}
+
+.apex-star-spin {
+  transform-origin: center;
+  animation: apex-star-twinkle 4.2s ease-in-out infinite;
+}
+
+.apex-entity-highlight {
+  background: rgba(59, 130, 246, 0.12);
+  color: #0f172a;
+  border-radius: 5px;
+  padding: 0 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.dark .apex-entity-highlight {
+  background: rgba(56, 189, 248, 0.16);
+  color: #f8fafc;
+}
+
+.apex-composer-glass {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
 
 
 

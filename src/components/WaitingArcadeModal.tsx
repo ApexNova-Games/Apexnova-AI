@@ -16,7 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import shootingStarImaxImg from '../assets/images/shooting_star_imax_1796394569197.jpg';
+import { SmartExternalImage } from './SmartExternalMedia';
 
 export type ArcadeGameId = 'blaster' | 'runner' | 'snake' | '2048' | 'shooting3d';
 
@@ -1326,8 +1326,8 @@ export const WaitingArcadeModal: React.FC<WaitingArcadeModalProps> = ({
           {activeGame === 'shooting3d' && onOpenShootingStar3D && (
             <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#070E20] overflow-hidden text-center">
               <div className="relative h-44 sm:h-52 w-full overflow-hidden bg-black">
-                <img
-                  src={shootingStarImaxImg}
+                <SmartExternalImage
+                  assetId="shooting_star_imax"
                   alt="SS-01 to SS-07 Shooting Star interactive 3D game cutscene"
                   className="w-full h-full object-cover"
                 />

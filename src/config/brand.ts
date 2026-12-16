@@ -203,6 +203,66 @@ export const INSIGHT_ARTICLES: InsightArticle[] = [
   },
 ];
 
+export type DeepLaunchTarget =
+  | 'voice'
+  | 'council'
+  | 'gamepilot'
+  | 'help'
+  | 'pricing'
+  | 'studio'
+  | 'settings'
+  | 'profile'
+  | 'search'
+  | 'library'
+  | 'news'
+  | 'offline'
+  | 'tutorial'
+  | 'feedback'
+  | 'files'
+  | 'projects';
+
+export function extractLaunchFromPathname(pathname: string): DeepLaunchTarget | null {
+  const clean = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  switch (clean) {
+    case '/help':
+    case '/docs':
+    case '/support':
+      return 'help';
+    case '/pricing':
+    case '/shop':
+    case '/plans':
+    case '/billing':
+      return 'pricing';
+    case '/studio':
+      return 'studio';
+    case '/gamepilot':
+      return 'gamepilot';
+    case '/settings':
+      return 'settings';
+    case '/profile':
+      return 'profile';
+    case '/search':
+      return 'search';
+    case '/history':
+    case '/library':
+      return 'library';
+    case '/news':
+      return 'news';
+    case '/offline':
+      return 'offline';
+    case '/tutorial':
+      return 'tutorial';
+    case '/feedback':
+      return 'feedback';
+    case '/files':
+      return 'files';
+    case '/projects':
+      return 'projects';
+    default:
+      return null;
+  }
+}
+
 export function normalizeWebsiteRoute(pathname: string): WebsiteRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   switch (clean.toLowerCase()) {

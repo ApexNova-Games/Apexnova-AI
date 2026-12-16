@@ -555,7 +555,24 @@ export function startUpstreamKeepAlive(): void {
   }
 }
 
-export function createGeminiBetaClient(options?: { preferGuestKey?: boolean }): GoogleGenAI {
+export function createGeminiBetaClient(options?: {
+  preferGuestKey?: boolean;
+  apiKeyOverride?: string;
+}): GoogleGenAI {
+  const override = typeof options?.apiKeyOverride === 'string' ? options.apiKeyOverride.trim() : '';
+  if (override) {
+    return wrapClientWithResilience(
+      new GoogleGenAI({
+        apiKey: override,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      })
+    );
+  }
   const apiKey = resolveServerGeminiKey(Boolean(options?.preferGuestKey));
   if (!apiKey) {
     throw new Error(
@@ -1237,72 +1254,6 @@ Go far beyond text-only explanations:
 - Deliver deep technical precision paired with interactive tooling (an \`\`\`apexnova-widget calculator/comparison block OR a complete runnable \`\`\`html interactive prototype whenever building, modeling, or simulating).
 - Highlight cutting-edge trade-offs, system architecture choices, and zero-stub working implementations.`,
   },
-  // =========================================================================
-  // PINNACLE EXCLUSIVE MODELS (APEXNOVA MAX & OWNER-ONLY APEXNOVA MAX 2)
-  // =========================================================================
-  {
-    definition: {
-      id: 'apexnova-max',
-      provider: 'apexnova',
-      label: 'ApexNova Max',
-      shortLabel: 'ApexNova Max',
-      description:
-        'Legend-tier pinnacle engine: dedicated HIGH/XHIGH flagship reasoning, 22-turn deep context, interactive tools & complete zero-stub builds.',
-      capabilities: [
-        'Legend Pinnacle',
-        'HIGH/XHIGH Reasoning',
-        '22-Turn Deep Memory',
-        'Full App, Game & Strategy Synthesis',
-      ],
-      tier: 'paid',
-      category: 'pinnacle',
-      minTier: 'sovereign',
-      requiresAllPurchasesAndTopUsage: true,
-      speedLabel: 'Legend Max',
-      available: true,
-    },
-    backendModel: 'gemini-4-hydrogen',
-    defaultThinking: 'HIGH',
-    lockBackendModel: true,
-    historyWindow: 22,
-    maxHistoryChars: 7200,
-    forceSearch: false,
-    systemBoost: `TIER PROFILE (ApexNova Max — Pinnacle Legend Edition):
-Deliver unmistakable pinnacle-class intelligence that justifies the highest tier on every single reply:
-1. **Triple-Checked Precision**: Internally verify every calculation, fact, edge case, and architectural assumption before outputting.
-2. **Executive Depth + Visual Tools**: Combine crisp verdicts, structured tables, interactive \`\`\`apexnova-widget blocks when helpful, and complete runnable zero-stub code/apps when building.
-3. **Proactive Mastery**: Include non-obvious expert insights, pitfall prevention, and an immediately actionable next-step blueprint.`,
-  },
-  {
-    definition: {
-      id: 'apexnova-max-2',
-      provider: 'apexnova',
-      label: 'ApexNova Max 2 (Owner Exclusive · Overpowered)',
-      shortLabel: 'ApexNova Max 2',
-      description:
-        'OVERPOWERED Founder-Owner flagship engine: dedicated XHIGH/HIGH frontier reasoning, expanded 24-turn memory, automatic verification & zero-stub AAA synthesis.',
-      capabilities: [
-        'Founder Overpowered Flagship',
-        'Dedicated HIGH/XHIGH Frontier',
-        '24-Turn Deep Memory',
-        'Zero-Stub AAA Code, Games & Strategy',
-      ],
-      tier: 'paid',
-      category: 'pinnacle',
-      minTier: 'sovereign',
-      ownerOnly: true,
-      speedLabel: 'OVERPOWERED',
-      available: true,
-    },
-    backendModel: 'gemini-4-hydrogen',
-    defaultThinking: 'HIGH',
-    lockBackendModel: true,
-    historyWindow: 24,
-    maxHistoryChars: 8400,
-    forceSearch: false,
-    systemBoost:
-      'ACTIVE ENGINE: APEXNOVA MAX 2 — OVERPOWERED FOUNDER EDITION. Operate at absolute peak frontier intelligence on every single turn:\n1. THINK & SELF-VERIFY: Internally verify every calculation, fact, API, edge case, and logical step before writing so answers beat top frontier models in accuracy and clarity.\n2. ZERO COMPROMISE & ZERO STUBS: When asked to code, build websites, games, apps, architectures, or plans, deliver 100% complete, polished, directly runnable production-grade output with rich visuals, error handling, and zero placeholders or "TODO" comments.\n3. PRECISION + DEPTH: Lead immediately with the sharpest answer or working solution, followed by structured breakdown, comparisons, concrete examples, and proactive next-step upgrades whenever valuable.\n4. SPEED & CLARITY: Never pad with fluff—pack maximum verified signal, insight, and execution power into every paragraph.',
-  },
 ];
 
 const MODEL_PROFILE_MAP = new Map<string, ApexModelProfile>(
@@ -1313,11 +1264,11 @@ function resolveModelProfile(requestedId: string, fallbackModeModel: string): Ap
   if (MODEL_PROFILE_MAP.has(requestedId)) {
     return MODEL_PROFILE_MAP.get(requestedId)!;
   }
-  if (requestedId === 'gemini-4-hydrogen') {
-    return MODEL_PROFILE_MAP.get('apexnova-4-reasoning')!;
+  if (requestedId === 'gemini-4-hydrogen' || requestedId === 'apexnova-max' || requestedId === 'apexnova-max-2') {
+    return MODEL_PROFILE_MAP.get('apexnova-4-reasoning') ?? APEX_MODEL_PROFILES[0];
   }
   if (requestedId === 'gemini-3.1-flash-lite') {
-    return MODEL_PROFILE_MAP.get('apexnova-turbo')!;
+    return MODEL_PROFILE_MAP.get('apexnova-turbo') ?? APEX_MODEL_PROFILES[0];
   }
   return MODEL_PROFILE_MAP.get(fallbackModeModel) ?? APEX_MODEL_PROFILES[0];
 }
@@ -1334,16 +1285,16 @@ export class GeminiProvider implements AIProviderAdapter {
     const configured = guestConfigured || ownerReady;
     return {
       id: 'apexnova',
-      name: 'Google Gemini (ApexNova Core)',
+      name: 'ApexNova Core',
       configured,
       primary: false,
-      envVar: 'GUEST_GEMINI_API_KEY',
+      envVar: 'APEXNOVA_CORE_KEY',
       guestConfigured,
       byokSupported: true,
       ownerModeAvailable: ownerReady,
       description: configured
-        ? 'Independent Google Gemini engine — Guest Mode (no key needed) & personal Gemini BYOK supported, plus Live Voice, Maps, Lyria 3 Songs & Media.'
-        : 'Connect your own Gemini API key (BYOK) or configure GUEST_GEMINI_API_KEY on the server.',
+        ? 'Independent ApexNova Core engine — Guest Mode (no key needed) & personal BYOK supported, plus Live Voice, Maps, Lyria 3 Songs & Media.'
+        : 'Connect your own API key (BYOK) or configure server guest credentials.',
     };
   }
 
@@ -1383,7 +1334,8 @@ export class GeminiProvider implements AIProviderAdapter {
     const perfMode = params.performanceMode ?? 'balanced';
 
     const trimmedMessage = params.message.trim();
-    const isMax2Overpowered = profile.definition.id === 'apexnova-max-2';
+    const isMax2Overpowered =
+      params.model === 'apexnova-max-2' || params.model === 'apexnova/max-2';
 
     const intelligence = analyzeQueryIntelligence({
       message: trimmedMessage,
@@ -1444,9 +1396,11 @@ export class GeminiProvider implements AIProviderAdapter {
     let systemInstruction = profile.systemBoost
       ? `${baseInstruction}\n\n${profile.systemBoost}`
       : baseInstruction;
-    if (perfMode === 'plan') {
+    if (isMax2Overpowered) {
+      systemInstruction = `${systemInstruction}\n\nAPEXNOVA MAX 2 — OVERPOWERED FOUNDER EDITION: Operate at maximum frontier capability with XHIGH reasoning, complete runnable engineering, and independent verification.`;
+    } else if (perfMode === 'plan') {
       systemInstruction = `${systemInstruction}\n\n${PLAN_ARCHITECT_PROMPT}`;
-    } else if (perfMode === 'deep' || isMax2Overpowered) {
+    } else if (perfMode === 'deep') {
       systemInstruction = `${systemInstruction}\n\n${MAX_APEX_ACCURACY_PROMPT}`;
     }
     if (perfMode !== 'plan') {
@@ -1631,6 +1585,15 @@ export class GeminiProvider implements AIProviderAdapter {
         delayMs: 400,
         note: tools.length > 0 ? searchFallbackNote : undefined,
       });
+      // Universal compatibility fallback across all guest & personal keys
+      attempts.push({
+        model: 'gemini-2.5-flash',
+        withTools: false,
+        thinking: 'LOW',
+        timeoutMs: Math.max(16_000, fastLiteTimeout),
+        delayMs: 250,
+        note: tools.length > 0 ? searchFallbackNote : undefined,
+      });
     } else {
       if ((paidServerKeyActive || personalNeonEligible) && isSovereignOrPinnacle) {
         attempts.push({
@@ -1731,6 +1694,14 @@ export class GeminiProvider implements AIProviderAdapter {
         thinking: 'LOW',
         timeoutMs: Math.max(18_000, fastLiteTimeout),
         delayMs: 0,
+        note: searchFallbackNote,
+      });
+      attempts.push({
+        model: 'gemini-2.5-flash',
+        withTools: false,
+        thinking: 'LOW',
+        timeoutMs: Math.max(16_000, fastLiteTimeout),
+        delayMs: 250,
         note: searchFallbackNote,
       });
     }
@@ -5126,6 +5097,330 @@ Requirements:
       licenseLabel,
       licenseNotice,
       createdAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Nano Banana 3 (gemini-nano-banana-3 on v1beta):
+   * Supports layered editable SVGs (`svg_layering`), transparent PNG cutouts, and 2K/4K upscaling.
+   */
+  async generateNanoBanana3Visual(params: {
+    prompt: string;
+    mode: 'svg_layering' | 'transparent_png' | 'upscale';
+    aspectRatio?: string;
+    imageSize?: '1K' | '2K' | '4K';
+    sourceImageBase64?: string;
+    sourceImageMimeType?: string;
+    apiKeyOverride?: string;
+  }): Promise<{
+    mode: string;
+    modelUsed: string;
+    svgMarkup?: string;
+    imageDataUrl?: string;
+    mimeType: string;
+  }> {
+    const betaAi = createGeminiBetaClient({
+      preferGuestKey: false,
+      apiKeyOverride: params.apiKeyOverride,
+    });
+    const aspectRatio = params.aspectRatio || '1:1';
+    const imageSize = params.imageSize || '2K';
+
+    if (params.mode === 'svg_layering') {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const interaction: any = await (betaAi.interactions as any).create({
+        model: 'gemini-nano-banana-3',
+        input: params.prompt.trim(),
+        generation_config: {
+          image_config: { task: 'svg_layering' },
+          thinking_level: 'medium',
+        },
+        store: false,
+      });
+
+      let svgMarkup = '';
+      let previewDataUrl = '';
+      for (const step of interaction?.steps ?? []) {
+        if (step?.type === 'model_output') {
+          for (const block of step?.content ?? []) {
+            if (block?.type === 'image' && block?.data) {
+              const mime = String(block.mime_type || 'image/png');
+              if (mime.includes('svg')) {
+                svgMarkup = Buffer.from(block.data, 'base64').toString('utf-8');
+              } else {
+                previewDataUrl = `data:${mime};base64,${block.data}`;
+              }
+            }
+          }
+        }
+      }
+      if (!svgMarkup && !previewDataUrl) {
+        throw new Error('Nano Banana 3 did not return SVG layers for this request.');
+      }
+      return {
+        mode: 'svg_layering',
+        modelUsed: 'gemini-nano-banana-3',
+        svgMarkup: svgMarkup || undefined,
+        imageDataUrl: previewDataUrl || undefined,
+        mimeType: svgMarkup ? 'image/svg+xml' : 'image/png',
+      };
+    }
+
+    if (params.mode === 'upscale') {
+      if (!params.sourceImageBase64) {
+        throw new Error('Provide a source image to upscale.');
+      }
+      const cleanB64 = params.sourceImageBase64.replace(/^data:[^;]+;base64,/, '').trim();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const interaction: any = await (betaAi.interactions as any).create({
+        model: 'gemini-nano-banana-3',
+        input: [
+          {
+            type: 'image',
+            data: cleanB64,
+            mime_type: params.sourceImageMimeType || 'image/png',
+          },
+        ],
+        generation_config: {
+          image_config: { task: 'upscale' },
+        },
+        response_format: {
+          type: 'image',
+          image_size: imageSize === '1K' ? '2K' : imageSize,
+        },
+        store: false,
+      });
+      const outImg = interaction?.output_image;
+      if (!outImg?.data) {
+        throw new Error('Nano Banana 3 upscale did not return an output image.');
+      }
+      const mimeType = outImg.mime_type || 'image/png';
+      return {
+        mode: 'upscale',
+        modelUsed: 'gemini-nano-banana-3',
+        imageDataUrl: `data:${mimeType};base64,${outImg.data}`,
+        mimeType,
+      };
+    }
+
+    // transparent_png
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const interaction: any = await (betaAi.interactions as any).create({
+      model: 'gemini-nano-banana-3',
+      input: params.prompt.trim(),
+      response_format: {
+        type: 'image',
+        aspect_ratio: aspectRatio,
+        image_size: imageSize,
+        background: 'transparent',
+        mime_type: 'image/png',
+      },
+      store: false,
+    });
+    const outImg = interaction?.output_image;
+    if (!outImg?.data) {
+      throw new Error('Nano Banana 3 did not return a transparent PNG image.');
+    }
+    const mimeType = outImg.mime_type || 'image/png';
+    return {
+      mode: 'transparent_png',
+      modelUsed: 'gemini-nano-banana-3',
+      imageDataUrl: `data:${mimeType};base64,${outImg.data}`,
+      mimeType,
+    };
+  }
+
+  /**
+   * Calibrated zero-output-token Decisions API (`gemini-decision-1` on `v1beta`).
+   */
+  async runDecisionScoring(params: {
+    input: string;
+    questions: Record<
+      string,
+      | {
+          type: 'noul';
+          instructions: string;
+          criteria?: { true_description: string; false_description: string };
+        }
+      | {
+          type: 'choice';
+          instructions: string;
+          criteria: Record<string, string>;
+        }
+      | {
+          type: 'score';
+          instructions: string;
+          criteria: string[];
+        }
+    >;
+    apiKeyOverride?: string;
+  }): Promise<{
+    modelUsed: string;
+    answers: Record<string, unknown>;
+  }> {
+    const betaAi = createGeminiBetaClient({
+      preferGuestKey: false,
+      apiKeyOverride: params.apiKeyOverride,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const decisionsNamespace = (betaAi as any).decisions;
+    if (!decisionsNamespace?.create) {
+      throw new Error('Gemini Decisions API is unavailable on the current SDK runtime.');
+    }
+    const result = await decisionsNamespace.create({
+      model: 'gemini-decision-1',
+      input: params.input,
+      questions: params.questions,
+    });
+    if (!result?.answers) {
+      throw new Error('Decisions API returned no answers for this input.');
+    }
+    return {
+      modelUsed: 'gemini-decision-1',
+      answers: result.answers as Record<string, unknown>,
+    };
+  }
+
+  /**
+   * Multimodal Embeddings (`gemini-embedding-2`) for semantic search & ranking.
+   */
+  async embedTexts(params: {
+    texts: string[];
+    apiKeyOverride?: string;
+  }): Promise<{
+    modelUsed: string;
+    embeddings: number[][];
+  }> {
+    const ai = createGeminiClient({
+      preferGuestKey: !params.apiKeyOverride,
+      apiKeyOverride: params.apiKeyOverride,
+    });
+    const cleanTexts = params.texts
+      .map((t) => String(t || '').trim())
+      .filter((t) => t.length > 0)
+      .slice(0, 40);
+    if (cleanTexts.length === 0) {
+      throw new Error('At least one non-empty text item is required for embedding.');
+    }
+    const result = await ai.models.embedContent({
+      model: 'gemini-embedding-2',
+      contents: cleanTexts,
+    });
+    const vectors = (result.embeddings || []).map((e) => (Array.isArray(e.values) ? e.values : []));
+    return {
+      modelUsed: 'gemini-embedding-2',
+      embeddings: vectors,
+    };
+  }
+
+  /**
+   * Genie 4 Live World Ephemeral Token Minting (`models/genie-4` on `v1beta`).
+   * Server mints ephemeral token only — never sends GEMINI_API_KEY to browser.
+   */
+  async createGenieWorldToken(params?: {
+    apiKeyOverride?: string;
+  }): Promise<{
+    interactionId: string;
+    authToken: string;
+    modelUsed: string;
+  }> {
+    const betaAi = createGeminiBetaClient({
+      preferGuestKey: false,
+      apiKeyOverride: params?.apiKeyOverride,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const interactionsApi = betaAi.interactions as any;
+    const interaction = await interactionsApi.create({
+      model: 'models/genie-4',
+      api_version: 'v1beta',
+    });
+    const tokenResp = await interactionsApi.authTokens.create(interaction.id, {
+      api_version: 'v1beta',
+    });
+    if (!tokenResp?.auth_token) {
+      throw new Error('Unable to mint Genie 4 ephemeral WebRTC auth token.');
+    }
+    return {
+      interactionId: interaction.id,
+      authToken: tokenResp.auth_token,
+      modelUsed: 'models/genie-4',
+    };
+  }
+
+  /**
+   * Gemini Deep Research Agent (`deep-research-preview-04-2026` background interaction).
+   */
+  async startDeepResearch(params: {
+    query: string;
+    apiKeyOverride?: string;
+  }): Promise<{
+    interactionId: string;
+    status: string;
+    agent: string;
+  }> {
+    const ai = createGeminiClient({
+      preferGuestKey: false,
+      apiKeyOverride: params.apiKeyOverride,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const interaction: any = await (ai.interactions as any).create({
+      input: params.query.trim(),
+      agent: 'deep-research-preview-04-2026',
+      background: true,
+      store: true,
+    });
+    return {
+      interactionId: interaction.id,
+      status: String(interaction.status || 'in_progress'),
+      agent: 'deep-research-preview-04-2026',
+    };
+  }
+
+  async getDeepResearchStatus(params: {
+    interactionId: string;
+    apiKeyOverride?: string;
+  }): Promise<{
+    interactionId: string;
+    status: string;
+    outputText: string;
+    stepsSummary: Array<{ type: string; detail: string }>;
+    error?: string;
+  }> {
+    const ai = createGeminiClient({
+      preferGuestKey: false,
+      apiKeyOverride: params.apiKeyOverride,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result: any = await (ai.interactions as any).get(params.interactionId);
+    let fullOutput = '';
+    const stepsSummary: Array<{ type: string; detail: string }> = [];
+    for (const step of result?.steps ?? []) {
+      if (step?.type === 'model_output') {
+        for (const item of step?.content ?? []) {
+          if (item?.type === 'text' && item?.text) {
+            fullOutput += item.text;
+          }
+        }
+      } else if (step?.type === 'thought') {
+        const thoughtText = Array.isArray(step.summary)
+          ? step.summary
+              .filter((c: { type?: string; text?: string }) => c?.type === 'text' && c?.text)
+              .map((c: { text: string }) => c.text)
+              .join(' ')
+          : '';
+        if (thoughtText) {
+          stepsSummary.push({ type: 'thought', detail: thoughtText.slice(0, 220) });
+        }
+      } else if (step?.type === 'google_search_call') {
+        stepsSummary.push({ type: 'search', detail: 'Google Search research query executed' });
+      }
+    }
+    return {
+      interactionId: params.interactionId,
+      status: String(result?.status || 'in_progress'),
+      outputText: fullOutput || String(result?.output_text || ''),
+      stepsSummary,
+      error: result?.error ? String(result.error) : undefined,
     };
   }
 }

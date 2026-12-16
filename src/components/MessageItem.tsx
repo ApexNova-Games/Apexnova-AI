@@ -443,6 +443,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const [savedMem, setSavedMem] = useState(false);
   const [savedAnswer, setSavedAnswer] = useState(false);
   const [traceExpanded, setTraceExpanded] = useState(false);
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [answerCollapsed, setAnswerCollapsed] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
 
@@ -826,10 +827,29 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       </div>
 
       <div className="min-w-0 flex-1 space-y-2.5">
-        {/* Clean unboxed typographic header */}
+        {/* AI Overview-inspired header with prismatic 4-point sparkle star */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-[#7E90B0]">
-          <span className="font-semibold text-slate-900 dark:text-[#F4F7FC] font-display">
-            {companionName.trim() || 'ApexNova AI'}
+          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-[#F4F7FC] font-display">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className={animationsEnabled ? 'apex-star-spin shrink-0' : 'shrink-0'}
+            >
+              <defs>
+                <linearGradient id={`apex-star-${message.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#38BDF8" />
+                  <stop offset="50%" stopColor="#2E7BFF" />
+                  <stop offset="100%" stopColor="#8B5CF6" />
+                </linearGradient>
+              </defs>
+              <path
+                fill={`url(#apex-star-${message.id})`}
+                d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z"
+              />
+            </svg>
+            <span>{companionName.trim() || 'ApexNova AI'}</span>
           </span>
           <span aria-hidden="true">·</span>
           <span>{modeLabel}</span>
@@ -1188,33 +1208,70 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             </div>
           )}
 
-        {/* Verified Web Sources & Citations */}
+        {/* Verified Web Sources & Citations (AI Overview Card Rail + Show all toggle) */}
         {message.sources && message.sources.length > 0 && (
-          <div className="pt-3 border-t border-slate-200/80 dark:border-[#1A2540]">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-[#8E9FBE] mb-2">
-              <Globe className="w-3.5 h-3.5 text-[#2E7BFF]" />
-              <span>Sources ({message.sources.length})</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {message.sources.map((src, idx) => (
-                <a
-                  key={`${src.uri}-${idx}`}
-                  href={src.uri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-[#1C2742] bg-slate-50/70 dark:bg-[#0B1120] hover:border-[#2E7BFF]/60 px-3 py-2 text-xs transition-colors min-w-0"
+          <div className="pt-3 border-t border-slate-200/80 dark:border-[#1A2540] space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">
+              <span className="inline-flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                <span>Sources ({message.sources.length})</span>
+              </span>
+              {message.sources.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setSourcesExpanded((v) => !v)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0D162C] text-[11px] font-semibold text-slate-700 dark:text-[#CBD6EC] hover:border-[#2E7BFF] transition-colors"
                 >
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-800 dark:text-[#E2EAF7] truncate">
-                      {idx + 1}. {src.title}
+                  {sourcesExpanded ? 'Show fewer' : `Show all (${message.sources.length})`}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {(sourcesExpanded ? message.sources : message.sources.slice(0, 3)).map((src, idx) => {
+                let host = src.domain || '';
+                if (!host && src.uri) {
+                  try {
+                    host = new URL(src.uri).hostname.replace(/^www\./, '');
+                  } catch {
+                    host = '';
+                  }
+                }
+                const faviconUrl = host
+                  ? `https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(host)}`
+                  : '';
+                return (
+                  <a
+                    key={`${src.uri}-${idx}`}
+                    href={src.uri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group/src flex items-start justify-between gap-2.5 rounded-2xl border border-slate-200 dark:border-[#1C2742] bg-slate-50/80 dark:bg-[#0B1120] hover:border-[#2E7BFF]/70 p-2.5 text-xs transition-colors min-w-0"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#7E90B0]">
+                        {faviconUrl ? (
+                          <img
+                            src={faviconUrl}
+                            alt=""
+                            width={14}
+                            height={14}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-3.5 h-3.5 rounded-sm shrink-0 bg-white/80"
+                          />
+                        ) : (
+                          <Globe className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
+                        )}
+                        <span className="truncate font-medium">{host || `Source ${idx + 1}`}</span>
+                      </div>
+                      <div className="font-semibold text-slate-800 dark:text-[#E2EAF7] group-hover/src:text-[#2E7BFF] line-clamp-2 leading-snug">
+                        {src.title}
+                      </div>
                     </div>
-                    {src.domain && (
-                      <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] truncate">{src.domain}</div>
-                    )}
-                  </div>
-                  <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                </a>
-              ))}
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover/src:text-[#2E7BFF] shrink-0 mt-0.5" />
+                  </a>
+                );
+              })}
             </div>
           </div>
         )}

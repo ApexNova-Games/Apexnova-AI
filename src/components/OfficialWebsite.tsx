@@ -2,7 +2,8 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { AnimatePresence, motion } from 'framer-motion';
 import type { User } from 'firebase/auth';
 import { apiFetch } from '../lib/apiBase';
-import { WEB_3D_TEMPLATES } from '../data/web3dTemplates';
+import { WEB_3D_TEMPLATE_SUMMARIES } from '../data/web3dTemplates';
+import { resolveExternalAssetUrl } from '../lib/assetRegistry';
 
 const Apex3DProductStage = lazy(() =>
   import('./Apex3DProductStage').then((m) => ({ default: m.Apex3DProductStage }))
@@ -99,18 +100,18 @@ import {
   type HardwareSpriteKind,
 } from './Photorealistic25D';
 import { playUiSound } from '../lib/soundEffects';
-import heroPlatformImg from '../assets/images/hero_monolith_ultra_1796392012097.jpg';
-import studioBuilderImg from '../assets/images/apexnova_studio_builder_1795198404988.jpg';
-import researchVisionImg from '../assets/images/apexnova_research_vision_1795198405757.jpg';
-import arcadeShowcaseImg from '../assets/images/arcade_hardware_photoreal_1796392016542.jpg';
-import voiceMultiplayerImg from '../assets/images/apex_voice_multiplayer_1795971366292.jpg';
-import pluginsEcosystemImg from '../assets/images/apex_plugins_ecosystem_1795971365971.jpg';
-import cryptoSecurityImg from '../assets/images/apex_crypto_security_1795971368205.jpg';
-import creatorChannelsImg from '../assets/images/creator_studio_photoreal_1796392014185.jpg';
-import offlineEngineImg from '../assets/images/offline_silicon_photoreal_1796392017588.jpg';
-import socialCallsImg from '../assets/images/social_calls_photoreal_1796392015242.jpg';
-import innovationsAtelierImg from '../assets/images/apex_innovations_atelier_1796048438424.jpg';
-import socialMessengerImg from '../assets/images/social_messenger_photoreal_1796392017724.jpg';
+
+const studioBuilderImg = resolveExternalAssetUrl('studio_builder');
+const researchVisionImg = resolveExternalAssetUrl('research_vision');
+const arcadeShowcaseImg = resolveExternalAssetUrl('arcade_hardware');
+const voiceMultiplayerImg = resolveExternalAssetUrl('voice_multiplayer');
+const pluginsEcosystemImg = resolveExternalAssetUrl('plugins_ecosystem');
+const cryptoSecurityImg = resolveExternalAssetUrl('crypto_security');
+const creatorChannelsImg = resolveExternalAssetUrl('creator_studio');
+const offlineEngineImg = resolveExternalAssetUrl('offline_silicon');
+const socialCallsImg = resolveExternalAssetUrl('social_calls');
+const innovationsAtelierImg = resolveExternalAssetUrl('innovations_atelier');
+const socialMessengerImg = resolveExternalAssetUrl('social_messenger');
 
 interface ContactInquiryItem {
   id: string;
@@ -132,6 +133,7 @@ export interface OfficialWebsiteProps {
   onOpenCreatorHub?: () => void;
   onOpenMultiplayerHub?: (tab?: 'friends' | 'servers' | 'announcements' | 'showcase' | 'rewards') => void;
   onOpen3DStudio?: (templateId?: string) => void;
+  onOpenHelpCenter?: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
   user: User | null;
@@ -265,6 +267,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
   onOpenCreatorHub,
   onOpenMultiplayerHub,
   onOpen3DStudio,
+  onOpenHelpCenter,
   isDark,
   onToggleTheme,
   user,
@@ -975,7 +978,7 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
               <div className="max-w-7xl mx-auto px-4 sm:px-6">
                 {/* 4 Webild-Grade 3D Website Starter Blueprints */}
                 <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {WEB_3D_TEMPLATES.map((tpl, idx) => (
+                  {WEB_3D_TEMPLATE_SUMMARIES.map((tpl, idx) => (
                     <div
                       key={tpl.id}
                       className="rounded-2xl border border-white/10 bg-[#0a1020] overflow-hidden flex flex-col justify-between hover:border-[#2E7BFF]/70 transition-colors"
@@ -3335,9 +3338,20 @@ export const OfficialWebsite: React.FC<OfficialWebsiteProps> = ({
                   onClick={() => onOpenShop('store')}
                   className="hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
                 >
-                  Plans & Shop
+                  Plans &amp; Shop
                 </button>
               </li>
+              {onOpenHelpCenter && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenHelpCenter}
+                    className="hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
+                  >
+                    Help Center &amp; Docs
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
 

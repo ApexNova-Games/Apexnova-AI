@@ -602,7 +602,7 @@ export const ThreeSceneStudio: React.FC<ThreeSceneStudioProps> = ({ onLaunchGame
 
         {/* Compact Collapsible Bottom Dock */}
         <div className="absolute bottom-3 left-3 right-3 flex flex-col items-end pointer-events-none">
-          <div className="pointer-events-auto w-full rounded-xl bg-slate-950/78 backdrop-blur-md border border-white/10 px-2.5 py-2 text-white">
+          <div className="pointer-events-auto w-full rounded-xl bg-[#090F1E]/95 border border-white/10 px-2.5 py-2 text-white">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 {PRESETS.map((p) => (

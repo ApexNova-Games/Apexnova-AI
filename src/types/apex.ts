@@ -67,6 +67,9 @@ export interface ModelDefinition {
   supportsTools?: boolean;
   supportsReasoning?: boolean;
   supportsImageGen?: boolean;
+  supportsWebSearch?: boolean;
+  promptPricePerMillion?: number | null;
+  completionPricePerMillion?: number | null;
   isFreeTier?: boolean;
 }
 
@@ -303,7 +306,7 @@ export interface PlannerProposal {
   suggestedDurationMinutes?: number;
 }
 
-export const TERMS_VERSION = '2026-12-10';
+export const TERMS_VERSION = '2026-12-16';
 
 export interface ProviderStatus {
   id: AIProviderId;
@@ -511,6 +514,7 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
       'Affordable ₹50/month subscription with a 30-day free trial: unlocks Starter specialist engines (Coder Pro & Scholar Tutor with 12-turn context), 100% Ad-Free workspace, Cloud sync, Projects, and Long-Term Memory.',
     features: [
       '30-Day Free Trial · Exact ₹50 / month in India · Save 14% Yearly',
+      'Includes ApexNova GamePilot — "Your AI. Your Game. Your Winning Strategy."',
       'Unlocks Starter models: Coder Pro & Scholar Tutor (flagship engine, 12-turn context)',
       '100% Ad-Free workspace across Web & Android',
       'Cloud conversation sync, Projects & Long-Term Memory',
@@ -538,6 +542,7 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
       'Best-value ₹99/month subscription with a full 30-day free trial: unlocks ApexNova Plus tier (Data Quant with live charts + Coder Pro + Scholar Tutor, 14-turn context), 100% Ad-Free workspace, and all interactive Studios.',
     features: [
       '30-Day Free Trial · Exact ₹99 / month in India · Save 14% Yearly',
+      'Includes ApexNova GamePilot AI Gaming Coach (Chess, LoL, Dota 2, Minecraft & Vision)',
       'Unlocks ApexNova Plus models: Data Quant (live charts), Coder Pro & Scholar Tutor',
       'Expanded 14-turn conversation context & flagship reasoning engine',
       '100% Ad-Free experience, Cloud sync, Code IDE, Game Studio & Live Voice',
@@ -564,6 +569,7 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
       'Step up from Free by unlocking Starter paid OpenRouter & ApexNova models (ApexNova Pulse Mini, Titan 70B, CodeSmith 32B, Coder Pro & Scholar Tutor), 100% Ad-Free workspace, live Website/Code preview, Presentations, Reports, and Cloud Sync.',
     features: [
       '30-Day Free Trial (Monthly) · Save 14% with Yearly billing (No Trial)',
+      'Includes ApexNova GamePilot ("Your AI. Your Game. Your Winning Strategy.")',
       'Unlocks paid Starter OpenRouter engines: ApexNova Pulse Mini, Titan 70B & CodeSmith 32B',
       'Unlocks Coder Pro & Scholar Tutor (dedicated flagship engine, 12-turn memory)',
       '100% Ad-Free workspace across Web & Android + Live Website/Code Preview & Cloud Sync',
@@ -590,6 +596,7 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
       'Recommended for everyday builders & students: unlocks ApexNova Flash 2.5 (1M-token vision), ApexNova Forge V3, Data Quant (tables + interactive charts + 14-turn memory), all Starter models, 100% Ad-Free workspace, Live Voice, Code IDE, Game Studio & 3D Studio.',
     features: [
       'RECOMMENDED · Best Value · 30-Day Free Trial (Monthly) · Save 14% Yearly (No Trial)',
+      'Includes ApexNova GamePilot — Live Strategy Coach, Telemetry & Consented Vision',
       'Unlocks paid Plus OpenRouter models: ApexNova Flash 2.5 (1M Vision) & ApexNova Forge V3',
       'Everything in Starter + Data Quant flagship model (14-turn context & live charts)',
       '100% Ad-Free workspace with Unlimited Projects, Live Voice, Code IDE, Game & 3D Studio',
@@ -616,6 +623,7 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
       'Built for serious engineers and analysts: unlocks flagship reasoning engines (ApexNova DeepThink R1, ApexNova Logic Mini & ApexNova 4 Reasoning with HIGH depth & 16-turn memory), all Plus & Starter models, Council Debate, and 100% Ad-Free workspace.',
     features: [
       '30-Day Free Trial (Monthly) · Save 14% with Yearly billing (No Trial)',
+      'Includes ApexNova GamePilot AI Gaming Assistant & Practice/Automation Coach',
       'Unlocks Pro OpenRouter reasoning engines: ApexNova DeepThink R1 & ApexNova Logic Mini',
       'Everything in Plus + ApexNova 4 Reasoning (dedicated HIGH depth, 16-turn memory)',
       'Split-Screen App Studio IDE, Checkpoints, Sandbox Preview, GitHub Sync & Council Debate',
@@ -669,6 +677,7 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
     features: [
       'RECOMMENDED · Max Power · 30-Day Free Trial (Monthly) · Save 14% Yearly (No Trial)',
       'EXCLUSIVE: Unlocks ApexNova Max (All 474-Model Omni Auto-Router — auto-switches per task)',
+      'Includes ApexNova GamePilot Pro + Sovereign Max Music Studio & Commercial Song Rights',
       'Unlocks EVERY public paid model including ApexNova Sovereign Opus, Architect 4 & Omega Preview',
       'Commercial Usage Rights for AI-Generated Songs (personal use only on lower tiers)',
       'Dedicated HIGH/XHIGH Frontier Reasoning + Auto Live Web Grounding + 20-Turn Deep Memory',
@@ -1392,6 +1401,14 @@ export interface ExperiencePreferences {
   autoRouteModels: boolean;
   piiShieldEnabled: boolean;
   piiMaskContacts: boolean;
+  // Full Theme & Wallpaper Personalization + Smart Voice Cleanup
+  customAccentHex?: string;
+  chatWallpaperPreset?: string;
+  chatWallpaperCustomDataUrl?: string;
+  appIconStyle?: 'default' | 'nebula' | 'minimal' | 'gold';
+  voiceCleanupMode?: 'smart_cleanup' | 'verbatim';
+  voicePersonalDictionary?: string[];
+  voiceSensitiveLock?: boolean;
 }
 
 export const DEFAULT_EXPERIENCE_PREFS: ExperiencePreferences = {
@@ -1427,6 +1444,13 @@ export const DEFAULT_EXPERIENCE_PREFS: ExperiencePreferences = {
   autoRouteModels: true,
   piiShieldEnabled: true,
   piiMaskContacts: false,
+  customAccentHex: '',
+  chatWallpaperPreset: 'none',
+  chatWallpaperCustomDataUrl: '',
+  appIconStyle: 'default',
+  voiceCleanupMode: 'smart_cleanup',
+  voicePersonalDictionary: ['ApexNova', 'OpenRouter', 'Sovereign Max'],
+  voiceSensitiveLock: true,
 };
 
 export const AI_AVATAR_PRESETS: Array<{

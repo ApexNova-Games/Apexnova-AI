@@ -12,6 +12,7 @@ import {
   Command,
   Compass,
   Crosshair,
+  Crown,
   Download,
   FileText,
   Film,
@@ -21,6 +22,7 @@ import {
   Globe,
   GraduationCap,
   Grid2x2,
+  HelpCircle,
   Image as ImageIcon,
   Keyboard,
   LayoutDashboard,
@@ -32,6 +34,7 @@ import {
   Moon,
   MoreHorizontal,
   Music,
+  Newspaper,
   Palette,
   Presentation,
   Puzzle,
@@ -47,8 +50,10 @@ import {
   Sun,
   Target,
   Trash2,
+  Trophy,
   Tv,
   Users,
+  Wand2,
   Wifi,
   WifiOff,
   Zap,
@@ -113,11 +118,21 @@ interface HeaderOverflowMenuProps {
   // Quick Controls
   onOpenWebsite: () => void;
   onOpenGoogleWorkspace?: () => void;
+  onOpenTutorial?: () => void;
+  onOpenLibrary?: () => void;
+  onOpenNotebook?: () => void;
+  onOpenNewsFeed?: () => void;
+  onOpenGeminiLab?: () => void;
+  onOpenPlusBenefits?: () => void;
+  onOpenOfflineHub?: () => void;
+  onOpenGamePilot?: () => void;
+  offlinePendingCount?: number;
   onToggleOffline: () => void;
   onToggleTheme: () => void;
   onOpenShop: () => void;
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
+  onOpenHelpCenter?: () => void;
   // Account & System
   onOpenSettings: () => void;
   onOpenNotifications: () => void;
@@ -203,11 +218,21 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   onOpenDiscover,
   onOpenWebsite,
   onOpenGoogleWorkspace,
+  onOpenTutorial,
+  onOpenLibrary,
+  onOpenNotebook,
+  onOpenNewsFeed,
+  onOpenGeminiLab,
+  onOpenPlusBenefits,
+  onOpenOfflineHub,
+  onOpenGamePilot,
+  offlinePendingCount = 0,
   onToggleOffline,
   onToggleTheme,
   onOpenShop,
   onOpenCommandPalette,
   onOpenShortcuts,
+  onOpenHelpCenter,
   onOpenSettings,
   onOpenNotifications,
   onOpenTrustCentre,
@@ -303,6 +328,20 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
       icon: Gamepad2,
       iconClass: 'text-orange-500',
       items: [
+        ...(onOpenGamePilot
+          ? [
+              {
+                id: 'game-pilot-ai',
+                label: 'ApexNova GamePilot (AI Coach)',
+                keywords: 'gamepilot ai gaming coach chess lol dota2 minecraft strategy telemetry',
+                icon: Trophy,
+                iconClass: 'text-amber-500',
+                badge: 'PRO',
+                accent: true,
+                onClick: onOpenGamePilot,
+              },
+            ]
+          : []),
         {
           id: 'game-arcade-all',
           label: 'Waiting Lounge Arcade (Games & Cutscene)',
@@ -559,6 +598,57 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           iconClass: 'text-amber-500',
           onClick: onOpenProjects,
         },
+        ...(onOpenNewsFeed
+          ? [
+              {
+                id: 'tool-latest-news',
+                label: 'Latest Live News',
+                keywords: 'news headlines world technology science rss feed',
+                icon: Newspaper,
+                iconClass: 'text-sky-500',
+                badge: 'Live',
+                onClick: onOpenNewsFeed,
+              },
+            ]
+          : []),
+        ...(onOpenNotebook
+          ? [
+              {
+                id: 'tool-notebook-studio',
+                label: 'Notebook Studio',
+                keywords: 'notebooklm sources mind map audio overview flashcards slides reports',
+                icon: BookOpen,
+                iconClass: 'text-emerald-500',
+                badge: 'Sources',
+                onClick: onOpenNotebook,
+              },
+            ]
+          : []),
+        ...(onOpenLibrary
+          ? [
+              {
+                id: 'tool-library-workspace',
+                label: 'Library Workspace',
+                keywords: 'library saved answers images folders favorites pins',
+                icon: FolderKanban,
+                iconClass: 'text-sky-500',
+                onClick: onOpenLibrary,
+              },
+            ]
+          : []),
+        ...(onOpenGeminiLab
+          ? [
+              {
+                id: 'tool-gemini-lab',
+                label: 'Next-Gen AI Lab (Nano Banana 3 & Genie 4)',
+                keywords: 'nano banana 3 genie 4 worlds decisions deep research semantic embeddings',
+                icon: Wand2,
+                iconClass: 'text-fuchsia-500',
+                badge: 'Lab',
+                onClick: onOpenGeminiLab,
+              },
+            ]
+          : []),
         {
           id: 'tool-discover',
           label: 'Discover Inspiration',
@@ -596,6 +686,19 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           badge: effectiveOffline ? 'ON' : 'OFF',
           onClick: onToggleOffline,
         },
+        ...(onOpenOfflineHub
+          ? [
+              {
+                id: 'ctrl-offline-hub',
+                label: 'Offline Vault, Notes & Sync',
+                keywords: 'offline vault notes checklists drafts indexeddb sync cache webgpu',
+                icon: Globe,
+                iconClass: 'text-emerald-500',
+                badge: offlinePendingCount > 0 ? `${offlinePendingCount} pending` : 'Vault',
+                onClick: onOpenOfflineHub,
+              },
+            ]
+          : []),
         {
           id: 'ctrl-theme',
           label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -620,6 +723,45 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           iconClass: 'text-[#2E7BFF]',
           onClick: onCopyShareLink,
         },
+        ...(onOpenTutorial
+          ? [
+              {
+                id: 'ctrl-tutorial',
+                label: 'Interactive Platform Tutorial',
+                keywords: 'tutorial onboarding guide walkthrough help start',
+                icon: GraduationCap,
+                iconClass: 'text-sky-500',
+                badge: 'Guide',
+                onClick: onOpenTutorial,
+              },
+            ]
+          : []),
+        ...(onOpenHelpCenter
+          ? [
+              {
+                id: 'ctrl-help-center',
+                label: 'Help Center & Documentation',
+                keywords: 'help center support docs guide faq storage cdn',
+                icon: HelpCircle,
+                iconClass: 'text-[#2E7BFF]',
+                badge: 'Docs',
+                onClick: onOpenHelpCenter,
+              },
+            ]
+          : []),
+        ...(onOpenPlusBenefits
+          ? [
+              {
+                id: 'ctrl-plus-benefits',
+                label: 'Plus Benefits & Custom Themes',
+                keywords: 'plus benefits wallpaper custom color accent reactions icon',
+                icon: Crown,
+                iconClass: 'text-amber-500',
+                badge: 'Theme',
+                onClick: onOpenPlusBenefits,
+              },
+            ]
+          : []),
         {
           id: 'ctrl-shop',
           label: effectiveUserTier === 'free' ? 'Upgrade / ApexNova Shop' : 'ApexNova Shop',
@@ -782,6 +924,14 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
     onOpenWaitingArcade,
     onOpenWebsite,
     onOpenGoogleWorkspace,
+    onOpenTutorial,
+    onOpenLibrary,
+    onOpenNotebook,
+    onOpenNewsFeed,
+    onOpenGeminiLab,
+    onOpenPlusBenefits,
+    onOpenOfflineHub,
+    onOpenGamePilot,
     onOpenWorkspaceHub,
     onRestartApp,
     onShareSocial,

@@ -209,11 +209,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Explicitly NEVER cache private /api/* routes (messages, auth, vaults, uploads, payments, keys)
+  // Explicitly NEVER cache private /api/* routes (messages, auth, vaults, private uploads, payments, keys)
+  const isPublicExternalAsset =
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/api/assets/public/') || url.pathname === '/api/assets/manifest');
+
   if (
     url.origin === self.location.origin &&
     url.pathname.startsWith('/api/') &&
-    !url.pathname.startsWith('/api/shares/')
+    !url.pathname.startsWith('/api/shares/') &&
+    !isPublicExternalAsset
   ) {
     return;
   }
@@ -258,14 +263,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache same-origin static assets (JS/CSS/fonts/images/manifest) so the full workspace loads cleanly offline
+  // Cache same-origin static assets & public external runtime assets so the full workspace works offline
   const isStaticAsset =
-    url.origin === self.location.origin &&
-    (url.pathname.startsWith('/assets/') ||
-      url.pathname.startsWith('/pwa-') ||
-      url.pathname.startsWith('/favicon') ||
-      url.pathname === '/manifest.webmanifest' ||
-      /\.(?:js|mjs|css|woff2?|png|jpe?g|webp|svg|ico)$/i.test(url.pathname));
+    isPublicExternalAsset ||
+    (url.origin === self.location.origin &&
+      (url.pathname.startsWith('/assets/') ||
+        url.pathname.startsWith('/pwa-') ||
+        url.pathname.startsWith('/favicon') ||
+        url.pathname === '/manifest.webmanifest' ||
+        /\.(?:js|mjs|css|woff2?|png|jpe?g|webp|svg|ico)$/i.test(url.pathname)));
 
   if (isStaticAsset) {
     event.respondWith(

@@ -160,7 +160,11 @@ import {
   type AudioPlaybackSnapshot,
 } from './lib/audioPlaybackBus';
 import { auth, ensureFreshVisitSignedOut, signInWithGoogle, signOutUser } from './lib/firebase';
-import { WEB_3D_TEMPLATES, getWeb3DTemplateById } from './data/web3dTemplates';
+import {
+  WEB_3D_TEMPLATES,
+  getWeb3DTemplateById,
+  resolveWeb3DTemplateById,
+} from './data/web3dTemplates';
 import {
   cancelPendingShopOrderCloud,
   clearAllLocalData,
@@ -542,6 +546,48 @@ const Website3DShowcase = lazy(() =>
     default: m.Website3DShowcase,
   }))
 );
+const LibraryStudioView = lazy(() =>
+  import('./components/LibraryStudioView').then((m) => ({
+    default: m.LibraryStudioView,
+  }))
+);
+const NotebookStudioModal = lazy(() =>
+  import('./components/NotebookStudioModal').then((m) => ({
+    default: m.NotebookStudioModal,
+  }))
+);
+const NewsFeedModal = lazy(() =>
+  import('./components/NewsFeedModal').then((m) => ({
+    default: m.NewsFeedModal,
+  }))
+);
+const AdvancedGeminiToolsModal = lazy(() =>
+  import('./components/AdvancedGeminiToolsModal').then((m) => ({
+    default: m.AdvancedGeminiToolsModal,
+  }))
+);
+const PlusBenefitsModal = lazy(() =>
+  import('./components/PlusBenefitsModal').then((m) => ({
+    default: m.PlusBenefitsModal,
+  }))
+);
+const ApexTutorialModal = lazy(() =>
+  import('./components/ApexTutorialModal').then((m) => ({
+    default: m.ApexTutorialModal,
+  }))
+);
+const OfflineHubModal = lazy(() =>
+  import('./components/OfflineHubModal').then((m) => ({
+    default: m.OfflineHubModal,
+  }))
+);
+const GamePilotModal = lazy(() =>
+  import('./components/GamePilotModal').then((m) => ({
+    default: m.GamePilotModal,
+  }))
+);
+import type { TutorialLaunchTarget } from './components/ApexTutorialModal';
+import { applyCustomAccentTheme, resolveChatWallpaperStyle } from './lib/themeCustomizer';
 import { HeaderOverflowMenu } from './components/HeaderOverflowMenu';
 import { ShootingStarLoadingScreen } from './components/ShootingStarLoadingScreen';
 import type {
@@ -560,10 +606,28 @@ import {
 } from './lib/aiClient';
 import { generateOfflineAiResponse } from './lib/offlineEngine';
 import {
+  clearPrivateOfflineVault,
+  enqueueOfflineSyncAction,
+  getOfflineSyncStatusSnapshot,
+  listOfflineDrafts,
+  loadConversationsFromOfflineVault,
+  loadMessagesFromOfflineVault,
+  processOfflineSyncQueue,
+  saveConversationsToOfflineVault,
+  saveMessagesToOfflineVault,
+  saveOfflineDraft,
+  subscribeOfflineVault,
+} from './lib/offlineVault';
+import {
   playUiSound,
   startIncomingCallRingtone,
   stopIncomingCallRingtone,
 } from './lib/soundEffects';
+import {
+  ensureUnlockedAmbientTrackForTier,
+  getAmbientMusicState,
+  startAmbientMusic,
+} from './lib/ambientMusic';
 import {
   showLocalDeviceNotification,
   syncExistingPushSubscription,
@@ -593,6 +657,18 @@ function extractMapsIntentQuery(promptText: string, forceMaps: boolean): string 
 function extractShareIdFromPathname(pathname: string): string | null {
   const m = pathname.match(/^\/share\/([a-zA-Z0-9_-]{6,64})\/?$/);
   return m ? m[1] : null;
+}
+
+function extractVideoRouteFromPathname(pathname: string): { isVideoHub: boolean; videoId: string | null } {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean.toLowerCase() === '/videos') {
+    return { isVideoHub: true, videoId: null };
+  }
+  const m = clean.match(/^\/(?:videos|watch)\/([a-zA-Z0-9_-]{3,80})$/i);
+  if (m) {
+    return { isVideoHub: true, videoId: m[1] };
+  }
+  return { isVideoHub: false, videoId: null };
 }
 
 const PROMPT_CATEGORY_STORAGE_KEY = 'apexnova_prompt_categories_v1';
@@ -756,7 +832,9 @@ function chooseSmartModel(params: {
   };
 
   const isFlagshipOrSpecialist =
+    currentModelId === 'apexnova/max-2' ||
     currentModelId === 'apexnova-max-2' ||
+    currentModelId === 'apexnova/max' ||
     currentModelId === 'apexnova-max' ||
     currentModelId === 'apexnova-omega-preview' ||
     currentModelId === 'apexnova-code-titan' ||
@@ -770,7 +848,9 @@ function chooseSmartModel(params: {
     /\b(make|build|create|code|write|design|generate|give me|play|develop|program)\b/i.test(lower)
   ) {
     if (
+      currentModelId === 'apexnova/max-2' ||
       currentModelId === 'apexnova-max-2' ||
+      currentModelId === 'apexnova/max' ||
       currentModelId === 'apexnova-max' ||
       currentModelId === 'apexnova-game-architect'
     ) {
@@ -885,11 +965,13 @@ export default function App() {
   });
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = loadLocalSettings();
+    const normalizeMaxAlias = (id: string) =>
+      id === 'apexnova-max-2' ? 'apexnova/max-2' : id === 'apexnova-max' ? 'apexnova/max' : id;
     if (saved.defaultModel && saved.defaultModel !== 'gemini-3.1-flash-lite' && saved.defaultModel !== 'gemini-4-hydrogen') {
-      return saved.defaultModel;
+      return normalizeMaxAlias(saved.defaultModel);
     }
     if (saved.preferredOpenRouterModel) {
-      return saved.preferredOpenRouterModel;
+      return normalizeMaxAlias(saved.preferredOpenRouterModel);
     }
     return 'openrouter/auto';
   });
@@ -1042,6 +1124,15 @@ export default function App() {
   const [councilOpen, setCouncilOpen] = useState(false);
   const [councilInitialPrompt, setCouncilInitialPrompt] = useState('');
   const [playComplianceOpen, setPlayComplianceOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [notebookOpen, setNotebookOpen] = useState(false);
+  const [newsOpen, setNewsOpen] = useState(false);
+  const [geminiLabOpen, setGeminiLabOpen] = useState(false);
+  const [geminiLabTab, setGeminiLabTab] = useState<
+    'nano_banana' | 'genie4' | 'deep_research' | 'decisions' | 'embeddings'
+  >('nano_banana');
+  const [plusBenefitsOpen, setPlusBenefitsOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [copyingSummary, setCopyingSummary] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
@@ -1074,8 +1165,16 @@ export default function App() {
   );
   const [manualOfflineMode, setManualOfflineMode] = useState(false);
   const effectiveOffline = isOffline || manualOfflineMode;
-  const [creatorHubOpen, setCreatorHubOpen] = useState(false);
-  const [creatorWatchId, setCreatorWatchId] = useState<string | null>(null);
+  const [offlineHubOpen, setOfflineHubOpen] = useState(false);
+  const [gamePilotOpen, setGamePilotOpen] = useState(false);
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const lastDraftConvRef = useRef<string | null>(null);
+  const [creatorHubOpen, setCreatorHubOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).isVideoHub : false
+  );
+  const [creatorWatchId, setCreatorWatchId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).videoId : null
+  );
   const [creatorChannelHandle, setCreatorChannelHandle] = useState<string | null>(null);
   const [socialProfile, setSocialProfile] = useState<SocialProfilePayload | null>(null);
   const [usernameModalOpen, setUsernameModalOpen] = useState(false);
@@ -1294,6 +1393,7 @@ export default function App() {
 
   const handleConfirmDeleteAllMyData = async () => {
     await wipeAllDeviceDataFrontendOnly();
+    void clearPrivateOfflineVault();
     try {
       if (user) {
         await signOutUser();
@@ -1484,6 +1584,7 @@ export default function App() {
       const joinSrv = params.get('joinServer')?.trim();
       const watchId = params.get('watch')?.trim();
       const channelHandle = params.get('channel')?.trim();
+      const launchTarget = params.get('launch')?.trim();
       if (ref) {
         sessionStorage.setItem('apexnova_pending_ref', ref.toUpperCase());
       }
@@ -1499,11 +1600,16 @@ export default function App() {
         setCreatorHubOpen(true);
         setRoute('/app');
       }
-      if (ref || joinSrv || watchId || channelHandle) {
+      if (launchTarget === 'gamepilot') {
+        setGamePilotOpen(true);
+        setRoute('/app');
+      }
+      if (ref || joinSrv || watchId || channelHandle || launchTarget) {
         params.delete('ref');
         params.delete('joinServer');
         params.delete('watch');
         params.delete('channel');
+        params.delete('launch');
         const cleanQuery = params.toString();
         const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', nextUrl);
@@ -1767,11 +1873,64 @@ export default function App() {
     };
   }, [activeIdToken, user, socialProfile?.displayName, userProfile?.preferredName, multiplayerHubOpen]);
 
+  const handleFlushOfflineQueue = useCallback(async () => {
+    const scopeKey = user?.uid || 'guest';
+    const result = await processOfflineSyncQueue({
+      scopeKey,
+      executor: async (item) => {
+        if (!user) return;
+        if (item.kind === 'memory_add') {
+          const content = String(item.payload.content || '').trim();
+          const category = (item.payload.category as MemoryItem['category']) || 'preference';
+          if (content) {
+            await createMemoryCloud(user.uid, {
+              id: createSafeId('mem'),
+              content,
+              category,
+              sourceConversationId: String(item.payload.sourceConversationId || ''),
+              createdAt: item.clientUpdatedAt,
+              updatedAt: Date.now(),
+            });
+          }
+          return;
+        }
+        if (item.kind === 'conv_rename') {
+          const cid = String(item.payload.convId || '');
+          const title = String(item.payload.title || '');
+          if (cid && title) {
+            await updateConversationMetaCloud(user.uid, cid, {
+              title,
+              pinned: Boolean(item.payload.pinned),
+              projectId: String(item.payload.projectId || ''),
+            });
+          }
+          return;
+        }
+        if (item.kind === 'conv_delete') {
+          const cid = String(item.payload.convId || '');
+          if (cid) {
+            await deleteConversationCloud(user.uid, cid);
+          }
+          return;
+        }
+      },
+    });
+    const snap = await getOfflineSyncStatusSnapshot(scopeKey);
+    setOfflinePendingCount(snap.pendingCount);
+    return result;
+  }, [user]);
+
   // Track browser online/offline transitions + popstate for /share/:shareId links
   useEffect(() => {
     const handleOnline = () => {
       setIsOffline(false);
-      showToast('Back online — APEXNOVA Cloud AI is ready.');
+      void handleFlushOfflineQueue().then((res) => {
+        if (res.processed > 0) {
+          showToast(`Back online — synced ${res.processed} queued offline change${res.processed === 1 ? '' : 's'}.`);
+        } else {
+          showToast('Back online — APEXNOVA Cloud AI is ready.');
+        }
+      });
     };
     const handleOffline = () => {
       setIsOffline(true);
@@ -1779,6 +1938,14 @@ export default function App() {
     };
     const handlePop = () => {
       setSharedRouteId(extractShareIdFromPathname(window.location.pathname));
+      const vidRoute = extractVideoRouteFromPathname(window.location.pathname);
+      if (vidRoute.isVideoHub) {
+        setCreatorWatchId(vidRoute.videoId);
+        setCreatorHubOpen(true);
+      } else {
+        setCreatorHubOpen(false);
+        setCreatorWatchId(null);
+      }
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -1788,7 +1955,24 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('popstate', handlePop);
     };
-  }, []);
+  }, [handleFlushOfflineQueue]);
+
+  // Keep offline pending sync counter live
+  useEffect(() => {
+    const scopeKey = user?.uid || 'guest';
+    let mounted = true;
+    const syncCount = () => {
+      void getOfflineSyncStatusSnapshot(scopeKey).then((snap) => {
+        if (mounted) setOfflinePendingCount(snap.pendingCount);
+      });
+    };
+    syncCount();
+    const unsub = subscribeOfflineVault(syncCount);
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [user?.uid]);
 
   // Hidden Play Store Readiness Self-Test on app load (silently verifies all 6 checks; opens report only if ?selftest=1)
   useEffect(() => {
@@ -1821,32 +2005,45 @@ export default function App() {
     };
   }, [headerMoreOpen]);
 
-  // Hydrate recent chat history from Service Worker cache on boot or when offline
+  // Hydrate recent chat history from IndexedDB Vault & Service Worker cache on boot or when offline
   useEffect(() => {
     const scopeKey = user?.uid || 'guest';
     let cancelled = false;
-    void loadCachedChatHistoryFromServiceWorker(scopeKey).then((cached) => {
-      if (cancelled || !cached) return;
-      swCachedMessagesRef.current = {
-        ...swCachedMessagesRef.current,
-        ...cached.messagesByConversation,
-      };
-      // If offline or local conversations are empty, hydrate from Service Worker cache
-      if (!navigator.onLine) {
-        setConversations((prev) => (prev.length > 0 ? prev : cached.conversations));
-        if (activeConversationId && cached.messagesByConversation[activeConversationId]) {
-          setMessages((prev) =>
-            prev.length > 0 ? prev : cached.messagesByConversation[activeConversationId]
-          );
+    void Promise.all([
+      loadConversationsFromOfflineVault(scopeKey),
+      activeConversationId ? loadMessagesFromOfflineVault(activeConversationId) : Promise.resolve([]),
+      loadCachedChatHistoryFromServiceWorker(scopeKey),
+    ]).then(([idbConvs, idbMsgs, swCached]) => {
+      if (cancelled) return;
+      if (swCached) {
+        swCachedMessagesRef.current = {
+          ...swCachedMessagesRef.current,
+          ...swCached.messagesByConversation,
+        };
+      }
+      if (idbMsgs.length > 0 && activeConversationId) {
+        swCachedMessagesRef.current[activeConversationId] = idbMsgs;
+      }
+      const fallbackConvs = idbConvs.length > 0 ? idbConvs : swCached?.conversations || [];
+      if (!navigator.onLine || fallbackConvs.length > 0) {
+        setConversations((prev) => (prev.length > 0 ? prev : fallbackConvs));
+      }
+      if (activeConversationId) {
+        const fallbackMsgs =
+          idbMsgs.length > 0
+            ? idbMsgs
+            : swCached?.messagesByConversation[activeConversationId] || [];
+        if (fallbackMsgs.length > 0 && (!navigator.onLine || !user)) {
+          setMessages((prev) => (prev.length > 0 ? prev : fallbackMsgs));
         }
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [user?.uid, isOffline, activeConversationId]);
+  }, [user, isOffline, activeConversationId]);
 
-  // Persist recent chat history into the Service Worker cache whenever chats/messages update
+  // Persist recent chat history into IndexedDB Vault & Service Worker cache whenever chats/messages update
   useEffect(() => {
     if (isStreaming) return;
     const scopeKey = user?.uid || 'guest';
@@ -1865,6 +2062,10 @@ export default function App() {
         }
       }
       swCachedMessagesRef.current = msgMap;
+      void saveConversationsToOfflineVault(scopeKey, conversations);
+      if (activeConversationId && messages.length > 0) {
+        void saveMessagesToOfflineVault(scopeKey, activeConversationId, messages);
+      }
       void syncChatHistoryToServiceWorker({
         scopeKey,
         conversations,
@@ -1875,9 +2076,57 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [user?.uid, conversations, activeConversationId, messages, isStreaming]);
 
+  // Restore saved offline composer draft when switching threads & persist drafts locally in IndexedDB
+  useEffect(() => {
+    const scopeKey = user?.uid || 'guest';
+    const convKey = activeConversationId || 'new';
+    if (lastDraftConvRef.current === convKey) return;
+    lastDraftConvRef.current = convKey;
+    if (composerText.trim()) return;
+    void listOfflineDrafts(scopeKey).then((drafts) => {
+      const match = drafts.find((d) => d.conversationId === convKey && d.text.trim().length > 0);
+      if (match) {
+        setComposerText((curr) => (curr.trim() ? curr : match.text));
+      }
+    });
+  }, [user?.uid, activeConversationId, composerText]);
+
+  useEffect(() => {
+    const scopeKey = user?.uid || 'guest';
+    const convKey = activeConversationId || 'new';
+    const timer = window.setTimeout(() => {
+      void saveOfflineDraft({
+        id: `${scopeKey}:${convKey}`,
+        scopeKey,
+        conversationId: convKey,
+        text: composerText,
+        mode,
+        updatedAt: Date.now(),
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [user?.uid, activeConversationId, composerText, mode]);
+
   useEffect(() => {
     setGlobalPlaybackSpeed(experiencePrefs.voiceRate);
   }, [experiencePrefs.voiceRate]);
+
+  useEffect(() => {
+    if (!getAmbientMusicState().enabled) return;
+    const onGesture = () => {
+      if (getAmbientMusicState().enabled) {
+        startAmbientMusic();
+      }
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+    window.addEventListener('pointerdown', onGesture, { passive: true });
+    window.addEventListener('keydown', onGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -2356,7 +2605,11 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setRoute(normalizeWebsiteRoute(window.location.pathname));
+      const nextPath = window.location.pathname;
+      setRoute(normalizeWebsiteRoute(nextPath));
+      const vidRoute = extractVideoRouteFromPathname(nextPath);
+      setCreatorHubOpen(vidRoute.isVideoHub);
+      setCreatorWatchId(vidRoute.videoId);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -2412,8 +2665,9 @@ export default function App() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const userScrolledUpRef = useRef(false);
+  const anchoredAssistantIdRef = useRef<string | null>(null);
 
-  // Sync dark/light class + Android Chrome theme-color
+  // Sync dark/light class + Android Chrome theme-color + custom RGB/Hex accent color
   useEffect(() => {
     const isDark = settings.theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
@@ -2422,6 +2676,10 @@ export default function App() {
       metaTheme.setAttribute('content', isDark ? '#060913' : '#F8FAFD');
     }
   }, [settings.theme]);
+
+  useEffect(() => {
+    applyCustomAccentTheme(experiencePrefs.customAccentHex);
+  }, [experiencePrefs.customAccentHex]);
 
   // Load provider & model availability from backend (owner token unlocks ownerOnly models strictly for Owner)
   useEffect(() => {
@@ -2604,6 +2862,10 @@ export default function App() {
       'free'
     );
   }, [isOwnerAdmin, userEntitlement?.tier, playEntitlement?.tier, serverSubscription, userTrial]);
+
+  useEffect(() => {
+    ensureUnlockedAmbientTrackForTier(effectiveUserTier);
+  }, [effectiveUserTier]);
 
   const mergedUserEntitlement: UserEntitlement | null = useMemo(() => {
     if (isOwnerAdmin) {
@@ -2993,14 +3255,14 @@ export default function App() {
     };
   }, [studioBuildStatus, isStreaming, chatCompletedNotice]);
 
-  // Smart scroll tracking
+  // Smart scroll tracking — anchor ONCE at the top of each newly started AI response (never drag reader to bottom while streaming)
   const handleMessagesScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const isUp = distFromBottom > 48;
     userScrolledUpRef.current = isUp;
-    setShowScrollToBottom(distFromBottom > 160);
+    setShowScrollToBottom(distFromBottom > (isStreaming ? 84 : 160));
   };
 
   const scrollToLatestMessage = () => {
@@ -3010,9 +3272,41 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!userScrolledUpRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' });
+    const container = scrollContainerRef.current;
+    if (!container || messages.length === 0) {
+      setShowScrollToBottom(false);
+      return;
     }
+
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.role === 'assistant' && anchoredAssistantIdRef.current !== lastMsg.id) {
+      anchoredAssistantIdRef.current = lastMsg.id;
+      const raf = window.requestAnimationFrame(() => {
+        const escaped =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(lastMsg.id)
+            : lastMsg.id.replace(/["\\]/g, '\\$&');
+        const msgEl = container.querySelector<HTMLElement>(`[data-message-id="${escaped}"]`);
+        if (msgEl) {
+          msgEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    if (lastMsg?.role === 'user' && !userScrolledUpRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
+    // While AI streams past the viewport fold (or user scrolled up), show the floating 'New response below' badge
+    const raf = window.requestAnimationFrame(() => {
+      const distFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+      setShowScrollToBottom(distFromBottom > (isStreaming ? 84 : 160));
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [messages, isStreaming]);
 
   const activeProject = useMemo(
@@ -3242,6 +3536,8 @@ export default function App() {
       conversationalVoiceOpen ||
       liveVoiceOpen ||
       waitingArcadeOpen ||
+      gamePilotOpen ||
+      offlineHubOpen ||
       projectsOpen ||
       promptsOpen ||
       workspaceOpen ||
@@ -3279,6 +3575,8 @@ export default function App() {
     if (conversationalVoiceOpen) { setConversationalVoiceOpen(false); return true; }
     if (liveVoiceOpen) { setLiveVoiceOpen(false); return true; }
     if (waitingArcadeOpen) { setWaitingArcadeOpen(false); return true; }
+    if (gamePilotOpen) { setGamePilotOpen(false); return true; }
+    if (offlineHubOpen) { setOfflineHubOpen(false); return true; }
     if (projectsOpen) { setProjectsOpen(false); return true; }
     if (promptsOpen) { setPromptsOpen(false); return true; }
     if (workspaceOpen) { setWorkspaceOpen(false); return true; }
@@ -3341,6 +3639,8 @@ export default function App() {
     trustCentreOpen,
     visualStudioOpen,
     waitingArcadeOpen,
+    gamePilotOpen,
+    offlineHubOpen,
     workspaceOpen,
   ]);
 
@@ -3597,13 +3897,25 @@ export default function App() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
+      if (user && navigator.onLine) {
+        try {
+          await createMemoryCloud(user.uid, item);
+          return;
+        } catch {
+          // Fall through to local + sync queue when offline or unreachable
+        }
+      }
+      setMemories((prev) => {
+        const next = [item, ...prev];
+        saveLocalMemories(next);
+        return next;
+      });
       if (user) {
-        await createMemoryCloud(user.uid, item);
-      } else {
-        setMemories((prev) => {
-          const next = [item, ...prev];
-          saveLocalMemories(next);
-          return next;
+        void enqueueOfflineSyncAction({
+          scopeKey: user.uid,
+          kind: 'memory_add',
+          entityId: item.id,
+          payload: { content: cleaned, category, sourceConversationId },
         });
       }
     },
@@ -3793,19 +4105,31 @@ export default function App() {
   const handleRenameConversation = async (id: string, newTitle: string) => {
     const target = conversations.find((c) => c.id === id);
     if (!target) return;
+    if (user && navigator.onLine) {
+      try {
+        await updateConversationMetaCloud(user.uid, id, {
+          title: newTitle,
+          pinned: target.pinned,
+          projectId: target.projectId,
+        });
+        return;
+      } catch {
+        // Queue offline rename if cloud fails
+      }
+    }
+    setConversations((prev) => {
+      const next = prev.map((c) =>
+        c.id === id ? { ...c, title: newTitle, updatedAt: Date.now() } : c
+      );
+      saveLocalConversations(next);
+      return next;
+    });
     if (user) {
-      await updateConversationMetaCloud(user.uid, id, {
-        title: newTitle,
-        pinned: target.pinned,
-        projectId: target.projectId,
-      });
-    } else {
-      setConversations((prev) => {
-        const next = prev.map((c) =>
-          c.id === id ? { ...c, title: newTitle, updatedAt: Date.now() } : c
-        );
-        saveLocalConversations(next);
-        return next;
+      void enqueueOfflineSyncAction({
+        scopeKey: user.uid,
+        kind: 'conv_rename',
+        entityId: id,
+        payload: { convId: id, title: newTitle, pinned: target.pinned, projectId: target.projectId },
       });
     }
   };
@@ -3814,14 +4138,26 @@ export default function App() {
     if (activeConversationId === id) {
       handleNewChat();
     }
+    if (user && navigator.onLine) {
+      try {
+        await deleteConversationCloud(user.uid, id);
+        return;
+      } catch {
+        // Queue offline delete if cloud fails
+      }
+    }
+    deleteLocalMessages(id);
+    setConversations((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      saveLocalConversations(next);
+      return next;
+    });
     if (user) {
-      await deleteConversationCloud(user.uid, id);
-    } else {
-      deleteLocalMessages(id);
-      setConversations((prev) => {
-        const next = prev.filter((c) => c.id !== id);
-        saveLocalConversations(next);
-        return next;
+      void enqueueOfflineSyncAction({
+        scopeKey: user.uid,
+        kind: 'conv_delete',
+        entityId: id,
+        payload: { convId: id },
       });
     }
   };
@@ -3985,9 +4321,11 @@ export default function App() {
 
     // 2. Smart Model Auto-Router (when enabled and no explicit model override)
     let effectiveModel = params.overrideModel ?? selectedModel;
+    if (effectiveModel === 'apexnova-max') effectiveModel = 'apexnova/max';
+    if (effectiveModel === 'apexnova-max-2') effectiveModel = 'apexnova/max-2';
     // Guard against stale owner-only model selection when guest/non-owner or auth hasn't hydrated yet
-    if (effectiveModel === 'apexnova-max-2' && (!user || !isOwnerAdmin)) {
-      effectiveModel = 'apexnova-turbo';
+    if (effectiveModel === 'apexnova/max-2' && (!user || !isOwnerAdmin)) {
+      effectiveModel = 'openrouter/auto';
     }
     let autoRouteReason: string | null = null;
     if (experiencePrefs.autoRouteModels && !params.overrideModel && cleanPromptText) {
@@ -4286,13 +4624,13 @@ export default function App() {
         : '';
 
     let authToken: string | null = activeIdToken;
-    if (user && (!authToken || effectiveModel === 'apexnova-max-2')) {
+    if (user && (!authToken || effectiveModel === 'apexnova/max-2')) {
       authToken = await user.getIdToken().catch(() => authToken);
-      if (!authToken && effectiveModel === 'apexnova-max-2') {
+      if (!authToken && effectiveModel === 'apexnova/max-2') {
         authToken = await user.getIdToken(true).catch(() => null);
       }
-      if (!authToken && effectiveModel === 'apexnova-max-2') {
-        effectiveModel = 'apexnova-4-reasoning';
+      if (!authToken && effectiveModel === 'apexnova/max-2') {
+        effectiveModel = 'openrouter/auto';
       }
     }
 
@@ -5219,6 +5557,7 @@ export default function App() {
     // Wipe offline Service Worker private chat history cache on logout so shared devices
     // never expose a signed-out user's private conversations.
     void clearAllSwPrivateCaches();
+    void clearPrivateOfflineVault();
     await signOutUser();
     handleNewChat();
   };
@@ -5374,16 +5713,18 @@ export default function App() {
                 playUiSound('open');
               }}
               onOpen3DStudio={(templateId) => {
-                const tpl = (templateId && getWeb3DTemplateById(templateId)) || WEB_3D_TEMPLATES[0];
+                const fallbackTpl = (templateId && getWeb3DTemplateById(templateId)) || WEB_3D_TEMPLATES[0];
                 navigateTo('/app');
-                setStudioExternalFiles({
-                  nonce: Date.now(),
-                  files: tpl.files.map((f) => ({ ...f })),
-                  projectName: tpl.id,
-                });
-                setStudioInitialPrompt(tpl.promptHint);
+                setStudioInitialPrompt(fallbackTpl.promptHint);
                 setStudioOpen(true);
                 playUiSound('open');
+                void resolveWeb3DTemplateById(templateId).then((tpl) => {
+                  setStudioExternalFiles({
+                    nonce: Date.now(),
+                    files: tpl.files.map((f) => ({ ...f })),
+                    projectName: tpl.id,
+                  });
+                });
               }}
               isDark={isDark}
               onToggleTheme={() => handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' })}
@@ -5781,6 +6122,18 @@ export default function App() {
           setShootingStar3DOpen(true);
           playUiSound('open');
         }}
+        onOpenTutorial={() => setTutorialOpen(true)}
+        onOpenLibrary={() => setLibraryOpen(true)}
+        onOpenNotebook={() => setNotebookOpen(true)}
+        onOpenNewsFeed={() => setNewsOpen(true)}
+        onOpenGeminiLab={() => {
+          setGeminiLabTab('nano_banana');
+          setGeminiLabOpen(true);
+        }}
+        onOpenPlusBenefits={() => setPlusBenefitsOpen(true)}
+        onOpenOfflineHub={() => setOfflineHubOpen(true)}
+        onOpenGamePilot={() => setGamePilotOpen(true)}
+        offlinePendingCount={offlinePendingCount}
         effectiveOffline={effectiveOffline}
       />
 
@@ -5910,7 +6263,7 @@ export default function App() {
                                     return;
                                   }
                                   if (
-                                    m.id === 'apexnova-max-2' &&
+                                    (m.id === 'apexnova/max-2' || m.id === 'apexnova-max-2') &&
                                     isOwnerAdmin &&
                                     ownerTwoFactorStatus?.enabled &&
                                     !ownerTwoFactorStatus.sessionVerified
@@ -6132,6 +6485,20 @@ export default function App() {
               >
                 <WifiOff className="w-3.5 h-3.5 shrink-0 text-amber-500" />
                 <span className="hidden sm:inline">{isOffline ? 'Offline · Auto' : 'Offline AI'}</span>
+              </button>
+            )}
+
+            {(effectiveOffline || offlinePendingCount > 0) && (
+              <button
+                type="button"
+                onClick={() => setOfflineHubOpen(true)}
+                className="min-h-[38px] px-2.5 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                title="Open Offline Vault, Notes & Pending Sync Queue"
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden md:inline">
+                  {offlinePendingCount > 0 ? `Vault (${offlinePendingCount} sync)` : 'Offline Vault'}
+                </span>
               </button>
             )}
 
@@ -6452,6 +6819,18 @@ export default function App() {
               onOpenDeleteData={() => setDeleteMyDataOpen(true)}
               onSignIn={handleOpenSignInModal}
               onSignOut={() => void handleSignOut()}
+              onOpenTutorial={() => setTutorialOpen(true)}
+              onOpenLibrary={() => setLibraryOpen(true)}
+              onOpenNotebook={() => setNotebookOpen(true)}
+              onOpenNewsFeed={() => setNewsOpen(true)}
+              onOpenGeminiLab={() => {
+                setGeminiLabTab('nano_banana');
+                setGeminiLabOpen(true);
+              }}
+              onOpenPlusBenefits={() => setPlusBenefitsOpen(true)}
+              onOpenOfflineHub={() => setOfflineHubOpen(true)}
+              onOpenGamePilot={() => setGamePilotOpen(true)}
+              offlinePendingCount={offlinePendingCount}
             />
           </div>
         </header>
@@ -6565,15 +6944,17 @@ export default function App() {
                 }
               }
               if (card.id === 'build-3d-website') {
-                const tpl = WEB_3D_TEMPLATES[0];
-                setStudioExternalFiles({
-                  nonce: Date.now(),
-                  files: tpl.files.map((f) => ({ ...f })),
-                  projectName: tpl.id,
-                });
-                setStudioInitialPrompt(tpl.promptHint);
+                const fallbackTpl = WEB_3D_TEMPLATES[0];
+                setStudioInitialPrompt(fallbackTpl.promptHint);
                 setStudioOpen(true);
                 playUiSound('open');
+                void resolveWeb3DTemplateById(fallbackTpl.id).then((tpl) => {
+                  setStudioExternalFiles({
+                    nonce: Date.now(),
+                    files: tpl.files.map((f) => ({ ...f })),
+                    projectName: tpl.id,
+                  });
+                });
                 return;
               }
               if (card.id === 'build-website') {
@@ -6649,6 +7030,7 @@ export default function App() {
             return (
               <main
                 ref={welcomeScrollRef}
+                style={resolveChatWallpaperStyle(experiencePrefs, isDark)}
                 className="relative flex-1 overflow-y-auto apex-scroll px-3.5 sm:px-6 pt-5 sm:pt-7 pb-8 pb-safe"
               >
                 {/* Subtle signature ApexNova ambient midnight radial glow in dark mode */}
@@ -6891,6 +7273,9 @@ export default function App() {
                             : 'Smart Auto-Router turned off'
                         );
                       }}
+                      voiceCleanupMode={experiencePrefs.voiceCleanupMode ?? 'smart_cleanup'}
+                      voicePersonalDictionary={experiencePrefs.voicePersonalDictionary ?? []}
+                      voiceSensitiveLock={experiencePrefs.voiceSensitiveLock ?? true}
                     />
 
                     {/* Contextual Smart Task Intent Suggestion (appears only when user types a matching task) */}
@@ -7896,6 +8281,7 @@ export default function App() {
             <main
               ref={scrollContainerRef}
               onScroll={handleMessagesScroll}
+              style={resolveChatWallpaperStyle(experiencePrefs, isDark)}
               className="flex-1 overflow-y-auto apex-scroll px-3.5 sm:px-6 py-5 sm:py-7"
             >
               <div
@@ -7993,17 +8379,21 @@ export default function App() {
               </div>
             </main>
 
-            {/* Floating Scroll-to-Latest Button anchored cleanly above composer dock */}
+            {/* Floating 'New response below' / 'Jump to latest' Badge anchored cleanly above composer dock */}
             {showScrollToBottom && (
               <div className="relative h-0 z-20 shrink-0">
                 <div className="pointer-events-none absolute -top-12 inset-x-0 flex justify-center px-4">
                   <button
                     type="button"
                     onClick={scrollToLatestMessage}
-                    className="pointer-events-auto h-9 px-3.5 rounded-full border border-slate-300 dark:border-[#243459] bg-white/95 dark:bg-[#0D162C]/95 backdrop-blur-md shadow-lg text-xs font-semibold text-slate-700 dark:text-[#E2EAF7] hover:border-[#2E7BFF] inline-flex items-center gap-1.5 transition-colors"
+                    className={`pointer-events-auto h-9 px-3.5 rounded-full border shadow-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      isStreaming
+                        ? 'border-[#2E7BFF]/60 bg-[#2E7BFF] text-white hover:bg-[#1E6AE8]'
+                        : 'border-slate-300 dark:border-[#243459] bg-white/95 dark:bg-[#0D162C]/95 backdrop-blur-md text-slate-700 dark:text-[#E2EAF7] hover:border-[#2E7BFF]'
+                    }`}
                   >
-                    <ArrowDown className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                    <span>Jump to latest</span>
+                    <ArrowDown className={`w-3.5 h-3.5 ${isStreaming ? 'text-white animate-bounce' : 'text-[#2E7BFF]'}`} />
+                    <span>{isStreaming ? 'New response below' : 'Jump to latest'}</span>
                   </button>
                 </div>
               </div>
@@ -8200,6 +8590,9 @@ export default function App() {
                         : 'Smart Auto-Router turned off'
                     );
                   }}
+                  voiceCleanupMode={experiencePrefs.voiceCleanupMode ?? 'smart_cleanup'}
+                  voicePersonalDictionary={experiencePrefs.voicePersonalDictionary ?? []}
+                  voiceSensitiveLock={experiencePrefs.voiceSensitiveLock ?? true}
                 />
               </div>
             </div>
@@ -8493,6 +8886,10 @@ export default function App() {
             setSettingsOpen(false);
             setDiagnosticsOpen(true);
           }}
+          onOpenPlusBenefits={() => {
+            setSettingsOpen(false);
+            setPlusBenefitsOpen(true);
+          }}
           onClearLocalData={() => {
             clearPersonalKey({ resetAccessMode: true });
             setPersonalKeyMasked('');
@@ -8562,6 +8959,11 @@ export default function App() {
           onOpenPlayStoreSelfTest={() => void handleRunPlayStoreSelfTest(true)}
           onOpenWebsite={() => navigateTo('/')}
           onOpenGoogleWorkspace={() => setGoogleWorkspaceOpen(true)}
+          onOpenShop={(shopTab) => {
+            setSettingsOpen(false);
+            handleOpenShop(shopTab || 'store');
+          }}
+          userTier={effectiveUserTier}
           isOffline={effectiveOffline}
         />
 
@@ -9149,6 +9551,8 @@ export default function App() {
               setCouncilOpen(true);
             }}
             onVoiceSwitchTheme={(preset) => handleApplyThemePreset(preset)}
+            voiceCleanupMode={experiencePrefs.voiceCleanupMode ?? 'smart_cleanup'}
+            voicePersonalDictionary={experiencePrefs.voicePersonalDictionary ?? []}
             onNotify={showToast}
             onSaveTranscriptToChat={(turns, personaLabel) => {
               const formatted = turns
@@ -9472,6 +9876,13 @@ export default function App() {
               setPendingOpenServerId(null);
               setPendingAutoAnswerCallMode(null);
             }}
+            chatWallpaperStyle={resolveChatWallpaperStyle(experiencePrefs, isDark)}
+            onOpenPlusBenefits={() => setPlusBenefitsOpen(true)}
+            onOpenThemeCustomizer={() => {
+              setMultiplayerHubOpen(false);
+              setSettingsTab('general');
+              setSettingsOpen(true);
+            }}
           />
         )}
 
@@ -9505,6 +9916,9 @@ export default function App() {
             open={creatorHubOpen}
             onClose={() => {
               setCreatorHubOpen(false);
+              if (window.location.pathname.startsWith('/videos')) {
+                window.history.pushState({}, '', '/app');
+              }
               playUiSound('close');
             }}
             idToken={activeIdToken}
@@ -9530,6 +9944,228 @@ export default function App() {
             onConsumedDeepLink={() => {
               setCreatorWatchId(null);
               setCreatorChannelHandle(null);
+            }}
+            onWatchChange={(vid) => {
+              const target = vid ? `/videos/${encodeURIComponent(vid)}` : '/videos';
+              if (window.location.pathname !== target) {
+                window.history.pushState({}, '', target);
+              }
+            }}
+            onNotify={showToast}
+          />
+        )}
+
+        {libraryOpen && (
+          <LibraryStudioView
+            open={libraryOpen}
+            onClose={() => setLibraryOpen(false)}
+            conversations={conversations}
+            savedAnswers={savedAnswers}
+            uploadedDocs={uploadedDocs}
+            projects={projects}
+            onSelectConversation={(cid) => {
+              setLibraryOpen(false);
+              void handleSelectConversation(cid);
+            }}
+            onSelectProject={(pid) => {
+              setLibraryOpen(false);
+              setActiveProjectId(pid);
+              setProjectsOpen(true);
+            }}
+            onUseContentInChat={(promptText) => {
+              setLibraryOpen(false);
+              setComposerText(promptText);
+              setFocusTriggerSignal((n) => n + 1);
+            }}
+          />
+        )}
+
+        {notebookOpen && (
+          <NotebookStudioModal
+            open={notebookOpen}
+            onClose={() => setNotebookOpen(false)}
+            uploadedDocs={uploadedDocs}
+            savedAnswers={savedAnswers}
+            onTriggerUpload={() => {
+              setNotebookOpen(false);
+              setWorkspaceTab('documents');
+              setWorkspaceOpen(true);
+            }}
+            onGenerateInChat={(promptText, targetMode) => {
+              setNotebookOpen(false);
+              if (targetMode) handleSelectMode(targetMode);
+              executeTurn({
+                promptText,
+                turnAttachments: [],
+                overrideMode: targetMode,
+              });
+            }}
+            onOpenCreateStudio={(tab) => {
+              setNotebookOpen(false);
+              openCreateStudio(tab);
+            }}
+          />
+        )}
+
+        {newsOpen && (
+          <NewsFeedModal
+            open={newsOpen}
+            onClose={() => setNewsOpen(false)}
+            onAnalyzeInChat={(promptText) => {
+              setNewsOpen(false);
+              handleSelectMode('research');
+              executeTurn({
+                promptText,
+                turnAttachments: [],
+                overrideMode: 'research',
+              });
+            }}
+            onDeepResearch={(topic) => {
+              setNewsOpen(false);
+              handleSelectMode('research');
+              executeTurn({
+                promptText: `Run a structured Deep Research briefing with verified facts, background context, and key implications on: ${topic}`,
+                turnAttachments: [],
+                overrideMode: 'research',
+              });
+            }}
+          />
+        )}
+
+        {geminiLabOpen && (
+          <AdvancedGeminiToolsModal
+            open={geminiLabOpen}
+            initialTab={geminiLabTab}
+            onClose={() => setGeminiLabOpen(false)}
+            savedAnswers={savedAnswers}
+            onSendReportToChat={(text) => {
+              setGeminiLabOpen(false);
+              setComposerText(text);
+              setFocusTriggerSignal((n) => n + 1);
+            }}
+          />
+        )}
+
+        {plusBenefitsOpen && (
+          <PlusBenefitsModal
+            open={plusBenefitsOpen}
+            onClose={() => setPlusBenefitsOpen(false)}
+            currentTier={effectiveUserTier}
+            onOpenCustomizer={() => {
+              setSettingsTab('general');
+              setSettingsOpen(true);
+            }}
+            onOpenShop={() => handleOpenShop('store')}
+          />
+        )}
+
+        {tutorialOpen && (
+          <ApexTutorialModal
+            open={tutorialOpen}
+            onClose={(markSeen = true) => {
+              setTutorialOpen(false);
+              if (markSeen) {
+                try {
+                  window.localStorage.setItem('apexnova_tutorial_seen_v1', '1');
+                } catch {
+                  // ignore storage errors
+                }
+              }
+            }}
+            onLaunchTarget={(target: TutorialLaunchTarget) => {
+              setTutorialOpen(false);
+              try {
+                window.localStorage.setItem('apexnova_tutorial_seen_v1', '1');
+              } catch {
+                // ignore
+              }
+              switch (target) {
+                case 'chat':
+                  setFocusTriggerSignal((n) => n + 1);
+                  break;
+                case 'models':
+                  setProviderSelectorOpen(true);
+                  break;
+                case 'code_studio':
+                  setStudioInitialPrompt('');
+                  setStudioOpen(true);
+                  break;
+                case 'music_studio':
+                  openCreateStudio('music');
+                  break;
+                case 'creator_hub':
+                  setCreatorHubOpen(true);
+                  break;
+                case 'notebook':
+                  setNotebookOpen(true);
+                  break;
+                case 'library':
+                  setLibraryOpen(true);
+                  break;
+                case 'news':
+                  setNewsOpen(true);
+                  break;
+                case 'social':
+                  setMultiplayerInitialTab('friends');
+                  setMultiplayerHubOpen(true);
+                  break;
+                case 'workspace':
+                  setGoogleWorkspaceOpen(true);
+                  break;
+                case 'ai_lab':
+                  setGeminiLabTab('nano_banana');
+                  setGeminiLabOpen(true);
+                  break;
+                case 'customize':
+                  setSettingsTab('general');
+                  setSettingsOpen(true);
+                  break;
+                case 'voice':
+                  setConversationalVoiceOpen(true);
+                  break;
+              }
+            }}
+          />
+        )}
+
+        {offlineHubOpen && (
+          <OfflineHubModal
+            open={offlineHubOpen}
+            onClose={() => setOfflineHubOpen(false)}
+            scopeKey={user?.uid || 'guest'}
+            isOffline={effectiveOffline}
+            onSyncNow={handleFlushOfflineQueue}
+            onSelectConversation={(convId) => {
+              void handleSelectConversation(convId);
+              setOfflineHubOpen(false);
+            }}
+            onUseDraftInComposer={(text) => {
+              setComposerText(text);
+              setOfflineHubOpen(false);
+              setFocusTriggerSignal((n) => n + 1);
+            }}
+            onNotify={showToast}
+          />
+        )}
+
+        {gamePilotOpen && (
+          <GamePilotModal
+            open={gamePilotOpen}
+            isDark={isDark}
+            onClose={() => setGamePilotOpen(false)}
+            user={user}
+            idToken={activeIdToken}
+            onOpenShop={(tab) => handleOpenShop(tab || 'store')}
+            onRequestSignIn={handleOpenSignInModal}
+            onRefreshSubscription={async () => {
+              if (!user) return;
+              const token = await user.getIdToken();
+              const [ent, serverSub] = await Promise.all([
+                fetchVerifiedPlayEntitlement(token).catch(() => null),
+                fetchMyServerSubscription(token).catch(() => null),
+              ]);
+              setPlayEntitlement(ent);
+              setServerSubscription(serverSub);
             }}
             onNotify={showToast}
           />

@@ -11,15 +11,20 @@ import {
   FileText,
   Gauge,
   Globe,
+  HelpCircle,
+  Image as ImageIcon,
   IndianRupee,
   Info,
   KeyRound,
   Loader2,
+  Lock,
   LogIn,
   LogOut,
   Mail,
   MapPin,
   Moon,
+  Music,
+  Palette,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -31,12 +36,24 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Upload,
   UserCircle2,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from 'lucide-react';
 import { playUiSound, useSoundMuted } from '../lib/soundEffects';
+import {
+  AMBIENT_TRACKS,
+  isAmbientTrackUnlocked,
+  setAmbientMusicEnabled,
+  setAmbientMusicTrack,
+  setAmbientMusicVolume,
+  startAmbientMusic,
+  stopAmbientMusic,
+  useAmbientMusicSettings,
+} from '../lib/ambientMusic';
 import {
   enablePhonePushNotifications,
   getPushSupportStatus,
@@ -53,6 +70,7 @@ import {
   VOICE_PLAYBACK_SPEEDS,
   type AIPersonality,
   type AutoThemeSchedule,
+  type EntitlementTier,
   type ExperiencePreferences,
   type FontScaleId,
   type InterfaceDensity,
@@ -83,6 +101,13 @@ import {
   getPrivacyPolicyUrl,
   getTermsOfServiceUrl,
 } from '../lib/playStoreCompliance';
+import {
+  ACCENT_SWATCHES,
+  APP_ICON_STYLES,
+  WALLPAPER_PRESETS,
+  compressWallpaperImageFile,
+  isValidHexColor,
+} from '../lib/themeCustomizer';
 
 interface SettingsModalProps {
   open: boolean;
@@ -131,6 +156,10 @@ interface SettingsModalProps {
   onOpenPlayStoreSelfTest?: () => void;
   onOpenWebsite?: () => void;
   onOpenGoogleWorkspace?: () => void;
+  onOpenPlusBenefits?: () => void;
+  onOpenShop?: (initialTab?: 'store' | 'compare' | 'plan') => void;
+  onOpenHelpCenter?: () => void;
+  userTier?: EntitlementTier;
   isOffline?: boolean;
 }
 
@@ -198,6 +227,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenPlayStoreSelfTest,
   onOpenWebsite,
   onOpenGoogleWorkspace,
+  onOpenPlusBenefits,
+  onOpenShop,
+  onOpenHelpCenter,
+  userTier = 'free',
   isOffline = false,
 }) => {
   const [tab, setTab] = useState<'general' | 'memory' | 'models' | 'voice' | 'financials'>(initialTab);
@@ -212,9 +245,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [sunLocationError, setSunLocationError] = useState<string | null>(null);
   const [testingVoiceSpeed, setTestingVoiceSpeed] = useState(false);
   const [soundsMuted, setSoundsMuted] = useSoundMuted();
+  const ambientMusic = useAmbientMusicSettings();
+  const [ambientTrackNotice, setAmbientTrackNotice] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [pushPerm, setPushPerm] = useState<'granted' | 'denied' | 'default' | 'unsupported'>('default');
+  const [wallpaperBusy, setWallpaperBusy] = useState(false);
+  const [wallpaperError, setWallpaperError] = useState<string | null>(null);
+  const [customHexDraft, setCustomHexDraft] = useState(experiencePrefs.customAccentHex || '#2E7BFF');
+  const [dictTermDraft, setDictTermDraft] = useState('');
 
   React.useEffect(() => {
     if (open) {
@@ -223,9 +262,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setEditingMemoryId(null);
       setSunLocationError(null);
       setPushStatusMsg(null);
+      setWallpaperError(null);
+      setCustomHexDraft(experiencePrefs.customAccentHex || '#2E7BFF');
       setPushPerm(getPushSupportStatus().permission);
     }
-  }, [open, initialTab]);
+  }, [open, initialTab, experiencePrefs.customAccentHex]);
 
   const update = (patch: Partial<UserSettings>) => {
     onUpdateSettings({ ...settings, ...patch });
@@ -675,6 +716,279 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Wallpaper Studio, Make Your Own Color & Custom App Icon */}
+              <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50/75 dark:bg-[#0E162B] p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                      <Palette className="w-4 h-4 text-[#2E7BFF]" />
+                      <span>Wallpaper Studio, Custom Color &amp; App Icon</span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-0.5">
+                      Upload your own photo wallpaper, pick or dial any custom RGB/Hex accent color, and style your app icon.
+                    </p>
+                  </div>
+                  {onOpenPlusBenefits && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPlusBenefits();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/25 transition"
+                    >
+                      Explore Plus Benefits
+                    </button>
+                  )}
+                </div>
+
+                {/* Chat Wallpaper Presets + Custom Photo Upload */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600 dark:text-[#9AA9C6] flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                      <span>Chat &amp; Social Wallpaper</span>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-[11px] font-semibold cursor-pointer">
+                        {wallpaperBusy ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Upload className="w-3 h-3" />
+                        )}
+                        <span>Upload Photo</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            setWallpaperBusy(true);
+                            setWallpaperError(null);
+                            try {
+                              const dataUrl = await compressWallpaperImageFile(f);
+                              updateExp({
+                                chatWallpaperPreset: 'custom_upload',
+                                chatWallpaperCustomDataUrl: dataUrl,
+                              });
+                            } catch (err) {
+                              setWallpaperError(
+                                err instanceof Error ? err.message : 'Could not process wallpaper image.'
+                              );
+                            } finally {
+                              setWallpaperBusy(false);
+                            }
+                          }}
+                        />
+                      </label>
+                      {(experiencePrefs.chatWallpaperCustomDataUrl ||
+                        (experiencePrefs.chatWallpaperPreset &&
+                          experiencePrefs.chatWallpaperPreset !== 'none')) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateExp({
+                              chatWallpaperPreset: 'none',
+                              chatWallpaperCustomDataUrl: '',
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#243459] text-[11px] font-medium text-slate-600 dark:text-[#94A6C9] hover:text-red-500"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {wallpaperError && (
+                    <div className="text-xs text-red-500">{wallpaperError}</div>
+                  )}
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {WALLPAPER_PRESETS.map((wp) => {
+                      const active =
+                        !experiencePrefs.chatWallpaperCustomDataUrl &&
+                        (experiencePrefs.chatWallpaperPreset || 'none') === wp.id;
+                      return (
+                        <button
+                          key={wp.id}
+                          type="button"
+                          onClick={() =>
+                            updateExp({
+                              chatWallpaperPreset: wp.id,
+                              chatWallpaperCustomDataUrl: '',
+                            })
+                          }
+                          className={`p-2 rounded-xl border text-left transition ${
+                            active
+                              ? 'border-[#2E7BFF] ring-1 ring-[#2E7BFF] bg-[#2E7BFF]/10'
+                              : 'border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF]/50'
+                          }`}
+                        >
+                          <div
+                            className="h-8 w-full rounded-lg border border-white/15 mb-1.5"
+                            style={{ background: wp.previewCss }}
+                          />
+                          <div className="text-[11px] font-semibold truncate">{wp.label}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {experiencePrefs.chatWallpaperCustomDataUrl && (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-[#2E7BFF]/40 bg-[#2E7BFF]/10 p-2 text-xs">
+                      <img
+                        src={experiencePrefs.chatWallpaperCustomDataUrl}
+                        alt="Custom wallpaper preview"
+                        className="w-10 h-10 rounded-lg object-cover border border-white/20 shrink-0"
+                      />
+                      <span className="font-medium text-slate-800 dark:text-white truncate">
+                        Custom photo wallpaper active across Chat &amp; Social rooms
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Make Your Own Color (Accent Color Picker + Swatches) */}
+                <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-[#1A2542]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600 dark:text-[#9AA9C6]">
+                      Make Your Own Accent Color (Applies App-Wide)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        aria-label="Pick custom accent color"
+                        value={isValidHexColor(customHexDraft) ? customHexDraft : '#2E7BFF'}
+                        onChange={(e) => {
+                          const hex = e.target.value.toUpperCase();
+                          setCustomHexDraft(hex);
+                          updateExp({ customAccentHex: hex });
+                        }}
+                        className="w-8 h-8 rounded-lg border border-slate-300 dark:border-[#253763] bg-transparent cursor-pointer p-0.5"
+                      />
+                      <input
+                        type="text"
+                        value={customHexDraft}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCustomHexDraft(val);
+                          if (isValidHexColor(val)) {
+                            updateExp({ customAccentHex: val.toUpperCase() });
+                          }
+                        }}
+                        maxLength={7}
+                        placeholder="#2E7BFF"
+                        className="w-24 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#090F1E] text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ACCENT_SWATCHES.map((sw) => {
+                      const active =
+                        (experiencePrefs.customAccentHex || '#2E7BFF').toUpperCase() ===
+                        sw.hex.toUpperCase();
+                      return (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          onClick={() => {
+                            setCustomHexDraft(sw.hex);
+                            updateExp({ customAccentHex: sw.hex });
+                          }}
+                          title={sw.name}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
+                            active
+                              ? 'border-[#2E7BFF] bg-[#2E7BFF]/15 text-slate-900 dark:text-white'
+                              : 'border-slate-200 dark:border-[#1E2B4A] text-slate-600 dark:text-[#94A6C9] hover:border-[#2E7BFF]/50'
+                          }`}
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-white/30"
+                            style={{ backgroundColor: sw.hex }}
+                          />
+                          <span>{sw.name.replace(' (Default)', '')}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Custom App Icon Selector */}
+                <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-[#1A2542]">
+                  <span className="text-xs font-medium text-slate-600 dark:text-[#9AA9C6]">
+                    Custom App Icon Style
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {APP_ICON_STYLES.map((ic) => {
+                      const active = (experiencePrefs.appIconStyle || 'default') === ic.id;
+                      return (
+                        <button
+                          key={ic.id}
+                          type="button"
+                          onClick={() => updateExp({ appIconStyle: ic.id })}
+                          className={`p-2.5 rounded-xl border flex items-center gap-2.5 text-left transition ${
+                            active
+                              ? 'border-[#2E7BFF] bg-[#2E7BFF]/10'
+                              : 'border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF]/50'
+                          }`}
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-xl bg-gradient-to-br ${ic.gradient} flex items-center justify-center text-white text-xs font-black shrink-0 shadow`}
+                          >
+                            A
+                          </span>
+                          <span className="text-xs font-semibold truncate">{ic.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Subtle Background Music Shortcut in General */}
+              <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50/75 dark:bg-[#0E162B] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-violet-500/15 text-violet-500 flex items-center justify-center shrink-0">
+                    <Music className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                      Subtle Background Music
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-0.5">
+                      {ambientMusic.enabled
+                        ? `Playing "${AMBIENT_TRACKS.find((t) => t.id === ambientMusic.trackId)?.name || 'Studio Drift'}" · Ducks automatically during voice`
+                        : 'Optional calm studio ambiance — turn on or off anytime'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setTab('voice')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#243459] text-[11px] font-semibold text-slate-600 dark:text-[#9AA9C6] hover:border-[#2E7BFF]"
+                  >
+                    Change Track
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={ambientMusic.enabled}
+                    aria-label="Toggle Subtle Background Music"
+                    onClick={() => setAmbientMusicEnabled(!ambientMusic.enabled)}
+                    className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                      ambientMusic.enabled ? 'bg-[#2E7BFF]' : 'bg-slate-300 dark:bg-[#233154]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                        ambientMusic.enabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
                 </div>
               </div>
 
@@ -1253,6 +1567,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   )}
 
+                  {onOpenHelpCenter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenHelpCenter();
+                      }}
+                      className="w-full min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 text-left text-xs sm:text-sm font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100/80 dark:hover:bg-[#141F3A] transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <HelpCircle className="w-4 h-4 text-[#2E7BFF] shrink-0" />
+                        <span className="truncate">Help Center, Guides &amp; External Storage Status</span>
+                      </span>
+                    </button>
+                  )}
+
                   <a
                     href={PLAY_STORE_CONTACT_MAILTO}
                     className="w-full min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-medium text-slate-700 dark:text-[#DCE5F5] hover:bg-slate-100/80 dark:hover:bg-[#141F3A] transition-colors"
@@ -1742,7 +2072,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => {
                       const nextMuted = !soundsMuted;
                       setSoundsMuted(nextMuted);
-                      if (!nextMuted) {
+                      if (nextMuted) {
+                        stopAmbientMusic();
+                      } else {
+                        if (ambientMusic.enabled) startAmbientMusic();
                         window.setTimeout(() => playUiSound('success'), 30);
                       }
                     }}
@@ -1755,6 +2088,138 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {soundsMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                     <span>{soundsMuted ? 'Muted — Tap to Unmute' : 'Sounds On — Tap to Mute'}</span>
                   </button>
+                </div>
+              </div>
+
+              {/* Subtle Background Music & Subscription Soundscapes */}
+              <div className="rounded-xl border border-violet-500/30 bg-gradient-to-br from-violet-500/8 via-transparent to-[#2E7BFF]/8 p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-500 flex items-center justify-center shrink-0">
+                      <Music className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                        <span>Subtle Background Music</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-600 dark:text-violet-300">
+                          {ambientMusic.enabled ? (soundsMuted ? 'Paused (Muted)' : 'Playing') : 'Off'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600 dark:text-[#8E9FBE] mt-0.5">
+                        Ultra-gentle ambient studio soundscapes (zero download bloat). Automatically softens during TTS &amp; Voice Talk.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={ambientMusic.enabled}
+                    onClick={() => {
+                      setAmbientTrackNotice(null);
+                      setAmbientMusicEnabled(!ambientMusic.enabled);
+                    }}
+                    className={`min-h-[38px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+                      ambientMusic.enabled
+                        ? 'bg-violet-600 hover:bg-violet-500 text-white'
+                        : 'border border-slate-300 dark:border-[#243459] text-slate-700 dark:text-[#DCE5F5] hover:border-violet-500'
+                    }`}
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                    <span>{ambientMusic.enabled ? 'Music On · Turn Off' : 'Music Off · Turn On'}</span>
+                  </button>
+                </div>
+
+                {/* Subtle Volume Slider */}
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-[#9AA9C6] w-24 shrink-0">
+                    Level ({Math.round(ambientMusic.volume * 100)}%)
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(ambientMusic.volume * 100)}
+                    aria-label="Background music volume"
+                    onChange={(e) => setAmbientMusicVolume(Number(e.target.value) / 100)}
+                    className="flex-1 accent-violet-500 cursor-pointer"
+                  />
+                </div>
+
+                {/* Track Picker (Free + Paid Subscription Soundscapes) */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 dark:text-[#8E9FBE]">
+                    <span>Select Soundtrack ({userTier.toUpperCase()} Tier)</span>
+                    {onOpenShop && userTier === 'free' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenShop('store')}
+                        className="text-[#2E7BFF] hover:underline font-bold"
+                      >
+                        Unlock all tracks in Shop →
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {AMBIENT_TRACKS.map((track) => {
+                      const unlocked = isAmbientTrackUnlocked(track.id, userTier);
+                      const selected = ambientMusic.trackId === track.id;
+                      return (
+                        <button
+                          key={track.id}
+                          type="button"
+                          onClick={() => {
+                            const res = setAmbientMusicTrack(track.id, userTier);
+                            if (!res.ok) {
+                              setAmbientTrackNotice(res.reason || 'Subscription required for this soundtrack.');
+                            } else {
+                              setAmbientTrackNotice(null);
+                              if (!ambientMusic.enabled) setAmbientMusicEnabled(true);
+                            }
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition-colors ${
+                            selected
+                              ? 'border-violet-500 bg-violet-500/12'
+                              : unlocked
+                              ? 'border-slate-200 dark:border-[#1E2B4A] hover:border-violet-400/60 bg-white/70 dark:bg-[#0B1224]'
+                              : 'border-slate-200/70 dark:border-[#19233D] bg-slate-100/70 dark:bg-[#090F1E]/70 opacity-85'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                              {!unlocked && <Lock className="w-3 h-3 text-amber-500 shrink-0" />}
+                              <span>{track.name}</span>
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                unlocked
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                              }`}
+                            >
+                              {track.tempoLabel}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-0.5 line-clamp-1">
+                            {track.subtitle}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {ambientTrackNotice && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                      <span>{ambientTrackNotice}</span>
+                      {onOpenShop && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenShop('store')}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold shrink-0"
+                        >
+                          Open Shop
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1964,6 +2429,155 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Global chat shortcuts: <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-[#17233E] font-mono text-[10px] text-slate-800 dark:text-white">Alt+M</kbd> toggle mic ·{' '}
                     <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-[#17233E] font-mono text-[10px] text-slate-800 dark:text-white">Alt+P</kbd> pause/resume audio
                   </span>
+                </div>
+              </div>
+
+              {/* Smart Voice Cleanup (Wispr-Flow Style) + Personal Dictionary + Privacy Lock */}
+              <div className="rounded-xl border border-slate-200 dark:border-[#1C2742] bg-slate-50/70 dark:bg-[#0E162B] p-4 space-y-3.5">
+                <div>
+                  <div className="text-sm font-medium flex items-center gap-1.5">
+                    <Wand2 className="w-4 h-4 text-[#2E7BFF]" />
+                    <span>Smart Voice Cleanup &amp; Personal Dictionary</span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-[#8E9FBE] mt-0.5">
+                    Removes speech fillers (&ldquo;um&rdquo;, &ldquo;uh&rdquo;), resolves spoken self-corrections (&ldquo;wait no make that…&rdquo;), and enforces your custom vocabulary casing.
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'smart_cleanup' as const,
+                        title: 'Smart Cleanup',
+                        desc: 'Polished punctuation & zero fillers',
+                      },
+                      {
+                        id: 'verbatim' as const,
+                        title: 'Verbatim Raw',
+                        desc: 'Exact word-for-word transcript',
+                      },
+                    ] as const
+                  ).map((m) => {
+                    const active = (experiencePrefs.voiceCleanupMode || 'smart_cleanup') === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => updateExp({ voiceCleanupMode: m.id })}
+                        className={`p-2.5 rounded-xl border text-left transition ${
+                          active
+                            ? 'border-[#2E7BFF] bg-[#2E7BFF]/12'
+                            : 'border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1224]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{m.title}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">{m.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Sensitive Field Privacy Lock */}
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Sensitive Field Dictation Lock</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE]">
+                      Pause voice dictation if a password, PIN, or API key input is focused.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={experiencePrefs.voiceSensitiveLock !== false}
+                    onClick={() =>
+                      updateExp({ voiceSensitiveLock: experiencePrefs.voiceSensitiveLock === false })
+                    }
+                    className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                      experiencePrefs.voiceSensitiveLock !== false
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-[#233154]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                        experiencePrefs.voiceSensitiveLock !== false ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Personal Dictionary Tags */}
+                <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-[#1A2540]">
+                  <div className="text-xs font-medium text-slate-600 dark:text-[#9AA9C6]">
+                    Personal Dictionary ({(experiencePrefs.voicePersonalDictionary || []).length})
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={dictTermDraft}
+                      onChange={(e) => setDictTermDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const t = dictTermDraft.trim();
+                          if (!t) return;
+                          const curr = experiencePrefs.voicePersonalDictionary || [];
+                          if (!curr.some((x) => x.toLowerCase() === t.toLowerCase())) {
+                            updateExp({ voicePersonalDictionary: [...curr, t].slice(0, 50) });
+                          }
+                          setDictTermDraft('');
+                        }
+                      }}
+                      placeholder="Add name, brand, or jargon (e.g., ApexNova, Khamesra)…"
+                      className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#090F1E] text-xs focus:outline-none focus:border-[#2E7BFF]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const t = dictTermDraft.trim();
+                        if (!t) return;
+                        const curr = experiencePrefs.voicePersonalDictionary || [];
+                        if (!curr.some((x) => x.toLowerCase() === t.toLowerCase())) {
+                          updateExp({ voicePersonalDictionary: [...curr, t].slice(0, 50) });
+                        }
+                        setDictTermDraft('');
+                      }}
+                      className="px-3 h-9 rounded-xl bg-[#2E7BFF] text-white text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                  {(experiencePrefs.voicePersonalDictionary || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(experiencePrefs.voicePersonalDictionary || []).map((term) => (
+                        <span
+                          key={term}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2E7BFF]/12 border border-[#2E7BFF]/30 text-xs font-medium text-[#1D64E8] dark:text-[#86B6FF]"
+                        >
+                          <span>{term}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateExp({
+                                voicePersonalDictionary: (
+                                  experiencePrefs.voicePersonalDictionary || []
+                                ).filter((x) => x !== term),
+                              })
+                            }
+                            className="hover:text-red-500"
+                            aria-label={`Remove ${term}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -2589,9 +2589,10 @@ test('Stage 25 [Studio UX, Offline Workspace, Universal Localhost/Static, Restar
   assert.ok(apiBaseSrc.includes('RUNTIME_API_BASE_STORAGE_KEY'));
   assert.ok(apiBaseSrc.includes("host === '0.0.0.0'"));
 
-  // 7. ApexNova Max 2 is Overpowered (flagship routing + HIGH thinking + 18-turn context)
+  // 7. ApexNova Max 2 is Overpowered (flagship routing + HIGH thinking + unified OpenRouter/Core overdrive)
   const providerSrc = fs.readFileSync(path.join(ROOT, 'server/providers/geminiProvider.ts'), 'utf8');
-  assert.ok(providerSrc.includes("speedLabel: 'OVERPOWERED'"));
+  const openRouterSrc = fs.readFileSync(path.join(ROOT, 'server/providers/openRouterProvider.ts'), 'utf8');
+  assert.ok(openRouterSrc.includes("speedLabel: isOwnerOnly\n      ? 'OVERPOWERED'") || providerSrc.includes("speedLabel: 'OVERPOWERED'"));
   assert.ok(providerSrc.includes('const isMax2Overpowered ='));
   assert.ok(providerSrc.includes('APEXNOVA MAX 2 — OVERPOWERED FOUNDER EDITION'));
 });
@@ -3865,12 +3866,12 @@ test('Stage 40 — Google Play Billing Only, Guest AI Failover & Vercel API, All
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
   assert.ok(appSrc.includes('GoogleWorkspaceHubModal'), 'App.tsx must mount GoogleWorkspaceHubModal');
 
-  // 5. Updated 100% Honest Terms of Service & Privacy Policy (v2026-12-10+)
+  // 5. Updated 100% Honest Terms of Service & Privacy Policy (v2026-12-16+)
   const typesSrc = fs.readFileSync(path.join(ROOT, 'src/types/apex.ts'), 'utf8');
-  assert.ok(typesSrc.includes("TERMS_VERSION = '2026-12-10'"), 'TERMS_VERSION must be updated to 2026-12-10');
+  assert.ok(typesSrc.includes("TERMS_VERSION = '2026-12-16'"), 'TERMS_VERSION must be updated to 2026-12-16');
 
   const legalSrc = fs.readFileSync(path.join(ROOT, 'src/lib/legalDocuments.ts'), 'utf8');
-  assert.ok(legalSrc.includes('December 10, 2026'), 'legalDocuments.ts must reflect December 10, 2026 effective date');
+  assert.ok(legalSrc.includes('December 16, 2026'), 'legalDocuments.ts must reflect December 16, 2026 effective date');
   assert.ok(legalSrc.includes('Google API Services User Data Policy'), 'Privacy Policy must include Google Limited Use disclosure');
   assert.ok(legalSrc.includes('Google Classroom') && legalSrc.includes('Google Picker'), 'Privacy Policy must list all 14 Google Workspace apps');
   assert.ok(legalSrc.includes('Lyria 3') && legalSrc.includes('PERSONAL, NON-COMMERCIAL USE ONLY'), 'Terms must disclose Lyria 3 Personal vs Sovereign Max Commercial song license');
@@ -3993,4 +3994,255 @@ test('Stage 41 [OpenRouter-First Architecture]: Primary OpenRouter routing, stri
   assert.ok(legalSrc.includes('x-user-openrouter-key'));
   assert.ok(legalSrc.includes('Separate Per-Provider Daily Quotas'));
 });
+
+// ============================================================================
+// STAGE 42: DEDUPLICATED MAX AUTO-SWITCH, SMART VOICE CLEANUP, NEWS & VIDEO ROUTES
+// ============================================================================
+test('Stage 42 [Max Deduplication, Voice Cleanup, News & Video Promote]: Single Max/Max 2 entries, legacy normalization, voice transcript cleanup, and suite endpoints', async () => {
+  // 1. Strictly ONE ApexNova Max (and NO duplicate Max 2 in public catalog; Founder-only in owner catalog)
+  const orCat = await fetchJson('/api/openrouter/models');
+  assert.equal(orCat.status, 200);
+  const publicMaxMatches = orCat.json.models.filter(
+    (m) => m.id === 'apexnova/max' || m.id === 'apexnova-max' || /^apexnova max$/i.test(m.shortLabel || m.name || '')
+  );
+  assert.equal(publicMaxMatches.length, 1, 'Catalog must expose strictly ONE ApexNova Max model');
+  assert.equal(publicMaxMatches[0].id, 'apexnova/max');
+
+  const leakedMax2 = orCat.json.models.filter(
+    (m) => m.id === 'apexnova/max-2' || m.id === 'apexnova-max-2'
+  );
+  assert.equal(leakedMax2.length, 0, 'Founder-only ApexNova Max 2 must not appear in unauthenticated OpenRouter catalog');
+
+  const modelsRes = await fetchJson('/api/models');
+  assert.equal(modelsRes.status, 200);
+  const legacyMaxDuplicates = (modelsRes.json.models || []).filter(
+    (m) => m.id === 'apexnova-max' || m.id === 'apexnova-max-2'
+  );
+  assert.equal(legacyMaxDuplicates.length, 0, 'Duplicate legacy apexnova-max / apexnova-max-2 entries must not exist');
+
+  // Verify pricing & web search capability metadata fields on live OpenRouter catalog models
+  const sampleOr = orCat.json.models.find((m) => typeof m.supportsWebSearch === 'boolean');
+  assert.ok(sampleOr, 'OpenRouter catalog entries must include supportsWebSearch capability metadata');
+
+  // 2. Legacy Max IDs normalize cleanly in routeTaskToOptimalModel
+  const { routeTaskToOptimalModel } = await import(path.join(ROOT, 'server/modelRouter.ts'));
+  const maxRoute = routeTaskToOptimalModel({
+    message: 'Analyze distributed consensus algorithms',
+    requestedModel: 'apexnova-max',
+    preferredProvider: 'openrouter',
+    serverOpenRouterConfigured: true,
+  });
+  assert.equal(maxRoute.provider, 'openrouter');
+  assert.equal(maxRoute.model, 'apexnova/max');
+
+  const max2Route = routeTaskToOptimalModel({
+    message: 'Design secure database architecture',
+    requestedModel: 'apexnova-max-2',
+    preferredProvider: 'openrouter',
+    serverOpenRouterConfigured: true,
+    isOwner: true,
+  });
+  assert.equal(max2Route.provider, 'openrouter');
+  assert.equal(max2Route.model, 'apexnova/max-2');
+
+  // 3. Smart Voice Cleanup: removes fillers, resolves self-corrections & respects Personal Dictionary
+  const { cleanSpokenTranscript } = await import(path.join(ROOT, 'src/lib/voiceCleanup.ts'));
+  const cleaned = cleanSpokenTranscript(
+    'um let us meet at 5 wait no 6 pm to review apexnova ai and openrouter',
+    {
+      mode: 'smart_cleanup',
+      personalDictionary: ['ApexNova AI', 'OpenRouter'],
+    }
+  );
+  assert.equal(cleaned.changed, true);
+  assert.equal(cleaned.cleaned.toLowerCase().includes('um '), false);
+  assert.ok(cleaned.cleaned.includes('6 pm'));
+  assert.ok(cleaned.cleaned.includes('ApexNova AI'));
+  assert.ok(cleaned.cleaned.includes('OpenRouter'));
+
+  const verbatim = cleanSpokenTranscript('um testing raw verbatim', { mode: 'verbatim' });
+  assert.equal(verbatim.changed, false);
+  assert.equal(verbatim.cleaned, 'um testing raw verbatim');
+
+  // 4. Creator video promote endpoint rejects unauthenticated callers cleanly
+  const promoteNoAuth = await fetchJson('/api/creator/creations/fake_vid_id/promote', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ planId: 'boost_24h', durationHours: 24 }),
+  });
+  assert.equal(promoteNoAuth.status, 401);
+
+  // 5. All new suite modules exist
+  for (const rel of [
+    'src/components/ApexTutorialModal.tsx',
+    'src/components/NewsFeedModal.tsx',
+    'src/components/LibraryStudioView.tsx',
+    'src/components/NotebookStudioModal.tsx',
+    'src/components/AdvancedGeminiToolsModal.tsx',
+    'src/components/PlusBenefitsModal.tsx',
+    'src/lib/themeCustomizer.ts',
+    'src/lib/voiceCleanup.ts',
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Expected new module missing: ${rel}`);
+  }
+});
+
+// ============================================================================
+// STAGE 43: SECURITY HARDENING PoCs, OPTIONAL TUTORIAL, AMBIENT MUSIC & OFFLINE VAULT
+// ============================================================================
+test('Stage 43 [Security PoCs & Core Upgrades]: VM sandbox blocks host prototype escape, runaway loops timeout, tutorial is optional & ambient music + offline vault exist', async () => {
+  const { executeCodeInIsolatedSandbox } = await import(path.join(ROOT, 'server/codeSandbox.ts'));
+
+  // PoC 1: Attempt prototype-chain / Function constructor escape to access host process.env
+  const pocEscape = executeCodeInIsolatedSandbox({
+    files: [
+      {
+        path: 'escape.js',
+        content: `
+          const leaks = [];
+          try { leaks.push(this.constructor.constructor('return typeof process')()); } catch (e) { leaks.push('blocked1'); }
+          try { leaks.push(assert.ok.constructor.constructor('return process.env')()); } catch (e) { leaks.push('blocked2'); }
+          try { throw new Error('x'); } catch (err) {
+            try { leaks.push(err.constructor.constructor('return typeof process')()); } catch (e2) { leaks.push('blocked3'); }
+          }
+          console.log(JSON.stringify(leaks));
+        `,
+      },
+    ],
+    entryFile: 'escape.js',
+  });
+  const combinedOut = [...pocEscape.stdout, ...pocEscape.stderr, pocEscape.error || ''].join('\n');
+  assert.equal(pocEscape.stdout.some((line) => line.includes('"object"') && !line.includes('blocked')), false);
+  assert.equal(/MY_OPENROUTER_API_KEY|SESSION_SECRET|firebase/i.test(combinedOut), false);
+
+  // PoC 2: Attempt runaway infinite loop DoS -> must terminate cleanly within timeout
+  const pocTimeout = executeCodeInIsolatedSandbox({
+    files: [{ path: 'loop.js', content: 'while (true) {}' }],
+    entryFile: 'loop.js',
+    timeoutMs: 300,
+  });
+  assert.equal(pocTimeout.ok, false);
+  assert.ok(
+    pocTimeout.securityBlocks.some((s) => /timeout/i.test(s)) || /timed out/i.test(pocTimeout.error || ''),
+    'Infinite loop inside VM sandbox must be terminated by timeout'
+  );
+
+  // Verify Optional Tutorial (Splash does not force-open setTutorialOpen(true))
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  const splashBlock = appSrc.match(/const handleCompleteSplash[\s\S]{0,600}/)?.[0] || '';
+  assert.equal(splashBlock.includes('setTutorialOpen(true)'), false, 'Tutorial must remain optional on boot');
+
+  // Verify Subtle Background Music module & Settings integration + AI Overview CSS effects
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/lib/ambientMusic.ts')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/lib/offlineVault.ts')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/OfflineHubModal.tsx')));
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
+  assert.ok(cssSrc.includes('.apex-star-spin') && cssSrc.includes('.apex-entity-highlight'));
+});
+
+// ============================================================================
+// STAGE 44: APEXNOVA GAMEPILOT — PREMIUM SUBSCRIPTION GATE, ADAPTERS & FAIR PLAY
+// ============================================================================
+test('Stage 44 [ApexNova GamePilot]: Backend enforces paid subscription gate, real game telemetry adapters, fair-play guard & automation approval/stop', async () => {
+  // 1. Public catalog endpoint reports tagline & free caller is NOT entitled
+  const catRes = await fetchJson('/api/gamepilot/catalog');
+  assert.equal(catRes.status, 200);
+  assert.equal(catRes.json?.ok, true);
+  assert.equal(catRes.json?.tagline, 'Your AI. Your Game. Your Winning Strategy.');
+  assert.equal(catRes.json?.access?.entitled, false);
+  assert.ok(Array.isArray(catRes.json?.catalog) && catRes.json.catalog.length >= 5);
+  assert.ok(Array.isArray(catRes.json?.modes) && catRes.json.modes.length === 5);
+
+  // 2. Protected GamePilot routes reject unauthenticated/forged tokens on backend
+  const sessNoAuth = await fetchJson('/api/gamepilot/session');
+  assert.equal(sessNoAuth.status, 401);
+
+  const connectForged = await fetchJson('/api/gamepilot/connect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer forged.jwt.token' },
+    body: JSON.stringify({ gameId: 'chess' }),
+  });
+  assert.ok(connectForged.status === 401 || connectForged.status === 403);
+
+  const analyzeNoAuth = await fetchJson('/api/gamepilot/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gameId: 'chess', mode: 'victory_coach', prompt: 'Best move?' }),
+  });
+  assert.equal(analyzeNoAuth.status, 401);
+
+  const gsiInvalid = await fetchJson('/api/gamepilot/telemetry/gsi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid: 'fake_user', token: 'wrong_token', hero: { name: 'juggernaut' } }),
+  });
+  assert.equal(gsiInvalid.status, 401);
+
+  // 3. Subscription entitlement engine enforces expiry & revocation cleanly
+  const {
+    grantOrUpdateUserSubscription,
+    revokeUserSubscription,
+    getEffectiveUserSubscription,
+  } = await import(path.join(ROOT, 'server/ownerBackendStore.ts'));
+  const gpTestUid = 'gamepilot_test_uid_stage44';
+  const gpActive = grantOrUpdateUserSubscription({
+    uid: gpTestUid,
+    email: 'gp_tester@example.com',
+    tier: 'plus',
+    durationDays: 30,
+    grantedBy: 'test_runner',
+    planName: 'ApexNova Plus',
+  });
+  assert.equal(gpActive.tier, 'plus');
+  assert.equal(getEffectiveUserSubscription({ uid: gpTestUid }).isActive, true);
+
+  revokeUserSubscription({ keyOrUidOrEmail: gpTestUid, revokedBy: 'test_runner' });
+  const gpRevoked = getEffectiveUserSubscription({ uid: gpTestUid });
+  assert.equal(gpRevoked.isActive, false);
+  assert.equal(gpRevoked.tier, 'free');
+
+  // 4. Service adapters, fair-play guard, practice history & automation emergency stop
+  const gpSvc = await import(path.join(ROOT, 'server/gamePilotService.ts'));
+  assert.equal(gpSvc.assertFairPlaySafePrompt('Recommend best dragon setup').safe, true);
+  assert.equal(gpSvc.assertFairPlaySafePrompt('Write a vanguard bypass aimbot').safe, false);
+
+  const normChess = await gpSvc.normalizeAndStoreTelemetry({
+    uid: gpTestUid,
+    gameId: 'chess',
+    payload: { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3' },
+  });
+  assert.equal(normChess.gameId, 'chess');
+  assert.equal(normChess.chessEval?.sideToMove, 'Black');
+
+  assert.throws(
+    () => gpSvc.createAutomationPlanForGame({ uid: gpTestUid, gameId: 'lol', goal: 'Auto combo' }),
+    /fair-play/i
+  );
+
+  const plan = gpSvc.createAutomationPlanForGame({
+    uid: gpTestUid,
+    gameId: 'chess',
+    goal: 'Study opening trap',
+  });
+  assert.equal(plan.status, 'awaiting_approval');
+  const stopped = gpSvc.updateAutomationPlanStepOrStop({
+    uid: gpTestUid,
+    action: 'emergency_stop',
+  });
+  assert.equal(stopped?.status, 'emergency_stopped');
+
+  const pr = gpSvc.recordPracticeSessionEntry({
+    uid: gpTestUid,
+    gameId: 'chess',
+    drillTopic: 'Tactical Fork Drill',
+    score: 91,
+    strengths: 'Spotted knight fork quickly',
+    focusNext: 'Check back-rank weaknesses first',
+  });
+  assert.equal(pr.score, 91);
+
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/GamePilotModal.tsx')));
+});
+
+
 

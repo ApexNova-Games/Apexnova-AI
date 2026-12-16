@@ -49,6 +49,7 @@ import {
   fetchPublishedCreationsApi,
   fetchStudioModerationStatusApi,
   flagPublishedCreationApi,
+  promoteCreatorCreation,
   publishCreationApi,
   toggleFollowChannelApi,
   toggleLikeCreationApi,
@@ -60,6 +61,7 @@ import {
   type StudioModerationError,
   type StudioModerationStatus,
 } from '../lib/aiClient';
+import { isGooglePlayBillingEnvironment } from '../lib/playBillingAndAds';
 import { apiUrl } from '../lib/apiBase';
 import { APEX_EASE, MOTION_MODAL_BACKDROP, MOTION_MODAL_PANEL } from './MotionPrimitives';
 import { playUiSound } from '../lib/soundEffects';
@@ -76,6 +78,7 @@ interface CreatorStudioHubProps {
   initialWatchId?: string | null;
   initialChannelHandle?: string | null;
   onConsumedDeepLink?: () => void;
+  onWatchChange?: (videoId: string | null) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -394,6 +397,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   initialWatchId,
   initialChannelHandle,
   onConsumedDeepLink,
+  onWatchChange,
   onNotify,
 }) => {
   const [tab, setTab] = useState<StudioTab>('discover');
@@ -415,6 +419,10 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const [commentInput, setCommentInput] = useState('');
   const [postingComment, setPostingComment] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [promoteItem, setPromoteItem] = useState<PublishedCreationItem | null>(null);
+  const [promoteTier, setPromoteTier] = useState<'boost_starter' | 'boost_pro' | 'boost_viral'>('boost_pro');
+  const [promotePaymentRef, setPromotePaymentRef] = useState('');
+  const [promotingBusy, setPromotingBusy] = useState(false);
 
   // Upload Studio state (YouTube Studio style)
   const [selectedChannelId, setSelectedChannelId] = useState('');
@@ -624,6 +632,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
 
   const handleOpenWatch = async (item: PublishedCreationItem) => {
     setWatchItem(item);
+    onWatchChange?.(item.id);
     playUiSound('click');
     try {
       const fresh = await fetchPublishedCreationByIdApi(item.id);
@@ -634,8 +643,68 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     }
   };
 
+  const handleCloseWatch = () => {
+    setWatchItem(null);
+    onWatchChange?.(null);
+  };
+
+  const handleSubmitPromote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!promoteItem) return;
+    if (!idToken) {
+      onRequireSignIn();
+      return;
+    }
+    const isPlay = isGooglePlayBillingEnvironment();
+    const billingChannel = isPlay ? 'google_play' : 'web_upi';
+    const refText = promotePaymentRef.trim() || (isPlay ? `PLAY-${Date.now()}` : '');
+    if (!refText || refText.length < 6) {
+      onNotify?.('Enter your verified UPI transaction ID / payment reference (min 6 characters).');
+      return;
+    }
+    setPromotingBusy(true);
+    try {
+      const res = await promoteCreatorCreation(idToken, promoteItem.id, {
+        tier: promoteTier,
+        billingChannel,
+        paymentReference: refText,
+      });
+      const isPending = Boolean(res.pendingVerification);
+      const patchPromo = (c: PublishedCreationItem): PublishedCreationItem => {
+        if (c.id !== promoteItem.id) return c;
+        const baseTags = (c.tagsJson || []).filter((t) => !t.startsWith('promo_pending:'));
+        const nextTags = isPending
+          ? Array.from(new Set([...baseTags, `promo_pending:${promoteTier}`]))
+          : Array.from(new Set([...baseTags, 'promoted', `promo:${promoteTier}`]));
+        return {
+          ...c,
+          tagsJson: nextTags,
+          endScreenJson: {
+            ...(c.endScreenJson || { enabled: false, headline: '', ctaLabel: '', ctaUrl: '' }),
+            promotion: res.promotion as Record<string, unknown>,
+          } as PublishedCreationItem['endScreenJson'],
+        };
+      };
+      setCreations((prev) => prev.map(patchPromo));
+      setWatchItem((prev) => (prev ? patchPromo(prev) : null));
+      setPromoteItem(null);
+      setPromotePaymentRef('');
+      playUiSound('success');
+      onNotify?.(
+        res.message ||
+          (isPending
+            ? 'Payment reference submitted and awaiting verification before spotlight goes live.'
+            : 'Creation promoted! It now displays a Promoted spotlight badge across Discover.')
+      );
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Unable to promote creation.');
+    } finally {
+      setPromotingBusy(false);
+    }
+  };
+
   const handleCopyShareLink = async (item: PublishedCreationItem) => {
-    const url = `${window.location.origin}/app?watch=${encodeURIComponent(item.id)}`;
+    const url = `${window.location.origin}/videos/${encodeURIComponent(item.id)}`;
     const ok = await copyTextSafe(url);
     if (ok) {
       setCopiedId(item.id);
@@ -1356,7 +1425,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setWatchItem(null)}
+                        onClick={handleCloseWatch}
                         className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1529] text-xs font-semibold hover:border-[#2E7BFF] transition-colors"
                       >
                         ← Back to Studio
@@ -1364,6 +1433,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         {canManageItem(watchItem) && (
                           <>
+                            <button
+                              type="button"
+                              onClick={() => setPromoteItem(watchItem)}
+                              className="px-3 py-1.5 rounded-xl border border-amber-500/45 bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>{(watchItem.tagsJson || []).includes('promoted') ? 'Promoted' : 'Promote'}</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditModal(watchItem)}
@@ -2532,7 +2609,15 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {creations.map((item) => (
+                        {[...creations]
+                          .sort((a, b) => {
+                            const ap = (a.tagsJson || []).includes('promoted') ? 1 : 0;
+                            const bp = (b.tagsJson || []).includes('promoted') ? 1 : 0;
+                            return bp - ap;
+                          })
+                          .map((item) => {
+                            const isPromoted = (item.tagsJson || []).includes('promoted');
+                            return (
                           <div
                             key={item.id}
                             className="group rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] overflow-hidden hover:border-[#2E7BFF]/60 transition-all flex flex-col shadow-xs hover:shadow-lg"
@@ -2546,6 +2631,11 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                               <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold uppercase tracking-wide backdrop-blur-xs">
                                 {item.kind}
                               </span>
+                              {isPromoted && (
+                                <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shadow">
+                                  Promoted
+                                </span>
+                              )}
                               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors flex items-center justify-center">
                                 <div className="w-11 h-11 rounded-full bg-[#2E7BFF]/90 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100 transition-all shadow-lg">
                                   <Play className="w-5 h-5 fill-current ml-0.5" />
@@ -2587,6 +2677,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                                 <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100 dark:border-[#16213D]">
                                   <button
                                     type="button"
+                                    onClick={() => setPromoteItem(item)}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>{isPromoted ? 'Promoted' : 'Promote'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => openEditModal(item)}
                                     className="px-2.5 py-1 rounded-lg bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#86B6FF] text-[11px] font-semibold inline-flex items-center gap-1"
                                   >
@@ -2605,7 +2703,8 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                               )}
                             </div>
                           </div>
-                        ))}
+                            );
+                          })}
                       </div>
                     )}
                   </div>
@@ -2917,6 +3016,96 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold"
                     >
                       {submittingFlag ? 'Submitting…' : 'Submit Report'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+            {/* ========================================================= */}
+            {/* PROMOTE CREATION MODAL (Play Billing / Web UPI) */}
+            {/* ========================================================= */}
+            {promoteItem && (
+              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/75 p-4">
+                <form
+                  onSubmit={handleSubmitPromote}
+                  className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-bold flex items-center gap-2 text-amber-500">
+                      <Sparkles className="w-4 h-4" />
+                      <span>Promote Video / Creation</span>
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setPromoteItem(null)}
+                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16213D]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-[#9BB0D4]">
+                    Spotlight <strong>{promoteItem.title}</strong> near the top of Discover feeds with a verified Promoted badge.
+                  </p>
+                  <div className="space-y-2">
+                    {[
+                      { id: 'boost_starter', label: 'Starter Spotlight (7 Days)', price: '₹79 / $1' },
+                      { id: 'boost_pro', label: 'Pro Creator Boost (14 Days)', price: '₹199 / $2.50' },
+                      { id: 'boost_viral', label: 'Viral Studio Takeover (30 Days)', price: '₹499 / $6' },
+                    ].map((tier) => (
+                      <label
+                        key={tier.id}
+                        className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer text-xs font-semibold ${
+                          promoteTier === tier.id
+                            ? 'border-amber-500 bg-amber-500/10 text-slate-900 dark:text-white'
+                            : 'border-slate-200 dark:border-[#1E2B4A] text-slate-600 dark:text-[#9BB0D4]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="promoteTier"
+                            checked={promoteTier === tier.id}
+                            onChange={() => setPromoteTier(tier.id as typeof promoteTier)}
+                            className="accent-amber-500"
+                          />
+                          <span>{tier.label}</span>
+                        </span>
+                        <span className="text-amber-600 dark:text-amber-300 font-bold">{tier.price}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {isGooglePlayBillingEnvironment() ? (
+                    <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-200">
+                      Processed natively via <strong>Google Play Billing</strong> on Android. Tap Confirm Promotion to record your Play order token.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold">UPI / Order Payment Reference</label>
+                      <input
+                        type="text"
+                        required
+                        value={promotePaymentRef}
+                        onChange={(e) => setPromotePaymentRef(e.target.value)}
+                        placeholder="Enter verified UPI UTR / Order ID..."
+                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] text-xs"
+                      />
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPromoteItem(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 dark:border-[#243459] text-xs font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={promotingBusy}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      {promotingBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Activate Promotion</span>
                     </button>
                   </div>
                 </form>
