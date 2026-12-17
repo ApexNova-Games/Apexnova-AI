@@ -18,7 +18,7 @@
     return;
   }
   var host = (typeof window !== 'undefined' && window.location && window.location.hostname || '').toLowerCase();
-  var isStaticOnlyHost =
+  var isThirdPartyStaticHost =
     host === 'itch.io' ||
     host.endsWith('.itch.io') ||
     host.endsWith('.itch.zone') ||
@@ -27,5 +27,5 @@
     host.endsWith('.pages.dev') ||
     host.endsWith('.github.io');
 
-  window.__APEXNOVA_API_BASE__ = isStaticOnlyHost ? 'https://apexnova-ai.ai.studio' : '';
+  window.__APEXNOVA_API_BASE__ = isThirdPartyStaticHost ? 'https://apexnova-ai.ai.studio' : '';
 })();

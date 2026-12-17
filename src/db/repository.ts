@@ -1439,7 +1439,54 @@ function sanitizeChannelHandle(raw: string, fallbackName: string): string {
   return base.length >= 3 ? base : `creator_${crypto.randomBytes(2).toString('hex')}`;
 }
 
+let channelSchemaReady = false;
+async function ensureCreatorChannelSchema() {
+  if (channelSchemaReady) return;
+  try {
+    const existingCols = await db.execute(sql`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'creator_channels'
+        AND column_name IN ('icon_url', 'banner_url')
+    `);
+    const colRows = Array.isArray((existingCols as { rows?: Array<{ column_name?: string }> })?.rows)
+      ? (existingCols as { rows: Array<{ column_name?: string }> }).rows
+      : [];
+    const colSet = new Set(colRows.map((r) => String(r.column_name || '')));
+    if (colSet.has('icon_url') && colSet.has('banner_url')) {
+      channelSchemaReady = true;
+      return;
+    }
+    if (!colSet.has('icon_url')) {
+      await db.execute(sql`ALTER TABLE creator_channels ADD COLUMN IF NOT EXISTS icon_url TEXT`);
+    }
+    if (!colSet.has('banner_url')) {
+      await db.execute(sql`ALTER TABLE creator_channels ADD COLUMN IF NOT EXISTS banner_url TEXT`);
+    }
+    channelSchemaReady = true;
+  } catch (err) {
+    console.warn('[CreatorChannels] Schema migration note:', err instanceof Error ? err.message : String(err));
+  }
+}
+
+function sanitizeChannelMediaUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)
+  ) {
+    return trimmed.slice(0, 350_000);
+  }
+  return null;
+}
+
 export async function ensureOfficialCreatorChannel() {
+  await ensureCreatorChannelSchema();
   const [existing] = await db
     .select()
     .from(creatorChannels)
@@ -1554,10 +1601,13 @@ export async function createCreatorChannel(params: {
   handle?: string;
   bio?: string;
   avatarEmoji?: string;
+  iconUrl?: string | null;
   avatarUrl?: string | null;
+  bannerUrl?: string | null;
   bannerGradient?: string;
   category?: string;
 }) {
+  await ensureCreatorChannelSchema();
   const name = params.name.trim().slice(0, 64);
   if (name.length < 2) {
     throw new Error('Channel name must be at least 2 characters.');
@@ -1584,7 +1634,9 @@ export async function createCreatorChannel(params: {
       handle,
       bio: (params.bio || '').trim().slice(0, 400),
       avatarEmoji: (params.avatarEmoji || '🚀').trim().slice(0, 8),
-      avatarUrl: params.avatarUrl ? params.avatarUrl.trim().slice(0, 1000) : null,
+      iconUrl: sanitizeChannelMediaUrl(params.iconUrl),
+      avatarUrl: sanitizeChannelMediaUrl(params.avatarUrl),
+      bannerUrl: sanitizeChannelMediaUrl(params.bannerUrl),
       bannerGradient: (params.bannerGradient || 'from-blue-600 via-violet-600 to-fuchsia-600').slice(0, 120),
       category: (params.category || 'AI & Creative').trim().slice(0, 48),
       isOfficial,
@@ -1593,6 +1645,109 @@ export async function createCreatorChannel(params: {
     .returning();
 
   return { ...created, isFollowing: false, creationsCount: 0 };
+}
+
+export async function updateCreatorChannel(params: {
+  channelId: string;
+  actorUid: string;
+  actorEmail: string;
+  isOwnerAdmin: boolean;
+  name?: string;
+  handle?: string;
+  bio?: string;
+  avatarEmoji?: string;
+  iconUrl?: string | null;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerGradient?: string;
+  category?: string;
+}) {
+  await ensureCreatorChannelSchema();
+  const [existing] = await db
+    .select()
+    .from(creatorChannels)
+    .where(eq(creatorChannels.id, params.channelId))
+    .limit(1);
+
+  if (!existing) {
+    return { ok: false as const, status: 404, error: 'Channel not found.' };
+  }
+
+  const actorMail = params.actorEmail.trim().toLowerCase();
+  const isOwner =
+    params.isOwnerAdmin ||
+    existing.ownerUid === params.actorUid ||
+    (Boolean(existing.ownerEmail) && existing.ownerEmail.toLowerCase() === actorMail);
+
+  if (!isOwner) {
+    return { ok: false as const, status: 403, error: 'You can only customize channels you own.' };
+  }
+
+  const nextName =
+    typeof params.name === 'string' ? params.name.trim().slice(0, 64) : existing.name;
+  if (nextName.length < 2) {
+    return { ok: false as const, status: 400, error: 'Channel name must be at least 2 characters.' };
+  }
+
+  let nextHandle = existing.handle;
+  if (typeof params.handle === 'string' && params.handle.trim()) {
+    const candidate = sanitizeChannelHandle(params.handle, nextName);
+    if (candidate !== existing.handle) {
+      const [collision] = await db
+        .select({ id: creatorChannels.id })
+        .from(creatorChannels)
+        .where(and(eq(creatorChannels.handle, candidate), ne(creatorChannels.id, existing.id)))
+        .limit(1);
+      if (collision) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: `Handle @${candidate} is already taken by another channel.`,
+        };
+      }
+      nextHandle = candidate;
+    }
+  }
+
+  const nextBio =
+    typeof params.bio === 'string' ? params.bio.trim().slice(0, 400) : existing.bio;
+  const nextEmoji =
+    typeof params.avatarEmoji === 'string' && params.avatarEmoji.trim()
+      ? params.avatarEmoji.trim().slice(0, 8)
+      : existing.avatarEmoji;
+  const nextIconUrl =
+    params.iconUrl !== undefined ? sanitizeChannelMediaUrl(params.iconUrl) : existing.iconUrl;
+  const nextAvatarUrl =
+    params.avatarUrl !== undefined ? sanitizeChannelMediaUrl(params.avatarUrl) : existing.avatarUrl;
+  const nextBannerUrl =
+    params.bannerUrl !== undefined ? sanitizeChannelMediaUrl(params.bannerUrl) : existing.bannerUrl;
+  const nextBannerGradient =
+    typeof params.bannerGradient === 'string' && params.bannerGradient.trim()
+      ? params.bannerGradient.trim().slice(0, 120)
+      : existing.bannerGradient;
+  const nextCategory =
+    typeof params.category === 'string' && params.category.trim()
+      ? params.category.trim().slice(0, 48)
+      : existing.category;
+
+  const [updated] = await db
+    .update(creatorChannels)
+    .set({
+      name: nextName,
+      handle: nextHandle,
+      bio: nextBio,
+      avatarEmoji: nextEmoji,
+      iconUrl: nextIconUrl,
+      avatarUrl: nextAvatarUrl,
+      bannerUrl: nextBannerUrl,
+      bannerGradient: nextBannerGradient,
+      category: nextCategory,
+      updatedAt: new Date(),
+    })
+    .where(eq(creatorChannels.id, existing.id))
+    .returning();
+
+  return { ok: true as const, channel: updated };
 }
 
 export async function toggleFollowCreatorChannel(params: {
@@ -1758,7 +1913,9 @@ export async function listPublishedCreations(params: {
       name: r.channel.name,
       handle: r.channel.handle,
       avatarEmoji: r.channel.avatarEmoji,
+      iconUrl: r.channel.iconUrl,
       avatarUrl: r.channel.avatarUrl,
+      bannerUrl: r.channel.bannerUrl,
       bannerGradient: r.channel.bannerGradient,
       isOfficial: r.channel.isOfficial,
       followersCount: r.channel.followersCount,
@@ -1799,7 +1956,9 @@ export async function getPublishedCreationById(id: string, incrementView = true)
       name: row.channel.name,
       handle: row.channel.handle,
       avatarEmoji: row.channel.avatarEmoji,
+      iconUrl: row.channel.iconUrl,
       avatarUrl: row.channel.avatarUrl,
+      bannerUrl: row.channel.bannerUrl,
       bannerGradient: row.channel.bannerGradient,
       isOfficial: row.channel.isOfficial,
       followersCount: row.channel.followersCount,
@@ -1903,7 +2062,9 @@ export async function createPublishedCreation(params: {
       name: channel.name,
       handle: channel.handle,
       avatarEmoji: channel.avatarEmoji,
+      iconUrl: channel.iconUrl,
       avatarUrl: channel.avatarUrl,
+      bannerUrl: channel.bannerUrl,
       bannerGradient: channel.bannerGradient,
       isOfficial: channel.isOfficial,
       followersCount: channel.followersCount,
@@ -2098,7 +2259,9 @@ export async function updatePublishedCreation(params: {
             name: channel.name,
             handle: channel.handle,
             avatarEmoji: channel.avatarEmoji,
+            iconUrl: channel.iconUrl,
             avatarUrl: channel.avatarUrl,
+            bannerUrl: channel.bannerUrl,
             bannerGradient: channel.bannerGradient,
             isOfficial: channel.isOfficial,
             followersCount: channel.followersCount,

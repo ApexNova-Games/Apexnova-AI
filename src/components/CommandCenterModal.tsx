@@ -819,7 +819,7 @@ export const CommandCenterModal: React.FC<CommandCenterModalProps> = ({
       aria-modal="true"
       aria-labelledby="command-center-title"
     >
-      <div className="w-full max-w-6xl h-[92vh] sm:h-[88vh] flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-6xl h-[96dvh] sm:h-[88dvh] flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] shadow-2xl overflow-hidden">
         {/* Top bar */}
         <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-[#1E2B4A] bg-slate-50/80 dark:bg-[#0E1528] shrink-0">
           <div className="flex items-center gap-3 min-w-0">

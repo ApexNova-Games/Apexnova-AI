@@ -307,7 +307,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   // Owner-only Encrypted UPI Payout Vault state
   const [ownerVaultSummary, setOwnerVaultSummary] = useState<OwnerPayoutSummaryResponse | null>(null);
   const [vaultUpiInput, setVaultUpiInput] = useState('');
-  const [vaultPayeeInput, setVaultPayeeInput] = useState('ApexNova AI');
+  const [vaultPayeeInput, setVaultPayeeInput] = useState('ApexNova Games');
   const [vaultEnforceUpiOnly, setVaultEnforceUpiOnly] = useState(true);
   const [savingVault, setSavingVault] = useState(false);
   const [vaultStatusMsg, setVaultStatusMsg] = useState<{
@@ -937,7 +937,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       const updated = await saveOwnerPayoutConfig({
         idToken,
         upiId: vaultUpiInput.trim(),
-        payeeName: vaultPayeeInput.trim() || 'ApexNova AI',
+        payeeName: vaultPayeeInput.trim() || 'ApexNova Games',
         enforceUpiOnly: vaultEnforceUpiOnly,
       });
       setOwnerVaultSummary(updated);
@@ -1027,7 +1027,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 {shopConfig.brandTitle || 'APEXNOVA Shop'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#7E90B0] truncate">
-                Google Play Billing · 100% ad-free plans, passes &amp; packs · Cancel anytime in Google Play
+                {isAndroidPlayApp
+                  ? 'Google Play Billing · 100% ad-free plans, passes & packs · Cancel anytime in Google Play'
+                  : 'Verified Direct UPI (Paying to ApexNova Games) · 0% platform fee · Instant subscription sync'}
               </p>
             </div>
           </div>
@@ -2033,74 +2035,74 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 </button>
 
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
-                  {/* Left: Official Google Play Billing Panel */}
-                  <div className="lg:col-span-3 p-5 rounded-2xl border border-[#2E7BFF]/35 bg-white dark:bg-[#0D1426] space-y-4">
-                    <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#2E7BFF]/15 text-[#2E7BFF] flex items-center justify-center shrink-0">
-                        <Smartphone className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#2E7BFF]">
-                          Official Google Play Billing
+                  {/* Left: Google Play Billing (Android Play) OR Verified Web UPI to ApexNova Games (Web / itch.io) */}
+                  {isAndroidPlayApp ? (
+                    <div className="lg:col-span-3 p-5 rounded-2xl border border-[#2E7BFF]/35 bg-white dark:bg-[#0D1426] space-y-4">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#2E7BFF]/15 text-[#2E7BFF] flex items-center justify-center shrink-0">
+                          <Smartphone className="w-5 h-5" />
                         </div>
-                        <h3 className="text-base font-bold font-display text-slate-950 dark:text-white mt-0.5">
-                          Complete {checkoutItem.name} on Google Play
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-[#9EB0CE] mt-1 leading-relaxed">
-                          To comply 100% with Google Play Store Payments Policy and protect every purchase with Google Play refund protection &amp; automatic receipt sync, all digital subscriptions, passes, and packs are billed exclusively via{' '}
-                          <strong className="text-slate-900 dark:text-white">Google Play Billing</strong> (UPI, Cards, Play Balance, and Carrier Billing supported natively inside Google Play!).
-                        </p>
+                        <div>
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#2E7BFF]">
+                            Official Google Play Billing
+                          </div>
+                          <h3 className="text-base font-bold font-display text-slate-950 dark:text-white mt-0.5">
+                            Complete {checkoutItem.name} on Google Play
+                          </h3>
+                          <p className="text-xs text-slate-600 dark:text-[#9EB0CE] mt-1 leading-relaxed">
+                            To comply 100% with Google Play Store Payments Policy and protect every purchase with Google Play refund protection &amp; automatic receipt sync, all digital subscriptions, passes, and packs are billed exclusively via{' '}
+                            <strong className="text-slate-900 dark:text-white">Google Play Billing</strong> (UPI, Cards, Play Balance, and Carrier Billing supported natively inside Google Play!).
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#090F1E] p-3.5 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-[#7E90B0]">Google Play Product SKU</span>
-                        <span className="font-mono font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
-                          {playSku.productId}
-                        </span>
+                      <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#090F1E] p-3.5 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500 dark:text-[#7E90B0]">Google Play Product SKU</span>
+                          <span className="font-mono font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
+                            {playSku.productId}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500 dark:text-[#7E90B0]">Billing Type</span>
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {playSku.productType === 'subs'
+                              ? isYearlySub
+                                ? `Yearly Subscription (12 months upfront, ${YEARLY_DISCOUNT_PERCENT}% off · No trial)`
+                                : 'Monthly Subscription (30-Day Free Trial in Play)'
+                              : playSku.permanentUnlock
+                              ? 'One-Time Permanent Unlock (In-App Product)'
+                              : 'One-Time Access Pass / Pack (In-App Product)'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500 dark:text-[#7E90B0]">Receipt Sync</span>
+                          <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                            Server-verified · Syncs to Web &amp; Android
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-[#7E90B0]">Billing Type</span>
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {playSku.productType === 'subs'
-                            ? isYearlySub
-                              ? `Yearly Subscription (12 months upfront, ${YEARLY_DISCOUNT_PERCENT}% off · No trial)`
-                              : 'Monthly Subscription (30-Day Free Trial in Play)'
-                            : playSku.permanentUnlock
-                            ? 'One-Time Permanent Unlock (In-App Product)'
-                            : 'One-Time Access Pass / Pack (In-App Product)'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-[#7E90B0]">Receipt Sync</span>
-                        <span className="font-medium text-emerald-600 dark:text-emerald-400">
-                          Server-verified · Syncs to Web &amp; Android
-                        </span>
-                      </div>
-                    </div>
 
-                    {!user && (
-                      <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                          Sign in with your Google account first so your Google Play subscription syncs across Android and Web instantly.
-                        </p>
+                      {!user && (
+                        <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                            Sign in with your Google account first so your Google Play subscription syncs across Android and Web instantly.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={onSignIn}
+                            className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                          >
+                            <LogIn className="w-3.5 h-3.5" />
+                            <span>Sign In</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5 pt-1">
                         <button
                           type="button"
-                          onClick={onSignIn}
-                          className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                        >
-                          <LogIn className="w-3.5 h-3.5" />
-                          <span>Sign In</span>
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="space-y-2.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isAndroidPlayApp) {
+                          onClick={() => {
                             handlePlayPurchaseClick(
                               checkoutItem,
                               checkoutItem.category === 'subscription'
@@ -2109,53 +2111,262 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                   : 'monthly'
                                 : 'one_time'
                             );
-                          } else {
-                            openGooglePlayStoreListing();
-                            setPlayBillingNotice({
-                              tone: 'info',
-                              text: 'Opened Google Play Store. Install or open ApexNova AI on Android to complete payment securely through Google Play Billing (supports UPI, Cards & Play Balance).',
-                            });
-                          }
-                        }}
-                        className="w-full min-h-[46px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <Smartphone className="w-4 h-4" />
-                        <span>
-                          {isAndroidPlayApp
-                            ? `Continue to Google Play Billing (${formatRegionalMoney(checkoutTotalLocalCents, regionCode)})`
-                            : `Open ApexNova AI on Google Play (${formatRegionalMoney(checkoutTotalLocalCents, regionCode)})`}
-                        </span>
-                        <ExternalLink className="w-4 h-4" />
-                      </button>
+                          }}
+                          className="w-full min-h-[46px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <Smartphone className="w-4 h-4" />
+                          <span>
+                            {`Continue to Google Play Billing (${formatRegionalMoney(checkoutTotalLocalCents, regionCode)})`}
+                          </span>
+                          <ExternalLink className="w-4 h-4" />
+                        </button>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={restoringPlay}
-                          onClick={handleRestorePlayClick}
-                          className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] inline-flex items-center justify-center gap-1.5"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${restoringPlay ? 'animate-spin' : ''}`} />
-                          <span>Restore Play Purchases</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={openManageGooglePlaySubscriptions}
-                          className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] inline-flex items-center justify-center gap-1.5"
-                        >
-                          <span>Manage in Google Play</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={restoringPlay}
+                            onClick={handleRestorePlayClick}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] inline-flex items-center justify-center gap-1.5"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${restoringPlay ? 'animate-spin' : ''}`} />
+                            <span>Restore Play Purchases</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={openManageGooglePlaySubscriptions}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#D3DEF2] inline-flex items-center justify-center gap-1.5"
+                          >
+                            <span>Manage in Google Play</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3 text-[11px] text-emerald-900 dark:text-emerald-200 flex items-start gap-2 leading-relaxed">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>100% Google Play Policy Compliant:</strong> Zero Direct UPI bypass links, zero external payment redirects, and instant server-side receipt verification via Google Play Developer API.
+                        </span>
                       </div>
                     </div>
+                  ) : (
+                    <form
+                      onSubmit={handleCheckoutSubmit}
+                      className="lg:col-span-3 p-5 rounded-2xl border border-[#2E7BFF]/35 bg-white dark:bg-[#0D1426] space-y-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                            <QrCode className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-500">
+                              Verified Web UPI Checkout · 0% Fee
+                            </div>
+                            <h3 className="text-base font-bold font-display text-slate-950 dark:text-white mt-0.5">
+                              Paying to: {verifiedUpiIntent?.payeeName || serverUpiStatus?.payeeDisplayName || 'ApexNova Games'}
+                            </h3>
+                            <p className="text-xs text-slate-600 dark:text-[#9EB0CE] mt-1 leading-relaxed">
+                              Scan the server-signed QR or open your UPI app (GPay, PhonePe, Paytm, BHIM) and pay{' '}
+                              <strong className="text-slate-900 dark:text-white">
+                                {verifiedUpiIntent?.payeeName || serverUpiStatus?.payeeDisplayName || 'ApexNova Games'}
+                              </strong>
+                              . Merchant UPI ID stays strictly private.
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold shrink-0 inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Verified Merchant</span>
+                        </span>
+                      </div>
 
-                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3 text-[11px] text-emerald-900 dark:text-emerald-200 flex items-start gap-2 leading-relaxed">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span>
-                        <strong>100% Google Play Policy Compliant:</strong> Zero Direct UPI bypass links, zero external payment redirects, and instant server-side receipt verification via Google Play Developer API.
-                      </span>
-                    </div>
-                  </div>
+                      {orderSuccessId ? (
+                        <div className="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/10 space-y-2 text-xs text-emerald-900 dark:text-emerald-200">
+                          <div className="font-bold text-sm flex items-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                            <span>Payment proof submitted to ApexNova Games!</span>
+                          </div>
+                          <p>Order ID: <span className="font-mono font-semibold">{orderSuccessId}</span></p>
+                          <p>Your subscription/pack proof is locked cleanly and queued for activation.</p>
+                        </div>
+                      ) : (
+                        <>
+                          {!user && (
+                            <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                                Sign in first so your UPI QR session and subscription sync immediately across Web &amp; mobile.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={onSignIn}
+                                className="min-h-[38px] px-3.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                              >
+                                <LogIn className="w-3.5 h-3.5" />
+                                <span>Sign In</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {serverUpiStatus?.upiConfigured ? (
+                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#090F1E] p-4 space-y-3">
+                              {loadingUpiIntent ? (
+                                <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-[#7E90B0]">
+                                  <RefreshCw className="w-5 h-5 animate-spin text-[#2E7BFF]" />
+                                  <span>Generating encrypted server UPI QR for ApexNova Games...</span>
+                                </div>
+                              ) : verifiedUpiIntent ? (
+                                <div className="flex flex-col sm:flex-row items-center gap-4">
+                                  <div className="p-2.5 rounded-xl bg-white border border-slate-200 shadow-xs shrink-0">
+                                    <img
+                                      src={verifiedUpiIntent.qrDataUrl}
+                                      alt={`UPI QR code for ${verifiedUpiIntent.payeeName}`}
+                                      className="w-40 h-40 object-contain"
+                                    />
+                                  </div>
+                                  <div className="flex-1 w-full space-y-2.5 text-xs">
+                                    <div className="p-2.5 rounded-lg bg-white dark:bg-[#0D1426] border border-slate-200 dark:border-[#1D2A4A] space-y-1">
+                                      <div className="flex justify-between">
+                                        <span className="text-slate-500 dark:text-[#7E90B0]">Paying to</span>
+                                        <span className="font-bold text-slate-950 dark:text-white">{verifiedUpiIntent.payeeName}</span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                        <span className="text-slate-500 dark:text-[#7E90B0]">Exact Amount</span>
+                                        <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                          {verifiedUpiIntent.formattedInr} (₹{verifiedUpiIntent.amountInrRupees})
+                                        </span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                        <span className="text-slate-500 dark:text-[#7E90B0]">Order Ref</span>
+                                        <span className="font-mono font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
+                                          {verifiedUpiIntent.orderRef}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                      <a
+                                        href={verifiedUpiIntent.upiUri}
+                                        className="flex-1 min-h-[40px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center justify-center gap-1.5"
+                                      >
+                                        <Smartphone className="w-4 h-4" />
+                                        <span>Open UPI App</span>
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={() => setUpiIntentNonce((n) => n + 1)}
+                                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#243358] hover:border-[#2E7BFF] text-slate-700 dark:text-[#D3DEF2] font-medium inline-flex items-center gap-1.5"
+                                      >
+                                        <RefreshCw className="w-3.5 h-3.5" />
+                                        <span>Refresh QR</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-xs text-amber-700 dark:text-amber-300 space-y-2">
+                                  <p>{upiIntentError || 'Sign in above and click Refresh QR to load the signed Web UPI QR.'}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => setUpiIntentNonce((n) => n + 1)}
+                                    className="px-3 py-1.5 rounded-lg border border-amber-500/40 text-xs font-semibold"
+                                  >
+                                    Refresh QR
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/8 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                              Direct server UPI vault is not yet linked on this server. Configure <code className="font-mono">MERCHANT_UPI_ID</code> or save a payout ID in Owner Settings (or pay via link / Google Play below).
+                            </div>
+                          )}
+
+                          <div className="space-y-3">
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 dark:text-[#C5D2E8] mb-1">
+                                12-Digit UPI UTR / Transaction Reference *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={paymentReference}
+                                onChange={(e) => setPaymentReference(e.target.value)}
+                                placeholder="e.g. 429810384912 (12-digit UTR from GPay / PhonePe / Paytm)"
+                                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#090F1E] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 dark:text-[#C5D2E8] mb-1">
+                                Buyer Note (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                value={buyerNote}
+                                onChange={(e) => setBuyerNote(e.target.value)}
+                                placeholder="Account note or team member name"
+                                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#090F1E] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2E7BFF]"
+                              />
+                            </div>
+                          </div>
+
+                          {checkoutError && (
+                            <div className="p-3 rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300">
+                              {checkoutError}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={submittingOrder || !user || !paymentReference.trim()}
+                            className="w-full min-h-[46px] px-4 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              {submittingOrder
+                                ? 'Verifying UPI Transaction...'
+                                : `Submit Payment to ${verifiedUpiIntent?.payeeName || serverUpiStatus?.payeeDisplayName || 'ApexNova Games'}`}
+                            </span>
+                          </button>
+
+                          {(directPaymentUrl || paypalUrl) && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              {directPaymentUrl && (
+                                <a
+                                  href={directPaymentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => setPaymentMethod('payment_link')}
+                                  className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-[#243358] text-xs font-medium text-slate-700 dark:text-[#D3DEF2] inline-flex items-center gap-1.5"
+                                >
+                                  <span>Or Pay via Stripe/Card Link</span>
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {paypalUrl && (
+                                <a
+                                  href={paypalUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => setPaymentMethod('paypal')}
+                                  className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-[#243358] text-xs font-medium text-slate-700 dark:text-[#D3DEF2] inline-flex items-center gap-1.5"
+                                >
+                                  <span>Or PayPal</span>
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3 text-[11px] text-emerald-900 dark:text-emerald-200 flex items-start gap-2 leading-relaxed">
+                        <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Zero Exposed UPI Details:</strong> You pay directly to <strong>ApexNova Games</strong> with encrypted server QR signing and replay-protected UTR verification. Android Play builds continue using Google Play Billing automatically.
+                        </span>
+                      </div>
+                    </form>
+                  )}
 
                   {/* Right: Order Summary Card */}
                   <div className="lg:col-span-2 p-5 rounded-2xl border border-slate-200 dark:border-[#1D2A4A] bg-slate-50/70 dark:bg-[#0D1426] space-y-4">

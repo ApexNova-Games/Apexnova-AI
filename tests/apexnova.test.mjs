@@ -2868,17 +2868,25 @@ test('Stage 30 [SS-01..07 Game-Type Cutscene Inside Games Only, 8K IMAX Art & Ze
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
   const showcaseSrc = fs.readFileSync(path.join(ROOT, 'src/components/Website3DShowcase.tsx'), 'utf8');
 
-  // 1. 8K IMAX Artwork asset present
-  const artPath = path.join(ROOT, 'src/assets/images/shooting_star_imax_1796394569197.jpg');
-  assert.ok(fs.existsSync(artPath), '8K IMAX Shooting Star artwork asset must exist');
+  // 1. 8K IMAX Artwork asset present in external-assets/ (unbundled from src/assets)
+  const artPath = path.join(ROOT, 'external-assets/images/shooting_star_imax_1796394569197.jpg');
+  assert.ok(fs.existsSync(artPath), '8K IMAX Shooting Star artwork asset must exist in external-assets/images/');
   assert.ok(fs.statSync(artPath).size > 20_000, '8K IMAX Shooting Star artwork must be a real high-res image');
+  assert.equal(
+    fs.existsSync(path.join(ROOT, 'src/assets/images/shooting_star_imax_1796394569197.jpg')),
+    false,
+    'Heavy 8K Shooting Star artwork must be unbundled out of src/assets/'
+  );
 
   // 2. SS-01..07 lives strictly inside Games (WaitingArcadeModal) as a game-type cutscene, NOT separately on website or standalone buttons
   assert.ok(splashSrc.includes('data-testid="apexnova-loading-screen"'), 'SplashIntro must preserve loading screen testid');
   assert.equal(splashSrc.includes('Website3DShowcase'), false, 'SplashIntro must NOT embed standalone SS-01..07 cutscene');
   assert.equal(siteSrc.includes('Fire Shooting Star 3D'), false, 'OfficialWebsite must NOT have a standalone Shooting Star 3D button');
   assert.equal(sidebarSrc.includes("id: 'shooting_star_3d'"), false, 'Sidebar must NOT have a standalone Shooting Star 3D button');
-  assert.ok(arcadeSrc.includes('shooting_star_imax_1796394569197.jpg'), 'WaitingArcadeModal Games hub must display 8K Shooting Star cutscene artwork');
+  assert.ok(
+    arcadeSrc.includes('shooting_star_imax'),
+    'WaitingArcadeModal Games hub must reference external shooting_star_imax cutscene artwork'
+  );
   assert.ok(arcadeSrc.includes("activeGame === 'shooting3d'"), 'WaitingArcadeModal must host the SS-01..07 game-type cutscene tab');
   assert.ok(appSrc.includes('shootingStar3DOpen'), 'App.tsx must launch full-screen SS-01..07 cutscene when triggered from Games');
 
@@ -2902,14 +2910,22 @@ test('Stage 31 [Live Routes Health & Fresh Production Bundles Integrity]: All en
     assert.ok(/apexnova/i.test(body), `Live route ${routePath} must render ApexNova AI content`);
   }
 
-  // 2. Production dist/ bundle contains Shooting Star 3D assets and zero leaked API keys
+  // 2. Heavy 8K artwork stays unbundled from dist/assets/ and streams via /api/assets/public/*
   const distAssetsDir = path.join(ROOT, 'dist/assets');
   assert.ok(fs.existsSync(distAssetsDir), 'dist/assets must exist after production build');
   const distFiles = fs.readdirSync(distAssetsDir);
-  assert.ok(
+  assert.equal(
     distFiles.some((f) => f.includes('shooting_star_imax') && f.endsWith('.jpg')),
-    'dist/assets must bundle the 8K Shooting Star IMAX artwork'
+    false,
+    'dist/assets must NOT bloat-bundle external 8K Shooting Star JPG artwork'
   );
+  const externalArtRes = await fetch(`${BASE_URL}/api/assets/public/images/shooting_star_imax_1796394569197.jpg`);
+  assert.equal(externalArtRes.status, 200, 'External 8K Shooting Star artwork must stream HTTP 200 from /api/assets/public/*');
+  assert.ok(
+    (externalArtRes.headers.get('content-type') || '').includes('image/jpeg'),
+    'External Shooting Star artwork must return image/jpeg content-type'
+  );
+
   const jsBundles = distFiles.filter((f) => f.endsWith('.js'));
   assert.ok(jsBundles.length > 0, 'dist/assets must contain compiled JS bundles');
   let foundGalacticCode = false;
@@ -4132,10 +4148,17 @@ test('Stage 43 [Security PoCs & Core Upgrades]: VM sandbox blocks host prototype
   const splashBlock = appSrc.match(/const handleCompleteSplash[\s\S]{0,600}/)?.[0] || '';
   assert.equal(splashBlock.includes('setTutorialOpen(true)'), false, 'Tutorial must remain optional on boot');
 
-  // Verify Subtle Background Music module & Settings integration + AI Overview CSS effects
+  // Verify Subtle Background Music module & Settings Audio Preferences integration + AI Overview CSS effects
   assert.ok(fs.existsSync(path.join(ROOT, 'src/lib/ambientMusic.ts')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/lib/offlineVault.ts')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/components/OfflineHubModal.tsx')));
+  const settingsSrc = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(
+    settingsSrc.includes('Audio Preferences') &&
+      settingsSrc.includes('Ambient Music Volume Mixer') &&
+      settingsSrc.includes('Track Switcher'),
+    'SettingsModal must include Audio Preferences with Ambient Music Volume Mixer & Track Switcher'
+  );
   const cssSrc = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
   assert.ok(cssSrc.includes('.apex-star-spin') && cssSrc.includes('.apex-entity-highlight'));
 });
@@ -4241,7 +4264,127 @@ test('Stage 44 [ApexNova GamePilot]: Backend enforces paid subscription gate, re
   });
   assert.equal(pr.score, 91);
 
-  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/GamePilotModal.tsx')));
+  const gpModalSrc = fs.readFileSync(path.join(ROOT, 'src/components/GamePilotModal.tsx'), 'utf8');
+  assert.ok(
+    gpModalSrc.includes('Live Match Insights') &&
+      gpModalSrc.includes('Export Log (.md)') &&
+      gpModalSrc.includes('filteredAdviceLog'),
+    'GamePilotModal must render the live historical log of match insights & strategy recommendations'
+  );
+});
+
+// ============================================================================
+// STAGE 45: EXTERNAL ASSET HOSTING, MANIFEST & PRIVACY GUARD
+// ============================================================================
+test('Stage 45 [External Asset Hosting]: External images/datasets load via /api/assets with zero leaked credentials', async () => {
+  const statusRes = await fetch(`${BASE_URL}/api/assets/status`);
+  assert.equal(statusRes.status, 200);
+  const statusText = await statusRes.text();
+  const statusJson = JSON.parse(statusText);
+  assert.equal(statusJson.ok, true);
+
+  for (const envKey of ['R2_SECRET_ACCESS_KEY', 'R2_ACCESS_KEY_ID', 'GEMINI_API_KEY', 'FIREBASE_SERVICE_ACCOUNT_KEY']) {
+    const val = process.env[envKey];
+    if (val && val.length > 8) {
+      assert.equal(statusText.includes(val), false, `/api/assets/status must never leak env ${envKey}`);
+    }
+  }
+  assert.equal(/sk-(?:proj|live|ant)-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}/.test(statusText), false);
+
+  const manifestRes = await fetch(`${BASE_URL}/api/assets/manifest`);
+  assert.equal(manifestRes.status, 200);
+  const manifestJson = await manifestRes.json();
+  assert.equal(manifestJson.ok, true);
+  assert.ok(manifestJson.assets && manifestJson.assets.hero_monolith, 'Asset manifest must include hero_monolith');
+
+  const datasetRes = await fetch(`${BASE_URL}/api/assets/public/datasets/web3d-templates.json`);
+  assert.equal(datasetRes.status, 200);
+  const datasetJson = await datasetRes.json();
+  const templateItems = Array.isArray(datasetJson) ? datasetJson : datasetJson?.templates;
+  assert.ok(Array.isArray(templateItems) && templateItems.length >= 3, 'web3d-templates.json dataset must be externally served');
+});
+
+// ============================================================================
+// STAGE 46: WEB UPI (APEXNOVA GAMES, ZERO EXPOSED UPI ID), CHANNEL BRANDING,
+//           SEPARATE URL ROUTING & ALL 13 RELEASE PACKAGES
+// ============================================================================
+test('Stage 46 [Web UPI ApexNova Games, Channel Branding, Separate URLs & 13 Release Targets]: Verified', async () => {
+  // 1. Public UPI status never exposes raw/masked UPI handles and defaults payee to ApexNova Games
+  const upiRes = await fetch(`${BASE_URL}/api/payments/upi-status`);
+  assert.equal(upiRes.status, 200);
+  const upiRaw = await upiRes.text();
+  const upiJson = JSON.parse(upiRaw);
+  assert.equal(upiJson.ok, true);
+  assert.equal(upiJson.maskedUpi, undefined, '/api/payments/upi-status must NEVER include maskedUpi');
+  assert.equal(upiJson.merchantUpi, undefined, '/api/payments/upi-status must NEVER include merchantUpi');
+  assert.equal(upiJson.vpa, undefined, '/api/payments/upi-status must NEVER include vpa');
+  assert.equal(upiRaw.includes('@'), false, '/api/payments/upi-status must NEVER expose any @ UPI handle');
+
+  // Verify ShopModal & CreatorStudioHub show "Paying to:" and never reference verifiedUpiIntent.maskedUpi
+  const shopSrc = fs.readFileSync(path.join(ROOT, 'src/components/ShopModal.tsx'), 'utf8');
+  const creatorSrc = fs.readFileSync(path.join(ROOT, 'src/components/CreatorStudioHub.tsx'), 'utf8');
+  const vaultSrc = fs.readFileSync(path.join(ROOT, 'server/payoutVault.ts'), 'utf8');
+  assert.ok(shopSrc.includes('Paying to:'), 'ShopModal Web UPI checkout must show Paying to:');
+  assert.equal(shopSrc.includes('verifiedUpiIntent.maskedUpi'), false, 'ShopModal buyer checkout must never read maskedUpi');
+  assert.ok(creatorSrc.includes('Paying to:'), 'CreatorStudioHub Promote modal must show Paying to: ApexNova Games');
+  assert.ok(vaultSrc.includes('ApexNova Games'), 'payoutVault default payeeName must be ApexNova Games');
+  assert.ok(vaultSrc.includes('creator_promo_boost_starter'), 'payoutVault must include server-authoritative promote tiers');
+
+  // 2. Channel branding PATCH endpoint requires authentication and schema exposes iconUrl & bannerUrl
+  const unauthPatch = await fetch(`${BASE_URL}/api/creator/channels/test-ch`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Hacked' }),
+  });
+  assert.equal(unauthPatch.status, 401, 'PATCH /api/creator/channels/:id must require authentication');
+
+  const schemaSrc = fs.readFileSync(path.join(ROOT, 'src/db/schema.ts'), 'utf8');
+  assert.ok(schemaSrc.includes("iconUrl: text('icon_url')"), 'creatorChannels schema must define iconUrl');
+  assert.ok(schemaSrc.includes("bannerUrl: text('banner_url')"), 'creatorChannels schema must define bannerUrl');
+  assert.ok(creatorSrc.includes('Customize Channel Branding'), 'CreatorStudioHub must include Customize Channel Branding UI');
+
+  // 3. Separate URL routing parser covers videos, upload, channels, @handle, and workspace modals
+  const brandMod = await import(path.join(ROOT, 'src/config/brand.ts'));
+  assert.deepEqual(brandMod.extractVideoRouteFromPathname('/videos'), {
+    isVideoHub: true,
+    videoId: null,
+    channelHandle: null,
+    tab: 'discover',
+  });
+  assert.equal(brandMod.extractVideoRouteFromPathname('/videos/upload').tab, 'upload');
+  assert.equal(brandMod.extractVideoRouteFromPathname('/channels').tab, 'channels');
+  assert.equal(brandMod.extractVideoRouteFromPathname('/channel/@ApexNovaGames').channelHandle, 'ApexNovaGames');
+  assert.equal(brandMod.extractVideoRouteFromPathname('/videos/vid-123').videoId, 'vid-123');
+  assert.equal(brandMod.extractLaunchFromPathname('/pricing'), 'pricing');
+  assert.equal(brandMod.extractLaunchFromPathname('/news'), 'news');
+
+  // 4. All 13 platform release folders & ZIPs + TARGETS_INDEX.json exist
+  const targetsIndexPath = path.join(ROOT, 'release/TARGETS_INDEX.json');
+  assert.ok(fs.existsSync(targetsIndexPath), 'release/TARGETS_INDEX.json must exist');
+  const targetsIndex = JSON.parse(fs.readFileSync(targetsIndexPath, 'utf8'));
+  const expectedIds = [
+    'web',
+    'itch-io',
+    'play-store',
+    'app-store',
+    'microsoft-store',
+    'microsoft-teams',
+    'vercel',
+    'netlify',
+    'github',
+    'cloudflare',
+    'nintendo',
+    'playstation',
+    'xbox',
+  ];
+  assert.equal(targetsIndex.targets.length, expectedIds.length);
+  for (const id of expectedIds) {
+    const entry = targetsIndex.targets.find((t) => t.id === id);
+    assert.ok(entry, `TARGETS_INDEX.json must include ${id}`);
+    assert.ok(fs.existsSync(path.join(ROOT, entry.folder)), `Folder ${entry.folder} must exist`);
+    assert.ok(fs.existsSync(path.join(ROOT, entry.zip)), `ZIP ${entry.zip} must exist`);
+    assert.ok(fs.statSync(path.join(ROOT, entry.zip)).size > 512, `ZIP ${entry.zip} must be non-empty`);
+  }
 });
 
 

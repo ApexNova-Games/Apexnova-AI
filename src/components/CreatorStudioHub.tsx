@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileText,
   Film,
@@ -23,8 +24,11 @@ import {
   MessageCircle,
   Music,
   Package,
+  Palette,
   Play,
   Plus,
+  QrCode,
+  RefreshCw,
   Search,
   Send,
   Share2,
@@ -43,8 +47,10 @@ import {
 import {
   addCreationCommentApi,
   createCreatorChannelApi,
+  createVerifiedUpiIntent,
   deletePublishedCreationApi,
   fetchCreatorChannelsApi,
+  fetchPublicUpiStatus,
   fetchPublishedCreationByIdApi,
   fetchPublishedCreationsApi,
   fetchStudioModerationStatusApi,
@@ -53,18 +59,24 @@ import {
   publishCreationApi,
   toggleFollowChannelApi,
   toggleLikeCreationApi,
+  updateCreatorChannelApi,
   updatePublishedCreationApi,
   uploadMediaFileApi,
+  verifyUtrSubmission,
   type CreatorChannelItem,
+  type PublicUpiStatusResponse,
   type PublishedCreationItem,
   type StudioCreationKind,
   type StudioModerationError,
   type StudioModerationStatus,
+  type VerifiedUpiIntentResponse,
 } from '../lib/aiClient';
 import { isGooglePlayBillingEnvironment } from '../lib/playBillingAndAds';
 import { apiUrl } from '../lib/apiBase';
 import { APEX_EASE, MOTION_MODAL_BACKDROP, MOTION_MODAL_PANEL } from './MotionPrimitives';
 import { playUiSound } from '../lib/soundEffects';
+
+export type StudioTab = 'discover' | 'dashboard' | 'content' | 'upload' | 'channels';
 
 interface CreatorStudioHubProps {
   open: boolean;
@@ -77,12 +89,13 @@ interface CreatorStudioHubProps {
   onUsePromptInChat: (prompt: string) => void;
   initialWatchId?: string | null;
   initialChannelHandle?: string | null;
+  initialTab?: StudioTab | null;
   onConsumedDeepLink?: () => void;
   onWatchChange?: (videoId: string | null) => void;
+  onTabChange?: (tab: StudioTab) => void;
+  onChannelChange?: (handle: string | null) => void;
   onNotify?: (msg: string) => void;
 }
-
-type StudioTab = 'discover' | 'dashboard' | 'content' | 'upload' | 'channels';
 
 export interface FollowerTrophyTier {
   id: string;
@@ -396,11 +409,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   onUsePromptInChat,
   initialWatchId,
   initialChannelHandle,
+  initialTab,
   onConsumedDeepLink,
   onWatchChange,
+  onTabChange,
+  onChannelChange,
   onNotify,
 }) => {
-  const [tab, setTab] = useState<StudioTab>('discover');
+  const [tab, setTab] = useState<StudioTab>(initialTab || 'discover');
   const [creations, setCreations] = useState<PublishedCreationItem[]>([]);
   const [channels, setChannels] = useState<CreatorChannelItem[]>([]);
   const [myChannels, setMyChannels] = useState<CreatorChannelItem[]>([]);
@@ -423,6 +439,11 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const [promoteTier, setPromoteTier] = useState<'boost_starter' | 'boost_pro' | 'boost_viral'>('boost_pro');
   const [promotePaymentRef, setPromotePaymentRef] = useState('');
   const [promotingBusy, setPromotingBusy] = useState(false);
+  const [promoUpiStatus, setPromoUpiStatus] = useState<PublicUpiStatusResponse | null>(null);
+  const [promoUpiIntent, setPromoUpiIntent] = useState<VerifiedUpiIntentResponse | null>(null);
+  const [promoUpiLoading, setPromoUpiLoading] = useState(false);
+  const [promoUpiError, setPromoUpiError] = useState<string | null>(null);
+  const [promoUpiNonce, setPromoUpiNonce] = useState(0);
 
   // Upload Studio state (YouTube Studio style)
   const [selectedChannelId, setSelectedChannelId] = useState('');
@@ -472,13 +493,18 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const [deletingItem, setDeletingItem] = useState<PublishedCreationItem | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
-  // Create Channel modal/form state
+  // Create / Customize Channel modal/form state
   const [showCreateChannel, setShowCreateChannel] = useState(false);
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
   const [newChName, setNewChName] = useState('');
   const [newChHandle, setNewChHandle] = useState('');
   const [newChBio, setNewChBio] = useState('');
   const [newChEmoji, setNewChEmoji] = useState('⚡');
   const [newChBanner, setNewChBanner] = useState(BANNER_PRESETS[0].id);
+  const [newChIconUrl, setNewChIconUrl] = useState<string | null>(null);
+  const [newChAvatarUrl, setNewChAvatarUrl] = useState<string | null>(null);
+  const [newChBannerUrl, setNewChBannerUrl] = useState<string | null>(null);
+  const [uploadingChAsset, setUploadingChAsset] = useState<'icon' | 'avatar' | 'banner' | null>(null);
   const [creatingChannel, setCreatingChannel] = useState(false);
 
   // Moderation & flag modal
@@ -493,9 +519,45 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const thumbInputRef = useRef<HTMLInputElement>(null);
   const editThumbInputRef = useRef<HTMLInputElement>(null);
+  const channelIconInputRef = useRef<HTMLInputElement>(null);
+  const channelAvatarInputRef = useRef<HTMLInputElement>(null);
+  const channelBannerInputRef = useRef<HTMLInputElement>(null);
+
+  const selectTab = useCallback(
+    (nextTab: StudioTab) => {
+      setWatchItem(null);
+      onWatchChange?.(null);
+      setTab(nextTab);
+      onTabChange?.(nextTab);
+    },
+    [onTabChange, onWatchChange]
+  );
+
+  useEffect(() => {
+    if (open && initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab, open]);
 
   const isOwnerAdmin =
     Boolean(currentEmail && currentEmail.trim().toLowerCase() === OWNER_ADMIN_EMAIL);
+
+  const canManageChannel = useCallback(
+    (ch?: { ownerUid?: string; ownerEmail?: string } | null) => {
+      if (!ch) return false;
+      if (isOwnerAdmin) return true;
+      if (currentUid && ch.ownerUid === currentUid) return true;
+      if (
+        currentEmail &&
+        ch.ownerEmail &&
+        ch.ownerEmail.toLowerCase() === currentEmail.trim().toLowerCase()
+      ) {
+        return true;
+      }
+      return false;
+    },
+    [currentEmail, currentUid, isOwnerAdmin]
+  );
 
   const canManageItem = useCallback(
     (item: PublishedCreationItem) => {
@@ -540,8 +602,8 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       setCreations(allCreations);
       setChannels(allChannels);
       setMyChannels(mineList);
-      if (mineList.length > 0 && !selectedChannelId) {
-        setSelectedChannelId(mineList[0].id);
+      if (mineList.length > 0) {
+        setSelectedChannelId((prev) => prev || mineList[0].id);
       }
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Unable to load ApexNova Studio.');
@@ -555,7 +617,6 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     kindFilter,
     onNotify,
     searchQuery,
-    selectedChannelId,
     sortBy,
   ]);
 
@@ -571,7 +632,54 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       .catch(() => undefined);
   }, [open, idToken]);
 
-  // Handle deep links (?watch=... or ?channel=...)
+  // Fetch verified Web UPI intent when Promote modal is open on Web / itch.io
+  useEffect(() => {
+    if (!promoteItem || isGooglePlayBillingEnvironment()) {
+      setPromoUpiIntent(null);
+      setPromoUpiError(null);
+      return;
+    }
+    let cancelled = false;
+    setPromoUpiLoading(true);
+    setPromoUpiError(null);
+    void (async () => {
+      try {
+        const status = await fetchPublicUpiStatus();
+        if (cancelled) return;
+        setPromoUpiStatus(status);
+        if (!status.upiConfigured) {
+          setPromoUpiIntent(null);
+          return;
+        }
+        if (!idToken) {
+          setPromoUpiIntent(null);
+          return;
+        }
+        const intent = await createVerifiedUpiIntent({
+          idToken,
+          itemId: `creator_promo_${promoteTier}`,
+          billingCycle: 'one_time',
+          quantity: 1,
+        });
+        if (!cancelled) {
+          setPromoUpiIntent(intent);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPromoUpiError(err instanceof Error ? err.message : 'Unable to prepare Web UPI checkout.');
+        }
+      } finally {
+        if (!cancelled) {
+          setPromoUpiLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [promoteItem, promoteTier, promoUpiNonce, idToken]);
+
+  // Handle deep links (?watch=... or ?channel=... or /channel/@handle)
   useEffect(() => {
     if (!open) return;
     if (initialWatchId) {
@@ -602,6 +710,11 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const myCreations = useMemo(
     () => creations.filter((item) => canManageItem(item)),
     [canManageItem, creations]
+  );
+
+  const activeFilterChannel = useMemo(
+    () => (channelFilterId ? channels.find((c) => c.id === channelFilterId) || null : null),
+    [channelFilterId, channels]
   );
 
   const studioStats = useMemo(() => {
@@ -659,11 +772,18 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     const billingChannel = isPlay ? 'google_play' : 'web_upi';
     const refText = promotePaymentRef.trim() || (isPlay ? `PLAY-${Date.now()}` : '');
     if (!refText || refText.length < 6) {
-      onNotify?.('Enter your verified UPI transaction ID / payment reference (min 6 characters).');
+      onNotify?.('Enter your verified 12-digit UPI UTR / transaction reference after paying to ApexNova Games.');
       return;
     }
     setPromotingBusy(true);
     try {
+      if (!isPlay && promoUpiIntent?.intentId) {
+        await verifyUtrSubmission({
+          idToken,
+          intentId: promoUpiIntent.intentId,
+          utr: refText,
+        });
+      }
       const res = await promoteCreatorCreation(idToken, promoteItem.id, {
         tier: promoteTier,
         billingChannel,
@@ -689,11 +809,12 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       setWatchItem((prev) => (prev ? patchPromo(prev) : null));
       setPromoteItem(null);
       setPromotePaymentRef('');
+      setPromoUpiIntent(null);
       playUiSound('success');
       onNotify?.(
         res.message ||
           (isPending
-            ? 'Payment reference submitted and awaiting verification before spotlight goes live.'
+            ? 'UPI UTR submitted to ApexNova Games and awaiting verification before spotlight goes live.'
             : 'Creation promoted! It now displays a Promoted spotlight badge across Discover.')
       );
     } catch (err) {
@@ -919,6 +1040,60 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     }
   };
 
+  const openCreateChannelModal = () => {
+    setEditingChannelId(null);
+    setNewChName('');
+    setNewChHandle('');
+    setNewChBio('');
+    setNewChEmoji('⚡');
+    setNewChBanner(BANNER_PRESETS[0].id);
+    setNewChIconUrl(null);
+    setNewChAvatarUrl(null);
+    setNewChBannerUrl(null);
+    setShowCreateChannel(true);
+  };
+
+  const openEditChannelModal = (ch: Partial<CreatorChannelItem> & { id: string }) => {
+    const full = channels.find((item) => item.id === ch.id);
+    setEditingChannelId(ch.id);
+    setNewChName(ch.name || full?.name || '');
+    setNewChHandle(ch.handle || full?.handle || '');
+    setNewChBio(ch.bio ?? full?.bio ?? '');
+    setNewChEmoji(ch.avatarEmoji || full?.avatarEmoji || '⚡');
+    setNewChBanner(ch.bannerGradient || full?.bannerGradient || BANNER_PRESETS[0].id);
+    setNewChIconUrl(ch.iconUrl ?? full?.iconUrl ?? null);
+    setNewChAvatarUrl(ch.avatarUrl ?? full?.avatarUrl ?? null);
+    setNewChBannerUrl(ch.bannerUrl ?? full?.bannerUrl ?? null);
+    setShowCreateChannel(true);
+  };
+
+  const handleUploadChannelAsset = async (
+    assetKind: 'icon' | 'avatar' | 'banner',
+    file: File
+  ) => {
+    if (!idToken) {
+      onRequireSignIn();
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      onNotify?.('Please upload an image file (PNG, JPG, WebP, or GIF).');
+      return;
+    }
+    setUploadingChAsset(assetKind);
+    try {
+      const res = await uploadMediaFileApi(idToken, file);
+      if (assetKind === 'icon') setNewChIconUrl(res.url);
+      else if (assetKind === 'avatar') setNewChAvatarUrl(res.url);
+      else setNewChBannerUrl(res.url);
+      playUiSound('success');
+      onNotify?.(`Channel ${assetKind} uploaded!`);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : `Failed to upload channel ${assetKind}.`);
+    } finally {
+      setUploadingChAsset(null);
+    }
+  };
+
   const handleCreateChannel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!idToken) {
@@ -929,27 +1104,68 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       onNotify?.('Channel name must be at least 2 characters.');
       return;
     }
+    if (uploadingChAsset) {
+      onNotify?.('Please wait for your channel image upload to finish.');
+      return;
+    }
     setCreatingChannel(true);
     try {
-      const created = await createCreatorChannelApi({
-        idToken,
-        name: newChName.trim(),
-        handle: newChHandle.trim() || undefined,
-        bio: newChBio.trim() || undefined,
-        avatarEmoji: newChEmoji,
-        bannerGradient: newChBanner,
-      });
-      setMyChannels((prev) => [created, ...prev]);
-      setChannels((prev) => [created, ...prev]);
-      setSelectedChannelId(created.id);
-      setNewChName('');
-      setNewChHandle('');
-      setNewChBio('');
-      setShowCreateChannel(false);
-      playUiSound('success');
-      onNotify?.(`Channel "${created.name}" created!`);
+      if (editingChannelId) {
+        const updated = await updateCreatorChannelApi({
+          idToken,
+          channelId: editingChannelId,
+          name: newChName.trim(),
+          handle: newChHandle.trim() || undefined,
+          bio: newChBio.trim(),
+          avatarEmoji: newChEmoji,
+          iconUrl: newChIconUrl,
+          avatarUrl: newChAvatarUrl,
+          bannerUrl: newChBannerUrl,
+          bannerGradient: newChBanner,
+        });
+        setMyChannels((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        setChannels((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        setCreations((prev) =>
+          prev.map((cr) =>
+            cr.channel?.id === updated.id ? { ...cr, channel: { ...cr.channel, ...updated } } : cr
+          )
+        );
+        setWatchItem((prev) =>
+          prev && prev.channel?.id === updated.id
+            ? { ...prev, channel: { ...prev.channel, ...updated } }
+            : prev
+        );
+        setShowCreateChannel(false);
+        setEditingChannelId(null);
+        playUiSound('success');
+        onNotify?.(`Channel "${updated.name}" branding updated!`);
+      } else {
+        const created = await createCreatorChannelApi({
+          idToken,
+          name: newChName.trim(),
+          handle: newChHandle.trim() || undefined,
+          bio: newChBio.trim() || undefined,
+          avatarEmoji: newChEmoji,
+          iconUrl: newChIconUrl,
+          avatarUrl: newChAvatarUrl,
+          bannerUrl: newChBannerUrl,
+          bannerGradient: newChBanner,
+        });
+        setMyChannels((prev) => [created, ...prev]);
+        setChannels((prev) => [created, ...prev]);
+        setSelectedChannelId(created.id);
+        setNewChName('');
+        setNewChHandle('');
+        setNewChBio('');
+        setNewChIconUrl(null);
+        setNewChAvatarUrl(null);
+        setNewChBannerUrl(null);
+        setShowCreateChannel(false);
+        playUiSound('success');
+        onNotify?.(`Channel "${created.name}" created!`);
+      }
     } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : 'Could not create channel.');
+      onNotify?.(err instanceof Error ? err.message : 'Could not save channel.');
     } finally {
       setCreatingChannel(false);
     }
@@ -985,8 +1201,8 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       onRequireSignIn();
       return;
     }
-    if (uploadingMedia) {
-      onNotify?.('Wait for your file upload to finish (100%) before publishing.');
+    if (uploadingMedia || uploadingThumb) {
+      onNotify?.('Wait for your media & thumbnail uploads to reach 100% before publishing.');
       return;
     }
     if (pubTitle.trim().length < 2) {
@@ -1031,7 +1247,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
           : null,
       });
 
-      setCreations((prev) => [created, ...prev]);
+      setCreations((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
       // Reset upload form cleanly
       setPubTitle('');
       setPubDescription('');
@@ -1050,7 +1266,10 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       playUiSound('success');
       onNotify?.(`Published "${created.title}" live on ApexNova Studio!`);
       setTab('content');
+      onTabChange?.('content');
       setWatchItem(created);
+      onWatchChange?.(created.id);
+      void loadHubData();
     } catch (err) {
       const modErr = err as StudioModerationError;
       setUploadError(modErr.message || 'Could not publish creation.');
@@ -1226,6 +1445,41 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     );
   };
 
+  const renderChannelAvatar = (
+    ch?: Partial<CreatorChannelItem> | null,
+    sizeClass = 'w-10 h-10',
+    textSizeClass = 'text-lg'
+  ) => {
+    const avatarSrc = resolveStudioMediaUrl(ch?.avatarUrl);
+    const iconSrc = resolveStudioMediaUrl(ch?.iconUrl);
+    return (
+      <div className={`relative ${sizeClass} shrink-0`}>
+        {avatarSrc ? (
+          <img
+            src={avatarSrc}
+            alt={ch?.name || 'Channel avatar'}
+            className={`${sizeClass} rounded-xl object-cover border border-white/25 shadow-sm`}
+          />
+        ) : (
+          <div
+            className={`${sizeClass} rounded-xl bg-gradient-to-br ${
+              ch?.bannerGradient || 'from-[#2E7BFF] to-[#9333EA]'
+            } flex items-center justify-center ${textSizeClass} text-white shadow-sm`}
+          >
+            {ch?.avatarEmoji || '⚡'}
+          </div>
+        )}
+        {iconSrc && (
+          <img
+            src={iconSrc}
+            alt=""
+            className="w-4 h-4 rounded-md object-cover border border-white dark:border-[#0B1120] absolute -bottom-1 -right-1 shadow bg-slate-900"
+          />
+        )}
+      </div>
+    );
+  };
+
   const navItems: Array<{ id: StudioTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }> = [
     { id: 'discover', label: 'Discover Feed', icon: Tv, count: creations.length },
     { id: 'dashboard', label: 'Studio & Trophies', icon: Trophy, count: studioStats.unlockedTrophies.length },
@@ -1242,14 +1496,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="APEXNOVA Studio — Creator Hub"
+          aria-label="NovaTube — APEXNOVA Studio"
         >
           <motion.div
             {...MOTION_MODAL_PANEL}
             transition={{ duration: 0.2, ease: APEX_EASE }}
             className="w-full max-w-[1340px] h-[94dvh] rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-[#F8FAFD] dark:bg-[#070B16] text-slate-900 dark:text-[#F4F7FC] shadow-2xl flex flex-col overflow-hidden"
           >
-            {/* Top YouTube-Studio Header Bar */}
+            {/* Top NovaTube Studio Header Bar */}
             <div className="h-[60px] px-3 sm:px-5 border-b border-slate-200 dark:border-[#1A2542] bg-white dark:bg-[#0B1120] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2E7BFF] via-[#6D4AFF] to-[#EC4899] flex items-center justify-center text-white shadow-md shrink-0">
@@ -1258,15 +1512,15 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <h2 className="text-sm sm:text-base font-bold font-display tracking-tight truncate">
-                      APEXNOVA Studio
+                      NovaTube
                     </h2>
                     <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
                       <ShieldCheck className="w-3 h-3" />
-                      Creator Studio
+                      APEXNOVA Creator Studio
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate hidden sm:block">
-                    Upload videos up to 150 MB · Edit &amp; delete anytime · Earn Follower Trophies starting at 10
+                    Upload videos up to 150 MB · Customize channel icon &amp; banner · Promote with Verified Web UPI
                   </p>
                 </div>
               </div>
@@ -1275,8 +1529,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setWatchItem(null);
-                    setTab('upload');
+                    selectTab('upload');
                     playUiSound('click');
                   }}
                   className="min-h-[38px] px-3 sm:px-4 rounded-xl bg-gradient-to-r from-[#2E7BFF] to-[#7C3AED] hover:brightness-110 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-md transition-all"
@@ -1304,10 +1557,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                   <button
                     key={nav.id}
                     type="button"
-                    onClick={() => {
-                      setWatchItem(null);
-                      setTab(nav.id);
-                    }}
+                    onClick={() => selectTab(nav.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                       active
                         ? 'bg-[#2E7BFF] text-white'
@@ -1327,44 +1577,66 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
               <aside className="hidden md:flex flex-col w-60 border-r border-slate-200 dark:border-[#1A2542] bg-white dark:bg-[#0B1120] p-3 shrink-0 justify-between overflow-y-auto">
                 <div className="space-y-4">
                   {/* Creator Mini Profile */}
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200/80 dark:border-[#1E2B4A] text-center space-y-1.5">
-                    <div className="w-12 h-12 rounded-2xl mx-auto bg-gradient-to-br from-[#2E7BFF] to-[#9333EA] text-white text-xl flex items-center justify-center shadow-md">
-                      {myChannels[0]?.avatarEmoji || '⚡'}
-                    </div>
-                    <div className="text-xs font-bold truncate">
-                      {myChannels[0]?.name || currentDisplayName || 'Creator Studio'}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE] tabular-nums">
-                      {formatCount(studioStats.totalFollowers)} followers · {studioStats.uploadsCount} uploads
-                    </div>
-                    {studioStats.nextTrophy && (
-                      <div className="pt-1">
-                        <div className="flex items-center justify-between text-[10px] font-semibold text-amber-600 dark:text-amber-300 mb-1">
-                          <span>Next: {studioStats.nextTrophy.iconEmoji} {studioStats.nextTrophy.followersRequired}</span>
-                          <span className="tabular-nums">
-                            {Math.min(
-                              100,
-                              Math.round(
-                                (studioStats.totalFollowers / studioStats.nextTrophy.followersRequired) * 100
-                              )
-                            )}%
-                          </span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-slate-200 dark:bg-[#1E2B4A] overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-300"
-                            style={{
-                              width: `${Math.min(
+                  <div className="rounded-2xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200/80 dark:border-[#1E2B4A] overflow-hidden text-center">
+                    <div
+                      className={`h-10 bg-gradient-to-r ${
+                        myChannels[0]?.bannerGradient || 'from-[#2E7BFF] via-[#6D4AFF] to-[#EC4899]'
+                      } bg-cover bg-center`}
+                      style={
+                        myChannels[0]?.bannerUrl
+                          ? { backgroundImage: `url(${resolveStudioMediaUrl(myChannels[0].bannerUrl)})` }
+                          : undefined
+                      }
+                    />
+                    <div className="p-3 -mt-6 space-y-1.5">
+                      <div className="flex justify-center">
+                        {renderChannelAvatar(myChannels[0], 'w-12 h-12', 'text-xl')}
+                      </div>
+                      <div className="text-xs font-bold truncate">
+                        {myChannels[0]?.name || currentDisplayName || 'Creator Studio'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE] tabular-nums">
+                        {formatCount(studioStats.totalFollowers)} followers · {studioStats.uploadsCount} uploads
+                      </div>
+                      {myChannels[0] && (
+                        <button
+                          type="button"
+                          onClick={() => openEditChannelModal(myChannels[0])}
+                          className="w-full py-1 rounded-lg border border-[#2E7BFF]/35 bg-[#2E7BFF]/10 text-[#1D64E8] dark:text-[#86B6FF] text-[10px] font-bold hover:bg-[#2E7BFF]/18 inline-flex items-center justify-center gap-1"
+                        >
+                          <Palette className="w-3 h-3" />
+                          <span>Customize Channel</span>
+                        </button>
+                      )}
+                      {studioStats.nextTrophy && (
+                        <div className="pt-1">
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-amber-600 dark:text-amber-300 mb-1">
+                            <span>Next: {studioStats.nextTrophy.iconEmoji} {studioStats.nextTrophy.followersRequired}</span>
+                            <span className="tabular-nums">
+                              {Math.min(
                                 100,
                                 Math.round(
                                   (studioStats.totalFollowers / studioStats.nextTrophy.followersRequired) * 100
                                 )
-                              )}%`,
-                            }}
-                          />
+                              )}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-200 dark:bg-[#1E2B4A] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-300"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (studioStats.totalFollowers / studioStats.nextTrophy.followersRequired) * 100
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
 
                   {/* Nav Links */}
@@ -1376,10 +1648,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                         <button
                           key={nav.id}
                           type="button"
-                          onClick={() => {
-                            setWatchItem(null);
-                            setTab(nav.id);
-                          }}
+                          onClick={() => selectTab(nav.id)}
                           className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
                             active
                               ? 'bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#86B6FF]'
@@ -1623,14 +1892,19 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       {/* Channel Row */}
                       {watchItem.channel && (
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/80 dark:border-[#1A2542]">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div
-                              className={`w-10 h-10 rounded-xl bg-gradient-to-br ${watchItem.channel.bannerGradient} flex items-center justify-center text-lg text-white shrink-0`}
-                            >
-                              {watchItem.channel.avatarEmoji}
-                            </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const handle = watchItem.channel.handle;
+                              setChannelFilterId(watchItem.channel.id);
+                              selectTab('discover');
+                              onChannelChange?.(handle);
+                            }}
+                            className="flex items-center gap-3 min-w-0 text-left group"
+                          >
+                            {renderChannelAvatar(watchItem.channel, 'w-11 h-11', 'text-lg')}
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 text-sm font-bold truncate">
+                              <div className="flex items-center gap-1.5 text-sm font-bold truncate group-hover:text-[#2E7BFF] transition-colors">
                                 <span>{watchItem.channel.name}</span>
                                 {watchItem.channel.isOfficial && (
                                   <BadgeCheck className="w-4 h-4 text-[#2E7BFF] shrink-0" />
@@ -1653,15 +1927,27 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                                 )}
                               </div>
                             </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleFollow(watchItem.channel.id)}
-                            className="px-4 py-2 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                          >
-                            <UserPlus className="w-3.5 h-3.5" />
-                            <span>Follow Channel</span>
                           </button>
+                          <div className="flex items-center gap-2">
+                            {canManageChannel(watchItem.channel) && (
+                              <button
+                                type="button"
+                                onClick={() => openEditChannelModal(watchItem.channel)}
+                                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold inline-flex items-center gap-1.5"
+                              >
+                                <Palette className="w-3.5 h-3.5" />
+                                <span>Customize</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleFollow(watchItem.channel.id)}
+                              className="px-4 py-2 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>Follow Channel</span>
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -2419,21 +2705,21 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                   </div>
                 ) : tab === 'channels' ? (
                   /* ========================================================= */
-                  /* CHANNELS DIRECTORY + CREATE CHANNEL */
+                  /* CHANNELS DIRECTORY + CREATE / CUSTOMIZE CHANNEL */
                   /* ========================================================= */
                   <div className="max-w-5xl mx-auto space-y-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-xl font-bold font-display">Creator Channels</h3>
                         <p className="text-xs text-slate-500 dark:text-[#8E9FBE]">
-                          Follow creators to help them unlock Follower Trophies starting at 10 followers!
+                          Customize each channel&apos;s icon, avatar image, and banner art — and share direct channel URLs!
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => {
                           if (!idToken) return onRequireSignIn();
-                          setShowCreateChannel((v) => !v);
+                          openCreateChannelModal();
                         }}
                         className="px-4 py-2 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-bold inline-flex items-center gap-1.5"
                       >
@@ -2446,18 +2732,35 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       {channels.map((ch) => {
                         const trophies = getUnlockedTrophies(ch.followersCount);
                         const topTrophy = trophies[trophies.length - 1];
+                        const canEditCh = canManageChannel(ch);
                         return (
                           <div
                             key={ch.id}
                             className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] overflow-hidden flex flex-col"
                           >
-                            <div className={`h-16 bg-gradient-to-r ${ch.bannerGradient}`} />
+                            <div
+                              className={`h-24 bg-gradient-to-r ${ch.bannerGradient} bg-cover bg-center relative`}
+                              style={
+                                ch.bannerUrl
+                                  ? { backgroundImage: `url(${resolveStudioMediaUrl(ch.bannerUrl)})` }
+                                  : undefined
+                              }
+                            >
+                              {canEditCh && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditChannelModal(ch)}
+                                  className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/85 text-white text-[10px] font-bold inline-flex items-center gap-1 backdrop-blur-xs"
+                                >
+                                  <Palette className="w-3 h-3" />
+                                  <span>Customize</span>
+                                </button>
+                              )}
+                            </div>
                             <div className="p-4 -mt-7 flex-1 flex flex-col justify-between space-y-3">
                               <div className="space-y-2">
                                 <div className="flex items-end justify-between">
-                                  <div className="w-12 h-12 rounded-2xl border-2 border-white dark:border-[#0B1120] bg-slate-900 text-2xl flex items-center justify-center shadow">
-                                    {ch.avatarEmoji}
-                                  </div>
+                                  {renderChannelAvatar(ch, 'w-12 h-12', 'text-2xl')}
                                   {topTrophy && (
                                     <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-bold">
                                       {topTrophy.iconEmoji} {topTrophy.title}
@@ -2505,11 +2808,12 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                                   type="button"
                                   onClick={() => {
                                     setChannelFilterId(ch.id);
-                                    setTab('discover');
+                                    selectTab('discover');
+                                    onChannelChange?.(ch.handle);
                                   }}
                                   className="px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold"
                                 >
-                                  Uploads
+                                  Open Channel
                                 </button>
                               </div>
                             </div>
@@ -2523,6 +2827,81 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                   /* DISCOVER FEED (YOUTUBE-GRADE MEDIA GRID) */
                   /* ========================================================= */
                   <div className="space-y-4">
+                    {/* Active Channel Showcase Banner when filtering by channel */}
+                    {activeFilterChannel && (
+                      <div className="rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] overflow-hidden shadow-xs">
+                        <div
+                          className={`h-28 sm:h-36 bg-gradient-to-r ${activeFilterChannel.bannerGradient} bg-cover bg-center relative`}
+                          style={
+                            activeFilterChannel.bannerUrl
+                              ? { backgroundImage: `url(${resolveStudioMediaUrl(activeFilterChannel.bannerUrl)})` }
+                              : undefined
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChannelFilterId(null);
+                              onChannelChange?.(null);
+                            }}
+                            className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/85 text-white text-[11px] font-semibold backdrop-blur-xs"
+                          >
+                            ← All Discover Videos
+                          </button>
+                        </div>
+                        <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0 -mt-9 sm:-mt-10">
+                            {renderChannelAvatar(activeFilterChannel, 'w-14 h-14 sm:w-16 sm:h-16 border-2 border-white dark:border-[#0B1120]', 'text-2xl')}
+                            <div className="pt-6 sm:pt-7 min-w-0">
+                              <div className="flex items-center gap-1.5 text-base font-bold">
+                                <span className="truncate">{activeFilterChannel.name}</span>
+                                {activeFilterChannel.isOfficial && <BadgeCheck className="w-4 h-4 text-[#2E7BFF]" />}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-[#8E9FBE]">
+                                @{activeFilterChannel.handle} · {formatCount(activeFilterChannel.followersCount)} followers
+                              </div>
+                              {activeFilterChannel.bio && (
+                                <p className="text-xs text-slate-600 dark:text-[#9BB0D4] mt-0.5 line-clamp-2">
+                                  {activeFilterChannel.bio}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const chUrl = `${window.location.origin}/channel/@${encodeURIComponent(activeFilterChannel.handle)}`;
+                                const ok = await copyTextSafe(chUrl);
+                                onNotify?.(ok ? `Copied ${chUrl}` : 'Could not copy channel link.');
+                              }}
+                              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold inline-flex items-center gap-1"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Channel URL</span>
+                            </button>
+                            {canManageChannel(activeFilterChannel) && (
+                              <button
+                                type="button"
+                                onClick={() => openEditChannelModal(activeFilterChannel)}
+                                className="px-3 py-1.5 rounded-xl border border-[#2E7BFF]/40 bg-[#2E7BFF]/10 text-[#1D64E8] dark:text-[#86B6FF] text-xs font-bold inline-flex items-center gap-1"
+                              >
+                                <Palette className="w-3.5 h-3.5" />
+                                <span>Customize</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleFollow(activeFilterChannel.id)}
+                              className="px-4 py-1.5 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-bold"
+                            >
+                              {activeFilterChannel.isFollowing ? 'Following' : 'Follow'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Search + Filters */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <div className="relative flex-1">
@@ -2554,6 +2933,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                         onClick={() => {
                           setKindFilter('all');
                           setChannelFilterId(null);
+                          onChannelChange?.(null);
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
                           kindFilter === 'all' && !channelFilterId
@@ -2580,7 +2960,10 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       {channelFilterId && (
                         <button
                           type="button"
-                          onClick={() => setChannelFilterId(null)}
+                          onClick={() => {
+                            setChannelFilterId(null);
+                            onChannelChange?.(null);
+                          }}
                           className="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold whitespace-nowrap"
                         >
                           Clear Channel Filter ×
@@ -2600,7 +2983,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                         <div className="text-sm font-bold">No creations found</div>
                         <button
                           type="button"
-                          onClick={() => setTab('upload')}
+                          onClick={() => selectTab('upload')}
                           className="px-4 py-2 rounded-xl bg-[#2E7BFF] text-white text-xs font-bold inline-flex items-center gap-1.5"
                         >
                           <Upload className="w-4 h-4" />
@@ -2645,13 +3028,18 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
 
                             <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
                               <div className="flex items-start gap-2.5">
-                                <div
-                                  className={`w-9 h-9 rounded-xl bg-gradient-to-br ${
-                                    item.channel?.bannerGradient || 'from-blue-600 to-violet-600'
-                                  } flex items-center justify-center text-base text-white shrink-0`}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!item.channel) return;
+                                    setChannelFilterId(item.channel.id);
+                                    onChannelChange?.(item.channel.handle);
+                                  }}
+                                  title={item.channel?.name || 'Channel'}
+                                  className="shrink-0"
                                 >
-                                  {item.channel?.avatarEmoji || '⚡'}
-                                </div>
+                                  {renderChannelAvatar(item.channel, 'w-9 h-9', 'text-base')}
+                                </button>
                                 <div className="min-w-0 flex-1">
                                   <button
                                     type="button"
@@ -2884,31 +3272,190 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
             )}
 
             {/* ========================================================= */}
-            {/* CREATE CHANNEL MODAL */}
+            {/* CREATE / CUSTOMIZE CHANNEL MODAL */}
             {/* ========================================================= */}
             {showCreateChannel && (
-              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 p-4">
+              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
                 <form
                   onSubmit={handleCreateChannel}
-                  className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
+                  className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
                 >
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-bold">Create New Studio Channel</h4>
+                    <h4 className="text-base font-bold flex items-center gap-2">
+                      <Palette className="w-4 h-4 text-[#2E7BFF]" />
+                      <span>{editingChannelId ? 'Customize Channel Branding' : 'Create New Studio Channel'}</span>
+                    </h4>
                     <button
                       type="button"
-                      onClick={() => setShowCreateChannel(false)}
+                      onClick={() => {
+                        setShowCreateChannel(false);
+                        setEditingChannelId(null);
+                      }}
                       className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16213D]"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
+
+                  {/* Live Channel Branding Preview */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] overflow-hidden bg-slate-50 dark:bg-[#0F172A]">
+                    <div
+                      className={`h-24 bg-gradient-to-r ${newChBanner} bg-cover bg-center relative`}
+                      style={
+                        newChBannerUrl
+                          ? { backgroundImage: `url(${resolveStudioMediaUrl(newChBannerUrl)})` }
+                          : undefined
+                      }
+                    />
+                    <div className="px-4 pb-3 -mt-6 flex items-end gap-3">
+                      <div className="relative w-12 h-12 shrink-0">
+                        {newChAvatarUrl ? (
+                          <img
+                            src={resolveStudioMediaUrl(newChAvatarUrl)}
+                            alt="Avatar preview"
+                            className="w-12 h-12 rounded-xl object-cover border-2 border-white dark:border-[#0B1120] shadow"
+                          />
+                        ) : (
+                          <div
+                            className={`w-12 h-12 rounded-xl border-2 border-white dark:border-[#0B1120] bg-gradient-to-br ${newChBanner} text-white text-2xl flex items-center justify-center shadow`}
+                          >
+                            {newChEmoji}
+                          </div>
+                        )}
+                        {newChIconUrl && (
+                          <img
+                            src={resolveStudioMediaUrl(newChIconUrl)}
+                            alt="Icon badge preview"
+                            className="w-5 h-5 rounded-md object-cover border border-white dark:border-[#0B1120] absolute -bottom-1 -right-1 shadow bg-slate-900"
+                          />
+                        )}
+                      </div>
+                      <div className="pt-6 min-w-0">
+                        <div className="text-sm font-bold truncate">{newChName.trim() || 'Your Channel Name'}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
+                          @{(newChHandle || 'handle').replace(/^@/, '')}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Hidden file inputs for Channel Icon, Avatar, Banner */}
+                  <input
+                    ref={channelIconInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadChannelAsset('icon', f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <input
+                    ref={channelAvatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadChannelAsset('avatar', f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <input
+                    ref={channelBannerInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadChannelAsset('banner', f);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {/* Upload Custom Channel Icon / Image / Banner */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] space-y-1.5">
+                      <div className="text-[11px] font-bold">Channel Icon</div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(uploadingChAsset)}
+                          onClick={() => channelIconInputRef.current?.click()}
+                          className="flex-1 px-2 py-1.5 rounded-lg bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#86B6FF] text-[11px] font-bold hover:bg-[#2E7BFF]/20"
+                        >
+                          {uploadingChAsset === 'icon' ? 'Uploading…' : newChIconUrl ? 'Change' : 'Upload Icon'}
+                        </button>
+                        {newChIconUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setNewChIconUrl(null)}
+                            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10"
+                            title="Clear icon"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] space-y-1.5">
+                      <div className="text-[11px] font-bold">Channel Image</div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(uploadingChAsset)}
+                          onClick={() => channelAvatarInputRef.current?.click()}
+                          className="flex-1 px-2 py-1.5 rounded-lg bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#86B6FF] text-[11px] font-bold hover:bg-[#2E7BFF]/20"
+                        >
+                          {uploadingChAsset === 'avatar' ? 'Uploading…' : newChAvatarUrl ? 'Change' : 'Upload Image'}
+                        </button>
+                        {newChAvatarUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setNewChAvatarUrl(null)}
+                            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10"
+                            title="Clear image"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] space-y-1.5">
+                      <div className="text-[11px] font-bold">Channel Banner</div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(uploadingChAsset)}
+                          onClick={() => channelBannerInputRef.current?.click()}
+                          className="flex-1 px-2 py-1.5 rounded-lg bg-[#2E7BFF]/12 text-[#1D64E8] dark:text-[#86B6FF] text-[11px] font-bold hover:bg-[#2E7BFF]/20"
+                        >
+                          {uploadingChAsset === 'banner' ? 'Uploading…' : newChBannerUrl ? 'Change' : 'Upload Banner'}
+                        </button>
+                        {newChBannerUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setNewChBannerUrl(null)}
+                            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10"
+                            title="Clear banner"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="space-y-3">
                     <input
                       type="text"
                       required
                       value={newChName}
                       onChange={(e) => setNewChName(e.target.value)}
-                      placeholder="Channel Name (e.g., Nova Gaming)"
+                      placeholder="Channel Name (e.g., ApexNova Games)"
                       className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] text-sm"
                     />
                     <input
@@ -2925,6 +3472,25 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       placeholder="Channel bio…"
                       className="w-full p-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] text-sm"
                     />
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-[#8E9FBE]">
+                        Fallback Banner Gradient
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {BANNER_PRESETS.map((bp) => (
+                          <button
+                            key={bp.id}
+                            type="button"
+                            onClick={() => setNewChBanner(bp.id)}
+                            className={`h-7 rounded-lg bg-gradient-to-r ${bp.id} text-[10px] font-bold text-white border-2 ${
+                              newChBanner === bp.id ? 'border-white ring-2 ring-[#2E7BFF]' : 'border-transparent opacity-85'
+                            }`}
+                          >
+                            {bp.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {CHANNEL_EMOJIS.map((em) => (
                         <button
@@ -2945,17 +3511,27 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowCreateChannel(false)}
+                      onClick={() => {
+                        setShowCreateChannel(false);
+                        setEditingChannelId(null);
+                      }}
                       className="px-4 py-2 rounded-xl border border-slate-300 dark:border-[#243459] text-xs font-semibold"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      disabled={creatingChannel || !newChName.trim()}
-                      className="px-4 py-2 rounded-xl bg-[#2E7BFF] text-white text-xs font-bold"
+                      disabled={creatingChannel || Boolean(uploadingChAsset) || !newChName.trim()}
+                      className="px-4 py-2 rounded-xl bg-[#2E7BFF] text-white text-xs font-bold inline-flex items-center gap-1.5"
                     >
-                      {creatingChannel ? 'Creating…' : 'Create Channel'}
+                      {creatingChannel && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>
+                        {creatingChannel
+                          ? 'Saving…'
+                          : editingChannelId
+                          ? 'Save Channel Branding'
+                          : 'Create Channel'}
+                      </span>
                     </button>
                   </div>
                 </form>
@@ -3022,13 +3598,13 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
               </div>
             )}
             {/* ========================================================= */}
-            {/* PROMOTE CREATION MODAL (Play Billing / Web UPI) */}
+            {/* PROMOTE CREATION MODAL (Play Billing / Verified Web UPI -> ApexNova Games) */}
             {/* ========================================================= */}
             {promoteItem && (
-              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/75 p-4">
+              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
                 <form
                   onSubmit={handleSubmitPromote}
-                  className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
+                  className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-amber-500/40 bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
                 >
                   <div className="flex items-center justify-between">
                     <h4 className="text-base font-bold flex items-center gap-2 text-amber-500">
@@ -3048,9 +3624,9 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                   </p>
                   <div className="space-y-2">
                     {[
-                      { id: 'boost_starter', label: 'Starter Spotlight (7 Days)', price: '₹79 / $1' },
-                      { id: 'boost_pro', label: 'Pro Creator Boost (14 Days)', price: '₹199 / $2.50' },
-                      { id: 'boost_viral', label: 'Viral Studio Takeover (30 Days)', price: '₹499 / $6' },
+                      { id: 'boost_starter', label: 'Starter Spotlight (48h)', price: '₹99 ($1.25)' },
+                      { id: 'boost_pro', label: 'Pro Creator Boost (7 Days)', price: '₹299 ($3.75)' },
+                      { id: 'boost_viral', label: 'Viral Studio Takeover (30 Days)', price: '₹799 ($9.99)' },
                     ].map((tier) => (
                       <label
                         key={tier.id}
@@ -3076,19 +3652,70 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                   </div>
                   {isGooglePlayBillingEnvironment() ? (
                     <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-200">
-                      Processed natively via <strong>Google Play Billing</strong> on Android. Tap Confirm Promotion to record your Play order token.
+                      Processed natively via <strong>Google Play Billing</strong> on Android. Tap Activate Promotion to record your Play order token.
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold">UPI / Order Payment Reference</label>
-                      <input
-                        type="text"
-                        required
-                        value={promotePaymentRef}
-                        onChange={(e) => setPromotePaymentRef(e.target.value)}
-                        placeholder="Enter verified UPI UTR / Order ID..."
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] text-xs"
-                      />
+                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                          Paying to: {promoUpiIntent?.payeeName || promoUpiStatus?.payeeDisplayName || 'ApexNova Games'}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPromoUpiNonce((n) => n + 1)}
+                          className="px-2 py-1 rounded-lg border border-emerald-500/35 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Refresh QR</span>
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-[#9BB0D4]">
+                        Verified merchant Web UPI checkout for Web, apexnova.ai.ai.studio &amp; itch.io — pay directly to <strong>ApexNova Games</strong> without exposing any private UPI ID.
+                      </p>
+
+                      {promoUpiLoading ? (
+                        <div className="py-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#2E7BFF]" />
+                          <span>Generating ApexNova Games UPI QR…</span>
+                        </div>
+                      ) : promoUpiIntent ? (
+                        <div className="flex flex-col sm:flex-row items-center gap-3">
+                          <img
+                            src={promoUpiIntent.qrDataUrl}
+                            alt="ApexNova Games Verified UPI QR"
+                            className="w-28 h-28 rounded-xl bg-white p-1.5 border border-slate-200 shrink-0"
+                          />
+                          <div className="flex-1 space-y-2 text-[11px]">
+                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                              Amount: {promoUpiIntent.formattedInr} · Ref: {promoUpiIntent.orderRef}
+                            </div>
+                            <a
+                              href={promoUpiIntent.upiUri}
+                              className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>Open UPI App (Pay ApexNova Games)</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </div>
+                      ) : promoUpiError ? (
+                        <div className="text-[11px] text-amber-600 dark:text-amber-300">
+                          {promoUpiError}
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">12-Digit UPI UTR / Transaction ID</label>
+                        <input
+                          type="text"
+                          required
+                          value={promotePaymentRef}
+                          onChange={(e) => setPromotePaymentRef(e.target.value)}
+                          placeholder="Enter 12-digit UPI UTR after paying ApexNova Games…"
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0F172A] text-xs"
+                        />
+                      </div>
                     </div>
                   )}
                   <div className="flex justify-end gap-2">

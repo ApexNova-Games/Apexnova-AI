@@ -41,6 +41,7 @@ interface DecryptedPayoutConfig {
 }
 
 export interface PublicUpiStatus {
+  ok: true;
   upiConfigured: boolean;
   payoutMode: 'upi_direct_100';
   payeeDisplayName: string;
@@ -141,7 +142,7 @@ function resolveActivePayoutConfigInternal(): DecryptedPayoutConfig | null {
   if (envUpi && isValidUpiId(envUpi)) {
     return {
       upiId: envUpi,
-      payeeName: envPayee || 'ApexNova AI',
+      payeeName: envPayee || 'ApexNova Games',
       enforceUpiOnly: true,
       source: 'env',
       updatedAt: Date.now(),
@@ -162,7 +163,7 @@ function resolveActivePayoutConfigInternal(): DecryptedPayoutConfig | null {
     if (!isValidUpiId(plaintext)) return null;
     return {
       upiId: plaintext,
-      payeeName: record.payeeName || 'ApexNova AI',
+      payeeName: record.payeeName || 'ApexNova Games',
       enforceUpiOnly: record.enforceUpiOnly !== false,
       source: 'vault',
       updatedAt: record.updatedAt || Date.now(),
@@ -182,7 +183,7 @@ export function saveEncryptedOwnerPayoutConfig(params: {
   if (!isValidUpiId(cleanedUpi)) {
     throw new Error('Please enter a valid UPI ID (for example: name@bankhandle).');
   }
-  const payeeName = (params.payeeName || 'ApexNova AI').trim().slice(0, 80) || 'ApexNova AI';
+  const payeeName = (params.payeeName || 'ApexNova Games').trim().slice(0, 80) || 'ApexNova Games';
   const enforceUpiOnly = params.enforceUpiOnly !== false;
 
   ensureDataDir();
@@ -221,12 +222,21 @@ export function saveEncryptedOwnerPayoutConfig(params: {
   };
 }
 
+function resolvePublicMerchantPayeeName(rawPayeeName?: string | null): string {
+  const cleaned = (rawPayeeName || '').trim();
+  if (!cleaned || /^vansh\s+khamesra$/i.test(cleaned) || /^apexnova\s+ai$/i.test(cleaned)) {
+    return 'ApexNova Games';
+  }
+  return cleaned;
+}
+
 export function getPublicUpiStatus(): PublicUpiStatus {
   const active = resolveActivePayoutConfigInternal();
   return {
+    ok: true,
     upiConfigured: Boolean(active),
     payoutMode: 'upi_direct_100',
-    payeeDisplayName: active?.payeeName || 'ApexNova AI',
+    payeeDisplayName: resolvePublicMerchantPayeeName(active?.payeeName),
     feePercent: 0,
     enforceUpiOnly: active?.enforceUpiOnly !== false,
   };
@@ -238,7 +248,7 @@ export function getOwnerPayoutSummary(): OwnerPayoutSummary {
     return {
       configured: false,
       maskedUpi: '',
-      payeeName: 'ApexNova AI',
+      payeeName: 'ApexNova Games',
       enforceUpiOnly: true,
       source: 'none',
       updatedAt: null,
@@ -286,6 +296,30 @@ function generateOrderRef(): string {
   return `APX${ts}${rand}`;
 }
 
+export const CREATOR_PROMO_CATALOG: Record<
+  string,
+  { id: string; name: string; inrPaise: number; usdCents: number }
+> = {
+  creator_promo_boost_starter: {
+    id: 'creator_promo_boost_starter',
+    name: 'Starter Creator Video Boost (48 Hours)',
+    inrPaise: 9900,
+    usdCents: 119,
+  },
+  creator_promo_boost_pro: {
+    id: 'creator_promo_boost_pro',
+    name: 'Pro Creator Video Boost (7 Days)',
+    inrPaise: 29900,
+    usdCents: 359,
+  },
+  creator_promo_boost_viral: {
+    id: 'creator_promo_boost_viral',
+    name: 'Viral Featured Sponsor Boost (30 Days)',
+    inrPaise: 79900,
+    usdCents: 959,
+  },
+};
+
 export async function buildVerifiedUpiCheckoutIntent(params: {
   buyerUid: string;
   itemId: string;
@@ -301,7 +335,6 @@ export async function buildVerifiedUpiCheckoutIntent(params: {
   amountInrRupees: string;
   formattedInr: string;
   payeeName: string;
-  maskedUpi: string;
   upiUri: string;
   qrDataUrl: string;
   priceSource: 'catalog_verified' | 'custom_store_item';
@@ -326,18 +359,26 @@ export async function buildVerifiedUpiCheckoutIntent(params: {
     throw new Error('Quantity must be between 1 and 20.');
   }
 
-  // Strictly enforce official server catalog price for all built-in APEXNOVA plans & packs
+  // Strictly enforce official server catalog price for all built-in APEXNOVA plans, packs & Creator Promo boosts
   const catalogItem = DEFAULT_SHOP_ITEMS.find((i) => i.id === itemId && i.active);
+  const promoItem = CREATOR_PROMO_CATALOG[itemId];
   let unitUsdCents: number;
   let resolvedItemName: string;
   let isSubscription: boolean;
   let priceSource: 'catalog_verified' | 'custom_store_item';
+  let fixedPromoInrPaise: number | null = null;
 
   if (catalogItem) {
     unitUsdCents = catalogItem.priceCents;
     resolvedItemName = catalogItem.name;
     isSubscription = catalogItem.category === 'subscription';
     priceSource = 'catalog_verified';
+  } else if (promoItem) {
+    unitUsdCents = promoItem.usdCents;
+    resolvedItemName = promoItem.name;
+    isSubscription = false;
+    priceSource = 'catalog_verified';
+    fixedPromoInrPaise = promoItem.inrPaise;
   } else if (
     typeof params.customItemUsdCents === 'number' &&
     Number.isFinite(params.customItemUsdCents) &&
@@ -353,7 +394,9 @@ export async function buildVerifiedUpiCheckoutIntent(params: {
   }
 
   const monthlyInrPaise =
-    catalogItem && typeof catalogItem.fixedInrPaise === 'number' && catalogItem.fixedInrPaise > 0
+    fixedPromoInrPaise !== null
+      ? fixedPromoInrPaise
+      : catalogItem && typeof catalogItem.fixedInrPaise === 'number' && catalogItem.fixedInrPaise > 0
       ? Math.round(catalogItem.fixedInrPaise)
       : convertUsdCentsToRegion(unitUsdCents, 'IN');
   const unitInrPaise =
@@ -372,10 +415,12 @@ export async function buildVerifiedUpiCheckoutIntent(params: {
   const orderRef = generateOrderRef();
   const note = `APEXNOVA ${orderRef} ${resolvedItemName}`.replace(/[^\w\s.\-]/g, '').slice(0, 60);
 
+  const publicPayeeName = resolvePublicMerchantPayeeName(active.payeeName);
+
   // Official NPCI UPI 2.0 deep-link URI (routes 100% of INR directly with 0% fee)
   const upiUri =
     `upi://pay?pa=${encodeURIComponent(active.upiId)}` +
-    `&pn=${encodeURIComponent(active.payeeName)}` +
+    `&pn=${encodeURIComponent(publicPayeeName)}` +
     `&am=${encodeURIComponent(amountInrRupees)}` +
     `&cu=INR` +
     `&tr=${encodeURIComponent(orderRef)}` +
@@ -415,8 +460,7 @@ export async function buildVerifiedUpiCheckoutIntent(params: {
     amountInrPaise,
     amountInrRupees,
     formattedInr,
-    payeeName: active.payeeName,
-    maskedUpi: maskUpiId(active.upiId),
+    payeeName: publicPayeeName,
     upiUri,
     qrDataUrl,
     priceSource,

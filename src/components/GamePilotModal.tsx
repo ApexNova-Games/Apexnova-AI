@@ -7,9 +7,12 @@ import {
   Check,
   CheckCircle2,
   Clipboard,
+  Clock,
   Compass,
   Crown,
+  Download,
   Gamepad2,
+  History,
   Loader2,
   Lock,
   Monitor,
@@ -17,6 +20,7 @@ import {
   Play,
   Power,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -126,10 +130,31 @@ export const GamePilotModal: React.FC<GamePilotModalProps> = ({
   const [autoGoal, setAutoGoal] = useState('Review tactical line & archive position study');
   const [autoBusy, setAutoBusy] = useState(false);
 
+  // Live Historical Log of Match Insights & Strategy Recommendations
+  const [logModeFilter, setLogModeFilter] = useState<'all' | GamePilotModeId>('all');
+  const [logOnlyCurrentGame, setLogOnlyCurrentGame] = useState(false);
+  const [logSearch, setLogSearch] = useState('');
+  const [copiedAdviceId, setCopiedAdviceId] = useState<string | null>(null);
+
   const activeGame = useMemo(
     () => catalog.find((g) => g.id === selectedGameId) || catalog[0] || null,
     [catalog, selectedGameId]
   );
+
+  const filteredAdviceLog = useMemo(() => {
+    const items = session?.recentAdvice || [];
+    const q = logSearch.trim().toLowerCase();
+    return items.filter((adv) => {
+      if (logOnlyCurrentGame && adv.gameId !== selectedGameId) return false;
+      if (logModeFilter !== 'all' && adv.mode !== logModeFilter) return false;
+      if (q) {
+        const haystack =
+          `${adv.gameId} ${adv.mode} ${adv.prompt} ${adv.response} ${adv.modelUsed}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [session?.recentAdvice, logOnlyCurrentGame, selectedGameId, logModeFilter, logSearch]);
 
   const stopScreenCapture = useCallback(() => {
     if (screenStreamRef.current) {
@@ -331,7 +356,7 @@ export const GamePilotModal: React.FC<GamePilotModalProps> = ({
     return dataUrl;
   };
 
-  const handleAnalyze = async (includeScreenFrame = false) => {
+  const handleAnalyze = async (includeScreenFrame = false, promptOverride?: string) => {
     const token = await getFreshToken();
     if (!token) {
       onRequestSignIn();
@@ -345,13 +370,14 @@ export const GamePilotModal: React.FC<GamePilotModalProps> = ({
         gameId: selectedGameId,
         mode: selectedMode,
         prompt:
+          (promptOverride && promptOverride.trim()) ||
           promptInput.trim() ||
           `Analyze current state in ${activeGame?.name || selectedGameId} and recommend optimal next plays.`,
         screenshotBase64: frameDataUrl,
         screenshotMime: 'image/jpeg',
       });
       setSession(res.session);
-      setPromptInput('');
+      if (!promptOverride) setPromptInput('');
     } catch (err) {
       setCoachError(err instanceof Error ? err.message : 'GamePilot AI analysis failed.');
     } finally {
@@ -429,6 +455,46 @@ export const GamePilotModal: React.FC<GamePilotModalProps> = ({
     } finally {
       setRefreshingSub(false);
     }
+  };
+
+  const handleCopyAdvice = async (advId: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedAdviceId(advId);
+      window.setTimeout(() => setCopiedAdviceId((prev) => (prev === advId ? null : prev)), 1800);
+      onNotify('Match insight copied to clipboard.');
+    } catch {
+      onNotify('Unable to copy insight.');
+    }
+  };
+
+  const handleExportAdviceLog = () => {
+    if (!filteredAdviceLog.length) return;
+    const lines: string[] = [
+      '# ApexNova GamePilot — Live Match Insights & Strategy Log',
+      `Exported: ${new Date().toLocaleString()}`,
+      `Entries: ${filteredAdviceLog.length}`,
+      '',
+    ];
+    for (const adv of filteredAdviceLog) {
+      const ts = adv.createdAt ? new Date(adv.createdAt).toLocaleString() : 'Live';
+      lines.push(`## ${adv.gameId.toUpperCase()} · ${adv.mode.replace(/_/g, ' ')} (${ts})`);
+      lines.push(`- Model: ${adv.modelUsed}`);
+      lines.push(`- Prompt: ${adv.prompt}`);
+      lines.push('');
+      lines.push(adv.response);
+      lines.push('\n---\n');
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gamepilot-match-insights-${Date.now()}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    onNotify(`Exported ${filteredAdviceLog.length} match insight(s) as Markdown.`);
   };
 
   if (!open) return null;
@@ -782,10 +848,265 @@ export const GamePilotModal: React.FC<GamePilotModalProps> = ({
                   })}
                 </div>
 
+                {/* Live Game Connection Status Banner */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-[#1A294E] bg-gradient-to-r from-[#2E7BFF]/8 via-white dark:via-[#0B1328] to-emerald-500/8 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        session?.connected && session.gameId === selectedGameId
+                          ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.85)]'
+                          : 'bg-amber-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                        <span>
+                          {session?.connected && session.gameId === selectedGameId
+                            ? `Connected Live · ${activeGame?.name || selectedGameId}`
+                            : `Standby · ${activeGame?.name || selectedGameId} Not Connected`}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-[#162344] text-[10px] font-semibold text-slate-700 dark:text-[#9CB2D8]">
+                          Channel: {selectedMethod.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-[#869AC0] truncate">
+                        {session?.lastTelemetry && session.lastTelemetry.gameId === selectedGameId
+                          ? `Telemetry active (${session.lastTelemetry.sourceLabel})`
+                          : 'Connect game adapter or sync live telemetry for real-time callouts'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={connecting}
+                      onClick={() => void handleToggleConnect()}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                        session?.connected && session.gameId === selectedGameId
+                          ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white'
+                      }`}
+                    >
+                      {session?.connected && session.gameId === selectedGameId ? 'Live Active' : 'Connect Now'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={analyzing}
+                      onClick={() => void handleAnalyze(screenActive)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#253763] bg-white dark:bg-[#0D162E] hover:border-[#2E7BFF] text-[11px] font-bold"
+                    >
+                      Run Coach
+                    </button>
+                  </div>
+                </div>
+
                 {coachError && (
                   <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
                     <span>{coachError}</span>
+                  </div>
+                )}
+
+                {/* Mode A — Victory Coach Panel */}
+                {selectedMode === 'victory_coach' && (
+                  <div className="p-4 rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/8 via-transparent to-[#2E7BFF]/8 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold flex items-center gap-1.5 text-amber-600 dark:text-amber-300">
+                        <Trophy className="w-4 h-4" />
+                        Victory Coach Mode — Win-Condition &amp; Advantage Execution
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-[#8DA2C8]">
+                        Focus: Convert leads into clean wins
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {[
+                        {
+                          label: 'Identify Win Condition',
+                          desc: `Pinpoint the fastest winning path for ${activeGame?.name || 'this match'}`,
+                          prompt: `Victory Coach: Identify our highest-probability win condition right now in ${activeGame?.name || selectedGameId} and the exact 3 steps to convert it.`,
+                        },
+                        {
+                          label: 'Mistake & Blunder Guard',
+                          desc: 'Detect risky overextensions, traps, or throw conditions',
+                          prompt: `Victory Coach: Audit our current state in ${activeGame?.name || selectedGameId} for the biggest potential throws, traps, or tactical mistakes to avoid.`,
+                        },
+                        {
+                          label: 'Closing Sequence',
+                          desc: 'Exact endgame / high-ground / checkmate finishing plan',
+                          prompt: `Victory Coach: Give a step-by-step closing sequence to cleanly finish the game from the current state in ${activeGame?.name || selectedGameId}.`,
+                        },
+                      ].map((action) => (
+                        <button
+                          key={action.label}
+                          type="button"
+                          disabled={analyzing}
+                          onClick={() => void handleAnalyze(screenActive, action.prompt)}
+                          className="p-3 rounded-xl border border-amber-500/25 bg-white dark:bg-[#091228] hover:border-amber-500 text-left transition-colors"
+                        >
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">{action.label}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-[#8DA2C8] mt-1">{action.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Mode B — Live Assistant Panel */}
+                {selectedMode === 'live_assistant' && (
+                  <div className="p-4 rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-500/8 via-transparent to-cyan-500/8 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300">
+                        <Activity className="w-4 h-4" />
+                        Live Assistant Panel — Real-Time Tactical Callouts
+                      </span>
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        {screenActive ? 'Screen Vision Live' : session?.connected ? 'Adapter Connected' : 'Ready for Sync'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {[
+                        {
+                          label: 'Next Best Play Now',
+                          prompt: `Live Assistant: Give the immediate single highest-EV action to take in the next 10 seconds for ${activeGame?.name || selectedGameId}.`,
+                        },
+                        {
+                          label: 'Threat & Danger Radar',
+                          prompt: `Live Assistant: What are the top 2 immediate threats or enemy plays I must respect right now in ${activeGame?.name || selectedGameId}?`,
+                        },
+                        {
+                          label: 'Resource & Tempo Read',
+                          prompt: `Live Assistant: Read my current tempo, economy/cooldown state, and whether to press or reset in ${activeGame?.name || selectedGameId}.`,
+                        },
+                      ].map((q) => (
+                        <button
+                          key={q.label}
+                          type="button"
+                          disabled={analyzing}
+                          onClick={() => void handleAnalyze(screenActive, q.prompt)}
+                          className="px-3 py-2.5 rounded-xl border border-emerald-500/25 bg-white dark:bg-[#091228] hover:border-emerald-500 text-left text-xs font-bold text-slate-900 dark:text-white transition-colors"
+                        >
+                          ⚡ {q.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Mode C — Strategy Planner Recommendations */}
+                {selectedMode === 'strategy_planner' && (
+                  <div className="p-4 rounded-2xl border border-[#2E7BFF]/35 bg-gradient-to-br from-[#2E7BFF]/8 via-transparent to-violet-500/8 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold flex items-center gap-1.5 text-[#2E7BFF]">
+                        <Compass className="w-4 h-4" />
+                        Strategy Planner Recommendations — {activeGame?.name || 'Active Game'}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-[#8DA2C8]">
+                        Click any recommendation to generate tailored tactical lines
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      {(selectedGameId === 'chess'
+                        ? [
+                            {
+                              phase: 'Phase 1 · Opening Tempo',
+                              title: 'Center Control & King Safety',
+                              detail: 'Prioritize rapid minor-piece development, castle early, and contest central squares before flank pawn breaks.',
+                            },
+                            {
+                              phase: 'Phase 2 · Middlegame Plan',
+                              title: 'Weak-Square & File Pressure',
+                              detail: 'Identify pawn-structure targets, double rooks on half-open files, and avoid unprovoked weakening moves.',
+                            },
+                            {
+                              phase: 'Phase 3 · Endgame Conversion',
+                              title: 'King Activation & Passed Pawn',
+                              detail: 'Centralize the king immediately in simplified positions and calculate opposition or rook-behind-passed-pawn lines.',
+                            },
+                          ]
+                        : selectedGameId === 'lol'
+                        ? [
+                            {
+                              phase: 'Phase 1 · Laning & Wave State',
+                              title: 'Level-2 Priority & Crash Timing',
+                              detail: 'Manage slow-push waves to crash cannon waves before backing and protect river vision against 3:15 jungle timers.',
+                            },
+                            {
+                              phase: 'Phase 2 · Midgame Macro',
+                              title: 'Cross-Map Objective Trading',
+                              detail: 'Shadow sidelanes 45s prior to Dragon/Atakhan spawns and convert picks into tier-2 turret gold or Baron control.',
+                            },
+                            {
+                              phase: 'Phase 3 · Closing Teamfights',
+                              title: 'Coordinated Engage & Reset',
+                              detail: 'Stack deep wards around Baron/Elder pit, peel carries or flank priority targets with stopwatch/flash tracking.',
+                            },
+                          ]
+                        : selectedGameId === 'dota2'
+                        ? [
+                            {
+                              phase: 'Phase 1 · Lane Equilibrium',
+                              title: 'Lotus & Wisdom Shrine Timers',
+                              detail: 'Contest 3:00/6:00 healing lotuses and 7:00 Wisdom Shrines while securing ranged creep denies.',
+                            },
+                            {
+                              phase: 'Phase 2 · Smoke & Map Shrink',
+                              title: 'Tormentor & Roshan Timing',
+                              detail: 'Group with core item spikes (BKB/Blink) under Smoke of Deceit to take outer towers and claim 20-min Tormentor/Roshan.',
+                            },
+                            {
+                              phase: 'Phase 3 · Highground Siege',
+                              title: 'Aegis Patience & Buyback Math',
+                              detail: 'Force enemy buybacks cleanly before committing deep inside T3/T4 choke points.',
+                            },
+                          ]
+                        : [
+                            {
+                              phase: 'Phase 1 · Early Resource Loop',
+                              title: 'Iron/Diamond & Shield Benchmark',
+                              detail: 'Secure shield, food farm, and iron/diamond gear cleanly before risky cave or Nether expeditions.',
+                            },
+                            {
+                              phase: 'Phase 2 · Progression & Buffs',
+                              title: 'Enchanting & Potion Prep',
+                              detail: 'Establish villager trading hall / enchanting setup plus Fire Resistance and Golden Apples before Boss fights.',
+                            },
+                            {
+                              phase: 'Phase 3 · Endgame Optimization',
+                              title: 'Automated Farms & End Raid',
+                              detail: 'Build sustainable storage/redstone loops and bring slow-falling/beds or bow power upgrades for clean clears.',
+                            },
+                          ]
+                      ).map((rec) => (
+                        <button
+                          key={rec.phase}
+                          type="button"
+                          disabled={analyzing}
+                          onClick={() =>
+                            void handleAnalyze(
+                              screenActive,
+                              `Strategy Planner (${rec.phase} — ${rec.title}): Create a tailored action checklist for our current state in ${activeGame?.name || selectedGameId}. Context: ${rec.detail}`
+                            )
+                          }
+                          className="p-3 rounded-xl border border-[#2E7BFF]/25 bg-white dark:bg-[#091228] hover:border-[#2E7BFF] text-left transition-colors flex flex-col justify-between gap-2"
+                        >
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#2E7BFF]">
+                              {rec.phase}
+                            </div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white mt-0.5">
+                              {rec.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-[#8DA2C8] mt-1 leading-snug">
+                              {rec.detail}
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-bold text-[#2E7BFF]">
+                            Deep-Dive This Plan →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -1108,32 +1429,173 @@ export const GamePilotModal: React.FC<GamePilotModalProps> = ({
                     </button>
                   </div>
 
-                  <div className="space-y-3 max-h-72 overflow-y-auto apex-scroll pr-1">
-                    {session && session.recentAdvice.length > 0 ? (
-                      session.recentAdvice.map((adv) => (
-                        <div
-                          key={adv.id}
-                          className="p-3.5 rounded-xl border border-slate-200 dark:border-[#1B294B] bg-slate-50/75 dark:bg-[#081022] space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#869AC0]">
-                            <span className="font-bold text-[#2E7BFF]">
-                              {adv.gameId.toUpperCase()} · {adv.mode.replace('_', ' ')}
-                            </span>
-                            <span>{adv.modelUsed}</span>
-                          </div>
-                          <div className="text-xs font-semibold text-slate-700 dark:text-[#C5D4EE]">
-                            Q: {adv.prompt}
-                          </div>
-                          <div className="text-xs leading-relaxed">
-                            <MarkdownRenderer content={adv.response} isDark={isDark} />
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="py-8 text-center text-xs text-slate-500 dark:text-[#7E92B8]">
-                        Sync live telemetry, share your game window, or click <strong>Coach Me</strong> to get real strategy guidance.
+                  {/* Live Historical Log of Match Insights & Strategy Recommendations */}
+                  <div className="pt-2 border-t border-slate-200 dark:border-[#192647] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <History className="w-4 h-4 text-[#2E7BFF]" />
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Live Match Insights &amp; Strategy History Log
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          Live ({filteredAdviceLog.length}/{session?.recentAdvice.length || 0})
+                        </span>
                       </div>
-                    )}
+                      <button
+                        type="button"
+                        disabled={filteredAdviceLog.length === 0}
+                        onClick={handleExportAdviceLog}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-[#21335C] text-[11px] font-semibold inline-flex items-center gap-1 hover:border-[#2E7BFF] disabled:opacity-45"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Export Log (.md)</span>
+                      </button>
+                    </div>
+
+                    {/* Filter Pills & Keyword Search */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: 'All Modes' },
+                          { id: 'victory_coach', label: 'Victory Coach' },
+                          { id: 'live_assistant', label: 'Live Assistant' },
+                          { id: 'strategy_planner', label: 'Strategy Planner' },
+                          { id: 'practice_training', label: 'Practice' },
+                        ] as const
+                      ).map((pill) => (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setLogModeFilter(pill.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                            logModeFilter === pill.id
+                              ? 'border-[#2E7BFF] bg-[#2E7BFF]/15 text-[#2E7BFF]'
+                              : 'border-slate-200 dark:border-[#1E2E54] text-slate-600 dark:text-[#8FA4CA] hover:border-[#2E7BFF]/50'
+                          }`}
+                        >
+                          {pill.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setLogOnlyCurrentGame((v) => !v)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          logOnlyCurrentGame
+                            ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-[#1E2E54] text-slate-600 dark:text-[#8FA4CA] hover:border-indigo-500/50'
+                        }`}
+                      >
+                        {activeGame?.name || selectedGameId} Only
+                      </button>
+                      <div className="relative flex-1 min-w-[150px]">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={logSearch}
+                          onChange={(e) => setLogSearch(e.target.value)}
+                          placeholder="Filter log insights..."
+                          className="w-full h-7 pl-7 pr-2.5 rounded-lg border border-slate-200 dark:border-[#1E2E54] bg-slate-50 dark:bg-[#081022] text-[11px] focus:outline-none focus:border-[#2E7BFF]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 max-h-80 overflow-y-auto apex-scroll pr-1">
+                      {session && session.recentAdvice.length > 0 ? (
+                        filteredAdviceLog.length > 0 ? (
+                          filteredAdviceLog.map((adv, idx) => {
+                            const tsLabel = adv.createdAt
+                              ? new Date(adv.createdAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit',
+                                })
+                              : 'Live';
+                            return (
+                              <div
+                                key={adv.id}
+                                className="p-3.5 rounded-xl border border-slate-200 dark:border-[#1B294B] bg-slate-50/75 dark:bg-[#081022] space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#869AC0]">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {idx === 0 && logModeFilter === 'all' && !logSearch && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-bold text-[10px]">
+                                        LATEST
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-[#2E7BFF]">
+                                      {adv.gameId.toUpperCase()} · {adv.mode.replace(/_/g, ' ')}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                                      <Clock className="w-3 h-3" />
+                                      {tsLabel}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-[#13203E] text-[10px] font-medium">
+                                      {adv.modelUsed}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleCopyAdvice(adv.id, adv.response)}
+                                      className="px-2 py-0.5 rounded border border-slate-200 dark:border-[#22335C] hover:border-[#2E7BFF] text-[10px] font-semibold inline-flex items-center gap-1"
+                                      title="Copy recommendation"
+                                    >
+                                      {copiedAdviceId === adv.id ? (
+                                        <>
+                                          <Check className="w-2.5 h-2.5 text-emerald-500" />
+                                          <span>Copied</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Clipboard className="w-2.5 h-2.5" />
+                                          <span>Copy</span>
+                                        </>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={analyzing}
+                                      onClick={() => void handleAnalyze(false, adv.prompt)}
+                                      className="px-2 py-0.5 rounded border border-[#2E7BFF]/40 text-[#2E7BFF] hover:bg-[#2E7BFF]/10 disabled:opacity-50 text-[10px] font-semibold inline-flex items-center gap-1"
+                                      title="Re-run this coaching query with latest match state"
+                                    >
+                                      <RefreshCw className="w-2.5 h-2.5" />
+                                      <span>Re-run</span>
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="text-xs font-semibold text-slate-700 dark:text-[#C5D4EE]">
+                                  Q: {adv.prompt}
+                                </div>
+                                <div className="text-xs leading-relaxed">
+                                  <MarkdownRenderer content={adv.response} isDark={isDark} />
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="py-6 text-center text-xs text-slate-500 dark:text-[#7E92B8]">
+                            No match insights match the active log filter.{' '}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLogModeFilter('all');
+                                setLogOnlyCurrentGame(false);
+                                setLogSearch('');
+                              }}
+                              className="text-[#2E7BFF] font-semibold hover:underline"
+                            >
+                              Reset filters
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <div className="py-8 text-center text-xs text-slate-500 dark:text-[#7E92B8]">
+                          Sync live telemetry, share your game window, or click <strong>Coach Me</strong> to build your live match insights history log.
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

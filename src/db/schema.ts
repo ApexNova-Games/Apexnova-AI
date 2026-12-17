@@ -203,7 +203,9 @@ export const creatorChannels = pgTable('creator_channels', {
   handle: text('handle').notNull().unique(),
   bio: text('bio').notNull().default(''),
   avatarEmoji: text('avatar_emoji').notNull().default('✨'),
+  iconUrl: text('icon_url'),
   avatarUrl: text('avatar_url'),
+  bannerUrl: text('banner_url'),
   bannerGradient: text('banner_gradient')
     .notNull()
     .default('from-blue-600 via-violet-600 to-fuchsia-600'),

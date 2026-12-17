@@ -9,6 +9,7 @@
     "build": "vite build",
     "build:teams": "node scripts/build-teams-package.mjs",
     "build:itch": "node scripts/build-itch-bundle.mjs",
+    "build:all-targets": "node scripts/build-all-targets.mjs",
     "build:windows": "bash scripts/build-windows-release.sh",
     "export:clean": "bash scripts/export-clean-zip.sh",
     "sync:assets": "node scripts/sync-external-assets.mjs",

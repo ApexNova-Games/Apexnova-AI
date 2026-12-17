@@ -507,10 +507,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ? [
             {
               id: 'creator_hub',
-              label: 'ApexNova Studio',
-              description: 'Publish & watch creator channels',
+              label: 'NovaTube',
+              description: 'Watch, upload & promote videos & channels',
               icon: Tv,
               iconColor: 'text-pink-500',
+              badge: 'Videos',
               onClick: () => runAndClose(onOpenCreatorHub),
             },
           ]

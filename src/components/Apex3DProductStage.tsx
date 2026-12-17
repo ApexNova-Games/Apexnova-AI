@@ -1110,8 +1110,8 @@ export const Apex3DProductStage: React.FC<Apex3DProductStageProps> = ({
       ref={stageRef}
       className={
         fullBleed
-          ? 'relative w-full min-h-[calc(100vh-64px)] h-[calc(100vh-64px)] max-h-[920px] min-h-[600px] overflow-hidden select-none'
-          : 'relative w-full h-[520px] sm:h-[600px] rounded-[28px] overflow-hidden border border-white/10 shadow-[0_28px_90px_rgba(2,6,20,0.65)] select-none'
+          ? 'relative w-full h-[calc(100dvh-56px)] sm:h-[calc(100dvh-64px)] min-h-[420px] sm:min-h-[540px] max-h-[920px] overflow-hidden select-none'
+          : 'relative w-full h-[400px] sm:h-[540px] lg:h-[600px] rounded-2xl sm:rounded-[28px] overflow-hidden border border-white/10 shadow-[0_28px_90px_rgba(2,6,20,0.65)] select-none'
       }
       style={{ background: activeEdition.bgGradient, transition: 'background 420ms ease' }}
       aria-label="Interactive 3D ApexNova AI Neon Robot Logo Stage"

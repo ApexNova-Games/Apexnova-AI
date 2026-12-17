@@ -2295,7 +2295,6 @@ export interface VerifiedUpiIntentResponse {
   amountInrRupees: string;
   formattedInr: string;
   payeeName: string;
-  maskedUpi: string;
   upiUri: string;
   qrDataUrl: string;
   priceSource: 'catalog_verified' | 'custom_store_item';
@@ -3222,7 +3221,9 @@ export interface CreatorChannelItem {
   handle: string;
   bio: string;
   avatarEmoji: string;
+  iconUrl: string | null;
   avatarUrl: string | null;
+  bannerUrl: string | null;
   bannerGradient: string;
   category: string;
   isOfficial: boolean;
@@ -3288,7 +3289,9 @@ export interface PublishedCreationItem {
     name: string;
     handle: string;
     avatarEmoji: string;
+    iconUrl: string | null;
     avatarUrl: string | null;
+    bannerUrl: string | null;
     bannerGradient: string;
     isOfficial: boolean;
     followersCount: number;
@@ -3319,6 +3322,9 @@ export async function createCreatorChannelApi(params: {
   handle?: string;
   bio?: string;
   avatarEmoji?: string;
+  iconUrl?: string | null;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
   bannerGradient?: string;
   category?: string;
 }): Promise<CreatorChannelItem> {
@@ -3333,12 +3339,51 @@ export async function createCreatorChannelApi(params: {
       handle: params.handle,
       bio: params.bio,
       avatarEmoji: params.avatarEmoji,
+      iconUrl: params.iconUrl,
+      avatarUrl: params.avatarUrl,
+      bannerUrl: params.bannerUrl,
       bannerGradient: params.bannerGradient,
       category: params.category,
     }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Could not create channel.');
+  return data.channel as CreatorChannelItem;
+}
+
+export async function updateCreatorChannelApi(params: {
+  idToken: string;
+  channelId: string;
+  name?: string;
+  handle?: string;
+  bio?: string;
+  avatarEmoji?: string;
+  iconUrl?: string | null;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerGradient?: string;
+  category?: string;
+}): Promise<CreatorChannelItem> {
+  const res = await apiFetch(`/api/creator/channels/${encodeURIComponent(params.channelId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.idToken}`,
+    },
+    body: JSON.stringify({
+      name: params.name,
+      handle: params.handle,
+      bio: params.bio,
+      avatarEmoji: params.avatarEmoji,
+      iconUrl: params.iconUrl,
+      avatarUrl: params.avatarUrl,
+      bannerUrl: params.bannerUrl,
+      bannerGradient: params.bannerGradient,
+      category: params.category,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error || 'Could not update channel.');
   return data.channel as CreatorChannelItem;
 }
 

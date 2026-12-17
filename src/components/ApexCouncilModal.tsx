@@ -246,7 +246,7 @@ export const ApexCouncilModal: React.FC<ApexCouncilModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-bg-secondary shadow-2xl"
+        className="flex max-h-[94dvh] sm:max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-bg-secondary shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

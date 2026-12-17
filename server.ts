@@ -77,6 +77,7 @@ import {
   createAnnouncement,
   createChatServer,
   createCreatorChannel,
+  updateCreatorChannel,
   createPublishedCreation,
   createSharedShowcaseEntry,
   createSocialStory,
@@ -397,7 +398,23 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
+function resolveServerPort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    } else if (arg === '--port' && args[i + 1]) {
+      const parsed = Number(args[i + 1]);
+      if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    }
+  }
+  const envPort = Number(process.env.PORT || 3000);
+  return Number.isInteger(envPort) && envPort > 0 ? envPort : 3000;
+}
+
+const PORT = resolveServerPort();
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const upload = multer({
@@ -4383,7 +4400,8 @@ async function startServer() {
         console.error('[CloudSQL] Non-fatal transaction record sync error:', dbErr);
       }
       res.setHeader('Cache-Control', 'no-store');
-      return res.json(result);
+      const { maskedUpi: _internalMasked, ...publicResult } = result;
+      return res.json(publicResult);
     } catch (err) {
       return res.status(400).json({
         error: err instanceof Error ? err.message : 'Unable to verify UPI transaction reference.',
@@ -6352,7 +6370,9 @@ async function startServer() {
         handle: typeof req.body?.handle === 'string' ? req.body.handle : undefined,
         bio: typeof req.body?.bio === 'string' ? req.body.bio : undefined,
         avatarEmoji: typeof req.body?.avatarEmoji === 'string' ? req.body.avatarEmoji : undefined,
+        iconUrl: typeof req.body?.iconUrl === 'string' ? req.body.iconUrl : null,
         avatarUrl: typeof req.body?.avatarUrl === 'string' ? req.body.avatarUrl : null,
+        bannerUrl: typeof req.body?.bannerUrl === 'string' ? req.body.bannerUrl : null,
         bannerGradient: typeof req.body?.bannerGradient === 'string' ? req.body.bannerGradient : undefined,
         category: typeof req.body?.category === 'string' ? req.body.category : undefined,
       });
@@ -6360,6 +6380,51 @@ async function startServer() {
     } catch (err) {
       return res.status(400).json({
         error: err instanceof Error ? err.message : 'Could not create creator channel.',
+      });
+    }
+  });
+
+  app.patch('/api/creator/channels/:id', socialLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user!;
+      const modStatus = await getUserStudioModerationStatus(actor.uid);
+      if (modStatus.isBanned && !actor.isOwnerAdmin) {
+        return res.status(403).json({
+          error: `Your account is permanently banned from ApexNova Studio (${modStatus.strikesCount}/${STUDIO_MAX_STRIKES} safety flags).`,
+          studioBanned: true,
+        });
+      }
+      if (typeof req.body?.name === 'string' || typeof req.body?.bio === 'string') {
+        const safety = screenStudioContentSafety({
+          title: String(req.body?.name || 'Channel'),
+          description: String(req.body?.bio || ''),
+        });
+        if (!safety.safe) {
+          return res.status(403).json({ error: safety.reason || 'Blocked unsafe channel metadata.', safetyBlocked: true });
+        }
+      }
+      const updated = await updateCreatorChannel({
+        channelId: String(req.params.id || ''),
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        isOwnerAdmin: actor.isOwnerAdmin,
+        name: typeof req.body?.name === 'string' ? req.body.name : undefined,
+        handle: typeof req.body?.handle === 'string' ? req.body.handle : undefined,
+        bio: typeof req.body?.bio === 'string' ? req.body.bio : undefined,
+        avatarEmoji: typeof req.body?.avatarEmoji === 'string' ? req.body.avatarEmoji : undefined,
+        iconUrl: req.body?.iconUrl !== undefined ? (typeof req.body.iconUrl === 'string' ? req.body.iconUrl : null) : undefined,
+        avatarUrl: req.body?.avatarUrl !== undefined ? (typeof req.body.avatarUrl === 'string' ? req.body.avatarUrl : null) : undefined,
+        bannerUrl: req.body?.bannerUrl !== undefined ? (typeof req.body.bannerUrl === 'string' ? req.body.bannerUrl : null) : undefined,
+        bannerGradient: typeof req.body?.bannerGradient === 'string' ? req.body.bannerGradient : undefined,
+        category: typeof req.body?.category === 'string' ? req.body.category : undefined,
+      });
+      if (!updated.ok) {
+        return res.status(updated.status).json({ error: updated.error });
+      }
+      return res.json({ ok: true, channel: updated.channel });
+    } catch (err) {
+      return res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not update creator channel.',
       });
     }
   });
@@ -7490,8 +7555,8 @@ async function startServer() {
         createViteServer({
           server: {
             middlewareMode: true,
-            hmr: hmrDisabled ? false : { server: httpServer },
-            ws: hmrDisabled ? false : undefined,
+            hmr: !hmrDisabled,
+            ws: hmrDisabled ? false : { server: httpServer },
           },
           appType: 'spa',
         })

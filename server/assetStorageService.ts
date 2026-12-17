@@ -2,13 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getApps } from 'firebase-admin/app';
 import {
   EXTERNAL_ASSET_CATALOG,
   getExternalAssetByKey,
   getExternalAssetList,
   type ExternalAssetDescriptor,
 } from '../src/config/assetManifest.ts';
-import { getFirebaseAdminApp } from '../src/lib/firebase-admin.ts';
+import '../src/lib/firebase-admin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -148,7 +149,7 @@ export function getExternalStorageStatus(): ExternalStorageStatus {
   const gcsConfigured = gcsMissing.length === 0;
 
   const fbBucket = process.env.FIREBASE_STORAGE_BUCKET?.trim() || getFirebaseConfigBucket();
-  const fbAdminReady = Boolean(getFirebaseAdminApp());
+  const fbAdminReady = getApps().length > 0;
   const firebaseMissing: string[] = [];
   if (!fbBucket) firebaseMissing.push('FIREBASE_STORAGE_BUCKET');
   if (!fbAdminReady) firebaseMissing.push('GOOGLE_APPLICATION_CREDENTIALS');

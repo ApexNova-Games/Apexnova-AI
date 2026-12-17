@@ -7,3 +7,8 @@ const app = getApps().length
   : initializeApp({ projectId: firebaseConfig.projectId });
 
 export const adminAuth = getAuth(app);
+
+export function getFirebaseAdminApp() {
+  return app;
+}
+

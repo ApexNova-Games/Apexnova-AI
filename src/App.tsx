@@ -358,7 +358,14 @@ import {
   wipeAllDeviceDataFrontendOnly,
   type PlayStoreSelfTestReport,
 } from './lib/playStoreCompliance';
-import { normalizeWebsiteRoute, ROUTE_SEO, type WebsiteRoute } from './config/brand';
+import {
+  extractLaunchFromPathname,
+  extractVideoRouteFromPathname,
+  normalizeWebsiteRoute,
+  ROUTE_SEO,
+  type DeepLaunchTarget,
+  type WebsiteRoute,
+} from './config/brand';
 import {
   FREE_TRIAL_DAYS,
   REGION_PROFILES,
@@ -536,6 +543,7 @@ const CreatorStudioHub = lazy(() =>
     default: m.CreatorStudioHub,
   }))
 );
+import type { StudioTab } from './components/CreatorStudioHub';
 const UsernameClaimModal = lazy(() =>
   import('./components/UsernameClaimModal').then((m) => ({
     default: m.UsernameClaimModal,
@@ -657,18 +665,6 @@ function extractMapsIntentQuery(promptText: string, forceMaps: boolean): string 
 function extractShareIdFromPathname(pathname: string): string | null {
   const m = pathname.match(/^\/share\/([a-zA-Z0-9_-]{6,64})\/?$/);
   return m ? m[1] : null;
-}
-
-function extractVideoRouteFromPathname(pathname: string): { isVideoHub: boolean; videoId: string | null } {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  if (clean.toLowerCase() === '/videos') {
-    return { isVideoHub: true, videoId: null };
-  }
-  const m = clean.match(/^\/(?:videos|watch)\/([a-zA-Z0-9_-]{3,80})$/i);
-  if (m) {
-    return { isVideoHub: true, videoId: m[1] };
-  }
-  return { isVideoHub: false, videoId: null };
 }
 
 const PROMPT_CATEGORY_STORAGE_KEY = 'apexnova_prompt_categories_v1';
@@ -1175,7 +1171,18 @@ export default function App() {
   const [creatorWatchId, setCreatorWatchId] = useState<string | null>(() =>
     typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).videoId : null
   );
-  const [creatorChannelHandle, setCreatorChannelHandle] = useState<string | null>(null);
+  const [creatorChannelHandle, setCreatorChannelHandle] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).channelHandle : null
+  );
+  const [creatorInitialTab, setCreatorInitialTab] = useState<StudioTab | null>(() =>
+    typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).tab : null
+  );
+  const [creatorActiveUrlTab, setCreatorActiveUrlTab] = useState<StudioTab>(() =>
+    (typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).tab : null) || 'discover'
+  );
+  const [creatorActiveUrlChannel, setCreatorActiveUrlChannel] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).channelHandle : null
+  );
   const [socialProfile, setSocialProfile] = useState<SocialProfilePayload | null>(null);
   const [usernameModalOpen, setUsernameModalOpen] = useState(false);
   const promptedUsernameUidRef = useRef<string | null>(null);
@@ -1936,24 +1943,11 @@ export default function App() {
       setIsOffline(true);
       showToast('Wi-Fi disconnected — APEXNOVA Offline Edge AI activated automatically!');
     };
-    const handlePop = () => {
-      setSharedRouteId(extractShareIdFromPathname(window.location.pathname));
-      const vidRoute = extractVideoRouteFromPathname(window.location.pathname);
-      if (vidRoute.isVideoHub) {
-        setCreatorWatchId(vidRoute.videoId);
-        setCreatorHubOpen(true);
-      } else {
-        setCreatorHubOpen(false);
-        setCreatorWatchId(null);
-      }
-    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    window.addEventListener('popstate', handlePop);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('popstate', handlePop);
     };
   }, [handleFlushOfflineQueue]);
 
@@ -2594,26 +2588,149 @@ export default function App() {
     [user?.uid, showToast]
   );
 
-  const navigateTo = useCallback((nextRoute: WebsiteRoute) => {
-    setRoute(nextRoute);
+  const pushWorkspacePath = useCallback((targetPath: string, replace = false) => {
     const isRelativeBundle = import.meta.env.BASE_URL === './';
-    const browserPath = nextRoute === '/' ? '/home' : nextRoute;
-    if (!isRelativeBundle && typeof window !== 'undefined' && window.location.pathname !== browserPath) {
-      window.history.pushState({}, '', browserPath);
+    if (isRelativeBundle || typeof window === 'undefined') return;
+    if (window.location.pathname === targetPath) return;
+    if (replace) {
+      window.history.replaceState({}, '', targetPath);
+    } else {
+      window.history.pushState({}, '', targetPath);
     }
   }, []);
 
+  const applyDeepLaunchTarget = useCallback((target: DeepLaunchTarget | null) => {
+    setShopOpen(target === 'pricing');
+    setStudioOpen(target === 'studio');
+    setGamePilotOpen(target === 'gamepilot');
+    setSettingsOpen(target === 'settings');
+    setProfileModalOpen(target === 'profile');
+    setLibraryOpen(target === 'library');
+    setNewsOpen(target === 'news');
+    setOfflineHubOpen(target === 'offline');
+    setCommandPaletteOpen(target === 'search');
+    setProjectsOpen(target === 'projects');
+    setTutorialOpen(target === 'tutorial' || target === 'help');
+    setFeedbackOpen(target === 'feedback');
+    if (target === 'files') {
+      setWorkspaceTab('documents');
+      setWorkspaceOpen(true);
+    } else {
+      setWorkspaceOpen(false);
+    }
+  }, []);
+
+  // Apply deep-link modal launch on initial mount (e.g. /pricing, /gamepilot, /news, /settings)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initialLaunch = extractLaunchFromPathname(window.location.pathname);
+    if (initialLaunch) {
+      applyDeepLaunchTarget(initialLaunch);
+    }
+  }, [applyDeepLaunchTarget]);
+
+  const navigateTo = useCallback(
+    (nextRoute: WebsiteRoute) => {
+      setRoute(nextRoute);
+      const browserPath = nextRoute === '/' ? '/home' : nextRoute;
+      pushWorkspacePath(browserPath);
+    },
+    [pushWorkspacePath]
+  );
+
+  // Unified browser Back/Forward (popstate) listener for Website, Studio, Channels, Videos & Modals
   useEffect(() => {
     const handlePopState = () => {
       const nextPath = window.location.pathname;
+      setSharedRouteId(extractShareIdFromPathname(nextPath));
       setRoute(normalizeWebsiteRoute(nextPath));
+
       const vidRoute = extractVideoRouteFromPathname(nextPath);
-      setCreatorHubOpen(vidRoute.isVideoHub);
-      setCreatorWatchId(vidRoute.videoId);
+      if (vidRoute.isVideoHub) {
+        setCreatorWatchId(vidRoute.videoId);
+        setCreatorChannelHandle(vidRoute.channelHandle);
+        setCreatorInitialTab(vidRoute.tab || 'discover');
+        setCreatorActiveUrlTab(vidRoute.tab || 'discover');
+        setCreatorActiveUrlChannel(vidRoute.channelHandle);
+        setCreatorHubOpen(true);
+      } else {
+        setCreatorHubOpen(false);
+        setCreatorWatchId(null);
+        setCreatorChannelHandle(null);
+      }
+
+      const modalTarget = extractLaunchFromPathname(nextPath);
+      applyDeepLaunchTarget(modalTarget);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [applyDeepLaunchTarget]);
+
+  // Synchronize clean, bookmarkable URLs for Workspace sections & modals
+  useEffect(() => {
+    if (route !== '/app' || sharedRouteId) return;
+    const isRelativeBundle = import.meta.env.BASE_URL === './';
+    if (isRelativeBundle || typeof window === 'undefined') return;
+
+    let desiredPath = '/app';
+    if (creatorHubOpen) {
+      if (creatorWatchId) {
+        desiredPath = `/videos/${encodeURIComponent(creatorWatchId)}`;
+      } else if (creatorActiveUrlChannel) {
+        desiredPath = `/channel/@${encodeURIComponent(creatorActiveUrlChannel.replace(/^@/, ''))}`;
+      } else if (creatorActiveUrlTab === 'upload') {
+        desiredPath = '/videos/upload';
+      } else if (creatorActiveUrlTab === 'content') {
+        desiredPath = '/videos/content';
+      } else if (creatorActiveUrlTab === 'dashboard') {
+        desiredPath = '/videos/dashboard';
+      } else if (creatorActiveUrlTab === 'channels') {
+        desiredPath = '/channels';
+      } else {
+        desiredPath = '/videos';
+      }
+    } else if (shopOpen) desiredPath = '/pricing';
+    else if (studioOpen) desiredPath = '/studio';
+    else if (gamePilotOpen) desiredPath = '/gamepilot';
+    else if (settingsOpen) desiredPath = '/settings';
+    else if (profileModalOpen) desiredPath = '/profile';
+    else if (libraryOpen) desiredPath = '/library';
+    else if (newsOpen) desiredPath = '/news';
+    else if (offlineHubOpen) desiredPath = '/offline';
+    else if (commandPaletteOpen) desiredPath = '/search';
+    else if (projectsOpen) desiredPath = '/projects';
+    else if (tutorialOpen) desiredPath = '/tutorial';
+    else if (feedbackOpen) desiredPath = '/feedback';
+    else if (workspaceOpen && workspaceTab === 'documents') desiredPath = '/files';
+
+    const currentLower = (window.location.pathname.replace(/\/+$/, '') || '/').toLowerCase();
+    // Preserve initial `/` landing path until user navigates away from `/`
+    if (desiredPath === '/app' && currentLower === '/') return;
+    if (window.location.pathname !== desiredPath) {
+      window.history.pushState({}, '', desiredPath);
+    }
+  }, [
+    commandPaletteOpen,
+    creatorActiveUrlChannel,
+    creatorActiveUrlTab,
+    creatorHubOpen,
+    creatorWatchId,
+    feedbackOpen,
+    gamePilotOpen,
+    libraryOpen,
+    newsOpen,
+    offlineHubOpen,
+    profileModalOpen,
+    projectsOpen,
+    route,
+    settingsOpen,
+    sharedRouteId,
+    shopOpen,
+    studioOpen,
+    tutorialOpen,
+    workspaceOpen,
+    workspaceTab,
+  ]);
 
   // Dynamic per-route SEO metadata (title, description, canonical, OpenGraph & Twitter cards)
   useEffect(() => {
@@ -6178,7 +6295,7 @@ export default function App() {
                       ? 'OpenAI'
                       : 'Gemini'}
                 </span>
-                <span className="truncate max-w-[118px] sm:max-w-[180px]">{activeModelObj.shortLabel}</span>
+                <span className="truncate max-w-[96px] sm:max-w-[180px] md:max-w-[220px]">{activeModelObj.shortLabel}</span>
                 <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#86B6FF]">
                   {selectedProvider === 'openrouter'
                     ? openrouterAccessChoice === 'personal_key'
@@ -6538,6 +6655,21 @@ export default function App() {
                 <Code2 className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
               )}
               <span>{activeBuildStatus.busy ? `Building ${activeBuildStatus.progress}%` : 'Studio'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCreatorInitialTab('discover');
+                setCreatorActiveUrlTab('discover');
+                setCreatorHubOpen(true);
+                playUiSound('open');
+              }}
+              className="hidden lg:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-pink-500/35 bg-gradient-to-r from-pink-500/10 to-violet-500/10 hover:border-pink-500/70 text-xs font-semibold text-pink-600 dark:text-pink-300 transition-colors whitespace-nowrap shrink-0"
+              title="Open NovaTube — Watch, Upload & Promote Videos (/videos)"
+            >
+              <Tv className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+              <span>NovaTube</span>
             </button>
 
             <button
@@ -7031,7 +7163,7 @@ export default function App() {
               <main
                 ref={welcomeScrollRef}
                 style={resolveChatWallpaperStyle(experiencePrefs, isDark)}
-                className="relative flex-1 overflow-y-auto apex-scroll px-3.5 sm:px-6 pt-5 sm:pt-7 pb-8 pb-safe"
+                className="relative flex-1 overflow-y-auto apex-scroll px-2.5 sm:px-6 lg:px-8 pt-4 sm:pt-7 pb-8 pb-safe"
               >
                 {/* Subtle signature ApexNova ambient midnight radial glow in dark mode */}
                 <div
@@ -7043,7 +7175,7 @@ export default function App() {
                   aria-hidden="true"
                 />
 
-                <div className="relative w-full max-w-4xl mx-auto flex flex-col items-center space-y-4 sm:space-y-6">
+                <div className="relative w-full max-w-4xl 2xl:max-w-5xl mx-auto flex flex-col items-center space-y-4 sm:space-y-6">
                   {/* 1. Clean Chat-First Header — Purposeful, Calm, and Immediately Focused on Mobile & Desktop */}
                   {(() => {
                     const streakDays = computeStreakDays(activityStats.activeDays);
@@ -8282,10 +8414,10 @@ export default function App() {
               ref={scrollContainerRef}
               onScroll={handleMessagesScroll}
               style={resolveChatWallpaperStyle(experiencePrefs, isDark)}
-              className="flex-1 overflow-y-auto apex-scroll px-3.5 sm:px-6 py-5 sm:py-7"
+              className="flex-1 overflow-y-auto apex-scroll px-2.5 sm:px-6 lg:px-8 py-4 sm:py-7"
             >
               <div
-                className={`max-w-3xl mx-auto pb-14 ${
+                className={`max-w-3xl lg:max-w-4xl 2xl:max-w-5xl mx-auto pb-14 ${
                   experiencePrefs.interfaceDensity === 'compact'
                     ? 'space-y-5'
                     : experiencePrefs.interfaceDensity === 'spacious'
@@ -8400,8 +8532,8 @@ export default function App() {
             )}
 
             {/* Anchored Mobile-Ergonomic Composer Dock */}
-            <div className="shrink-0 border-t border-slate-200/70 dark:border-[#141E36] bg-[#F8FAFD]/95 dark:bg-[#060913]/95 backdrop-blur-md px-2.5 sm:px-6 pt-2 pb-2.5 md:pb-3 pb-safe">
-              <div className="max-w-3xl mx-auto space-y-2">
+            <div className="shrink-0 border-t border-slate-200/70 dark:border-[#141E36] bg-[#F8FAFD]/95 dark:bg-[#060913]/95 backdrop-blur-md px-2 sm:px-6 lg:px-8 pt-2 pb-2.5 md:pb-3 pb-safe">
+              <div className="max-w-3xl lg:max-w-4xl 2xl:max-w-5xl mx-auto space-y-2">
                 {(activeAssistant || activeInstalledPlugins.length > 0) && (
                   <div className="flex items-center justify-between gap-2 text-xs overflow-x-auto no-scrollbar">
                     <div className="flex items-center gap-2 min-w-0">
@@ -9916,9 +10048,10 @@ export default function App() {
             open={creatorHubOpen}
             onClose={() => {
               setCreatorHubOpen(false);
-              if (window.location.pathname.startsWith('/videos')) {
-                window.history.pushState({}, '', '/app');
-              }
+              setCreatorWatchId(null);
+              setCreatorChannelHandle(null);
+              setCreatorActiveUrlChannel(null);
+              pushWorkspacePath('/app');
               playUiSound('close');
             }}
             idToken={activeIdToken}
@@ -9941,15 +10074,20 @@ export default function App() {
             }}
             initialWatchId={creatorWatchId}
             initialChannelHandle={creatorChannelHandle}
+            initialTab={creatorInitialTab}
             onConsumedDeepLink={() => {
               setCreatorWatchId(null);
               setCreatorChannelHandle(null);
             }}
             onWatchChange={(vid) => {
-              const target = vid ? `/videos/${encodeURIComponent(vid)}` : '/videos';
-              if (window.location.pathname !== target) {
-                window.history.pushState({}, '', target);
-              }
+              setCreatorWatchId(vid);
+            }}
+            onTabChange={(nextTab) => {
+              setCreatorActiveUrlTab(nextTab);
+              setCreatorInitialTab(nextTab);
+            }}
+            onChannelChange={(handle) => {
+              setCreatorActiveUrlChannel(handle ? handle.replace(/^@/, '') : null);
             }}
             onNotify={showToast}
           />

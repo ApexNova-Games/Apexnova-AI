@@ -263,6 +263,47 @@ export function extractLaunchFromPathname(pathname: string): DeepLaunchTarget | 
   }
 }
 
+export interface VideoRouteMatch {
+  isVideoHub: boolean;
+  videoId: string | null;
+  channelHandle: string | null;
+  tab: 'discover' | 'dashboard' | 'content' | 'upload' | 'channels' | null;
+}
+
+export function extractVideoRouteFromPathname(pathname: string): VideoRouteMatch {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const lower = clean.toLowerCase();
+
+  if (lower === '/videos' || lower === '/studio-feed' || lower === '/novatube' || lower === '/nova-tube') {
+    return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'discover' };
+  }
+  if (lower === '/videos/upload' || lower === '/studio/upload' || lower === '/novatube/upload') {
+    return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'upload' };
+  }
+  if (lower === '/videos/content' || lower === '/videos/manage' || lower === '/novatube/content') {
+    return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'content' };
+  }
+  if (lower === '/videos/dashboard' || lower === '/videos/trophies' || lower === '/novatube/dashboard') {
+    return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'dashboard' };
+  }
+  if (lower === '/channels' || lower === '/novatube/channels') {
+    return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'channels' };
+  }
+  const chMatch = clean.match(/^\/(?:channel|c)\/@?([a-zA-Z0-9_.-]{2,48})$/i);
+  if (chMatch) {
+    return { isVideoHub: true, videoId: null, channelHandle: chMatch[1], tab: 'discover' };
+  }
+  const atHandleMatch = clean.match(/^\/@([a-zA-Z0-9_.-]{2,48})$/);
+  if (atHandleMatch) {
+    return { isVideoHub: true, videoId: null, channelHandle: atHandleMatch[1], tab: 'discover' };
+  }
+  const vidMatch = clean.match(/^\/(?:videos|watch|novatube)\/([a-zA-Z0-9_-]{3,80})$/i);
+  if (vidMatch) {
+    return { isVideoHub: true, videoId: vidMatch[1], channelHandle: null, tab: 'discover' };
+  }
+  return { isVideoHub: false, videoId: null, channelHandle: null, tab: null };
+}
+
 export function normalizeWebsiteRoute(pathname: string): WebsiteRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   switch (clean.toLowerCase()) {

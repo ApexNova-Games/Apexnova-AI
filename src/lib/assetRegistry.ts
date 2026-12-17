@@ -3,9 +3,20 @@ import {
   type ExternalAssetDescriptor,
   type ExternalAssetId,
 } from '../config/assetManifest';
-import { apiFetch, resolveApiUrl } from './apiBase';
-import { getFirebaseAuthHeaders } from './authHeaders';
+import { apiFetch, apiUrl } from './apiBase';
+import { auth } from './firebase';
 import { sanitizeSafeExternalUrl } from './safeExternalNav';
+
+async function getFirebaseAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return {};
+    const token = await user.getIdToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
 
 export interface ExternalStorageStatusResponse {
   ok: boolean;
@@ -68,7 +79,7 @@ export function resolveExternalAssetUrl(assetId: ExternalAssetId | string): stri
     if (manifestUrl.startsWith('http://') || manifestUrl.startsWith('https://')) {
       return sanitizeSafeExternalUrl(manifestUrl) || '';
     }
-    return resolveApiUrl(manifestUrl);
+    return apiUrl(manifestUrl);
   }
 
   const cdnOverride = getPublicCdnOverride();
@@ -80,7 +91,7 @@ export function resolveExternalAssetUrl(assetId: ExternalAssetId | string): stri
     return `${descriptor.publicUrlFallback}${versionQuery}`;
   }
 
-  return resolveApiUrl(`/api/assets/public/${descriptor.key.replace(/^\/+/, '')}${versionQuery}`);
+  return apiUrl(`/api/assets/public/${descriptor.key.replace(/^\/+/, '')}${versionQuery}`);
 }
 
 export async function warmExternalAssetManifest(): Promise<void> {
@@ -198,7 +209,7 @@ export async function uploadPrivateAsset(file: File): Promise<{
   }
   return {
     asset: data.asset,
-    signedUrl: resolveApiUrl(data.signedUrl),
+    signedUrl: apiUrl(data.signedUrl),
     expiresAt: data.expiresAt || Date.now() + 300_000,
   };
 }
@@ -213,7 +224,7 @@ export async function fetchPrivateSignedDownloadUrl(id: string, ttlSeconds = 300
   if (!res.ok || !data.ok || !data.signedUrl) {
     throw new Error(data.error || 'Could not sign private download URL.');
   }
-  return resolveApiUrl(data.signedUrl);
+  return apiUrl(data.signedUrl);
 }
 
 export async function deletePrivateAsset(id: string): Promise<void> {
