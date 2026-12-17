@@ -3120,6 +3120,205 @@ export interface UploadMediaProgress {
   totalBytes: number;
 }
 
+const MEDIA_CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB chunks stay safely below Cloud Run 32 MiB request cap
+
+function uploadChunkSlice(params: {
+  idToken: string;
+  uploadId: string;
+  chunkIndex: number;
+  blob: Blob;
+  alreadyLoadedBytes: number;
+  totalBytes: number;
+  onProgress?: (progress: UploadMediaProgress) => void;
+  signal?: AbortSignal;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      'POST',
+      apiUrl(
+        `/api/uploads/media/chunk/${encodeURIComponent(params.uploadId)}/${params.chunkIndex}`
+      ),
+      true
+    );
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (params.idToken) {
+      xhr.setRequestHeader('X-Apex-Auth-Token', `Bearer ${params.idToken}`);
+      xhr.setRequestHeader('Authorization', `Bearer ${params.idToken}`);
+    }
+
+    const onAbort = () => {
+      try {
+        xhr.abort();
+      } catch {
+        // ignore
+      }
+      reject(new Error('Upload cancelled.'));
+    };
+
+    if (params.signal) {
+      if (params.signal.aborted) {
+        reject(new Error('Upload cancelled.'));
+        return;
+      }
+      params.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const cleanup = () => {
+      if (params.signal) {
+        params.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && params.totalBytes > 0) {
+        const combined = Math.min(params.totalBytes, params.alreadyLoadedBytes + ev.loaded);
+        const percent = Math.min(99, Math.max(1, Math.round((combined / params.totalBytes) * 100)));
+        params.onProgress?.({
+          percent,
+          loadedBytes: combined,
+          totalBytes: params.totalBytes,
+        });
+      }
+    };
+
+    xhr.onload = () => {
+      cleanup();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(xhr.responseText || '{}') as Record<string, unknown>;
+        } catch {
+          // ignore
+        }
+        reject(
+          new Error(
+            (typeof parsed.error === 'string' && parsed.error) ||
+              `Failed to upload media chunk (HTTP ${xhr.status}).`
+          )
+        );
+      }
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Network error while uploading chunk.'));
+    };
+
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error('Upload chunk timed out.'));
+    };
+
+    xhr.send(params.blob);
+  });
+}
+
+async function uploadMediaFileChunked(
+  idToken: string,
+  file: File,
+  options?: {
+    onProgress?: (progress: UploadMediaProgress) => void;
+    signal?: AbortSignal;
+  }
+): Promise<UploadedMediaResult> {
+  if (options?.signal?.aborted) {
+    throw new Error('Upload cancelled.');
+  }
+
+  const totalChunks = Math.max(1, Math.ceil(file.size / MEDIA_CHUNK_SIZE_BYTES));
+  const initRes = await apiFetch('/api/uploads/media/chunk/init', {
+    method: 'POST',
+    signal: options?.signal,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(idToken ? { Authorization: `Bearer ${idToken}`, 'X-Apex-Auth-Token': `Bearer ${idToken}` } : {}),
+    },
+    body: JSON.stringify({
+      filename: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
+      totalChunks,
+    }),
+  });
+  const initData = await initRes.json().catch(() => ({}));
+  if (!initRes.ok || !initData?.uploadId) {
+    throw new Error(
+      (initData as { error?: string })?.error ||
+        `Failed to initialize upload (HTTP ${initRes.status}).`
+    );
+  }
+
+  const uploadId = String(initData.uploadId);
+  const chunkSize = Number(initData.chunkSize) || MEDIA_CHUNK_SIZE_BYTES;
+
+  for (let i = 0; i < totalChunks; i++) {
+    if (options?.signal?.aborted) {
+      throw new Error('Upload cancelled.');
+    }
+    const start = i * chunkSize;
+    const end = Math.min(file.size, start + chunkSize);
+    const slice = file.slice(start, end);
+
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await uploadChunkSlice({
+          idToken,
+          uploadId,
+          chunkIndex: i,
+          blob: slice,
+          alreadyLoadedBytes: start,
+          totalBytes: file.size,
+          onProgress: options?.onProgress,
+          signal: options?.signal,
+        });
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (options?.signal?.aborted || (err instanceof Error && err.message === 'Upload cancelled.')) {
+          throw new Error('Upload cancelled.');
+        }
+      }
+    }
+    if (lastErr) {
+      throw lastErr instanceof Error ? lastErr : new Error('Media chunk upload failed.');
+    }
+  }
+
+  const completeRes = await apiFetch(
+    `/api/uploads/media/chunk/${encodeURIComponent(uploadId)}/complete`,
+    {
+      method: 'POST',
+      signal: options?.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}`, 'X-Apex-Auth-Token': `Bearer ${idToken}` } : {}),
+      },
+      body: '{}',
+    }
+  );
+  const completeData = await completeRes.json().catch(() => ({}));
+  if (!completeRes.ok) {
+    throw new Error(
+      (completeData as { error?: string })?.error ||
+        `Failed to finalize upload (HTTP ${completeRes.status}).`
+    );
+  }
+
+  options?.onProgress?.({
+    percent: 100,
+    loadedBytes: file.size,
+    totalBytes: file.size,
+  });
+  return completeData as UploadedMediaResult;
+}
+
 export function uploadMediaFileApi(
   idToken: string,
   file: File,
@@ -3128,6 +3327,11 @@ export function uploadMediaFileApi(
     signal?: AbortSignal;
   }
 ): Promise<UploadedMediaResult> {
+  // Any file over 4 MB automatically uses 4 MB chunked uploads so Google Cloud Run's 32 MiB limit never triggers HTTP 413
+  if (file.size > MEDIA_CHUNK_SIZE_BYTES) {
+    return uploadMediaFileChunked(idToken, file, options);
+  }
+
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append('file', file);
@@ -3138,6 +3342,7 @@ export function uploadMediaFileApi(
     xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     if (idToken) {
       xhr.setRequestHeader('X-Apex-Auth-Token', `Bearer ${idToken}`);
+      xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     }
 
     const onAbort = () => {
@@ -3176,6 +3381,10 @@ export function uploadMediaFileApi(
 
     xhr.onload = () => {
       cleanup();
+      if (xhr.status === 413 && file.size <= 150 * 1024 * 1024) {
+        uploadMediaFileChunked(idToken, file, options).then(resolve, reject);
+        return;
+      }
       let parsed: Record<string, unknown> = {};
       try {
         parsed = JSON.parse(xhr.responseText || '{}') as Record<string, unknown>;
@@ -3281,6 +3490,7 @@ export interface PublishedCreationItem {
   viewsCount: number;
   likesCount: number;
   flagsCount?: number;
+  moderationStatus?: 'approved' | 'draft' | 'removed';
   likedByUids: string[];
   commentsJson: CreationCommentItem[];
   createdAt: string;
@@ -3419,6 +3629,9 @@ export async function fetchPublishedCreationsApi(params?: {
   minLikes?: number;
   minViews?: number;
   sort?: 'trending' | 'popular' | 'newest' | 'views';
+  includeDrafts?: boolean;
+  mine?: boolean;
+  idToken?: string | null;
 }): Promise<PublishedCreationItem[]> {
   const qs = new URLSearchParams();
   if (params?.kind && params.kind !== 'all') qs.set('kind', params.kind);
@@ -3432,14 +3645,29 @@ export async function fetchPublishedCreationsApi(params?: {
   if (params?.minLikes && params.minLikes > 0) qs.set('minLikes', String(params.minLikes));
   if (params?.minViews && params.minViews > 0) qs.set('minViews', String(params.minViews));
   if (params?.sort) qs.set('sort', params.sort);
-  const res = await apiFetch(`/api/creator/creations?${qs.toString()}`);
+  if (params?.includeDrafts) qs.set('includeDrafts', 'true');
+  if (params?.mine) qs.set('mine', 'true');
+  const headers: Record<string, string> = {};
+  if (params?.idToken) {
+    headers.Authorization = `Bearer ${params.idToken}`;
+    headers['X-Apex-Auth-Token'] = `Bearer ${params.idToken}`;
+  }
+  const res = await apiFetch(`/api/creator/creations?${qs.toString()}`, { headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Unable to load published creations.');
   return Array.isArray(data.creations) ? (data.creations as PublishedCreationItem[]) : [];
 }
 
-export async function fetchPublishedCreationByIdApi(id: string): Promise<PublishedCreationItem> {
-  const res = await apiFetch(`/api/creator/creations/${encodeURIComponent(id)}`);
+export async function fetchPublishedCreationByIdApi(
+  id: string,
+  idToken?: string | null
+): Promise<PublishedCreationItem> {
+  const headers: Record<string, string> = {};
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+    headers['X-Apex-Auth-Token'] = `Bearer ${idToken}`;
+  }
+  const res = await apiFetch(`/api/creator/creations/${encodeURIComponent(id)}`, { headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Creation not found.');
   return data.creation as PublishedCreationItem;
@@ -3469,6 +3697,7 @@ export async function publishCreationApi(params: {
   promptText?: string | null;
   madeOutsideApex?: boolean;
   endScreen?: CreationEndScreen | null;
+  isDraft?: boolean;
 }): Promise<PublishedCreationItem> {
   const res = await apiFetch('/api/creator/creations', {
     method: 'POST',
@@ -3514,7 +3743,16 @@ export async function fetchStudioModerationStatusApi(
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Unable to load Studio safety status.');
-  return data as StudioModerationStatus;
+  const raw = (data?.status || data) as Partial<StudioModerationStatus>;
+  return {
+    strikesCount: Number(raw.strikesCount ?? 0),
+    maxStrikes: Number(raw.maxStrikes ?? 8),
+    remainingBeforeBan: Number(raw.remainingBeforeBan ?? 8),
+    isBanned: Boolean(raw.isBanned),
+    bannedAt: raw.bannedAt ?? null,
+    banReason: raw.banReason ?? null,
+    recentStrikes: Array.isArray(raw.recentStrikes) ? raw.recentStrikes : [],
+  };
 }
 
 export async function flagPublishedCreationApi(params: {
@@ -3609,8 +3847,12 @@ export async function updatePublishedCreationApi(params: {
   tags?: string[];
   thumbnailUrl?: string | null;
   mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  mediaFileName?: string | null;
+  mediaSizeBytes?: number | null;
   kind?: StudioCreationKind;
   endScreen?: CreationEndScreen | null;
+  isDraft?: boolean;
 }): Promise<PublishedCreationItem> {
   const res = await apiFetch(`/api/creator/creations/${encodeURIComponent(params.creationId)}`, {
     method: 'PATCH',
@@ -3625,8 +3867,12 @@ export async function updatePublishedCreationApi(params: {
       tags: params.tags,
       thumbnailUrl: params.thumbnailUrl,
       mediaUrl: params.mediaUrl,
+      mediaMimeType: params.mediaMimeType,
+      mediaFileName: params.mediaFileName,
+      mediaSizeBytes: params.mediaSizeBytes,
       kind: params.kind,
       endScreen: params.endScreen,
+      isDraft: params.isDraft,
     }),
   });
   const data = await res.json();

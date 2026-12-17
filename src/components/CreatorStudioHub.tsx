@@ -418,6 +418,8 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
 }) => {
   const [tab, setTab] = useState<StudioTab>(initialTab || 'discover');
   const [creations, setCreations] = useState<PublishedCreationItem[]>([]);
+  const [myStudioCreations, setMyStudioCreations] = useState<PublishedCreationItem[]>([]);
+  const [contentFilter, setContentFilter] = useState<'all' | 'published' | 'drafts'>('all');
   const [channels, setChannels] = useState<CreatorChannelItem[]>([]);
   const [myChannels, setMyChannels] = useState<CreatorChannelItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -476,16 +478,24 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const [uploadingThumb, setUploadingThumb] = useState(false);
   const [thumbUploadPercent, setThumbUploadPercent] = useState(0);
   const [publishing, setPublishing] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
-  // Edit Creation Modal state
+  // Edit Creation Modal state (supports editing details + replacing uploaded file + Draft/Live toggle)
   const [editingItem, setEditingItem] = useState<PublishedCreationItem | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editCategory, setEditCategory] = useState('General');
+  const [editKind, setEditKind] = useState<StudioCreationKind>('video');
   const [editTags, setEditTags] = useState('');
   const [editThumbUrl, setEditThumbUrl] = useState<string | null>(null);
+  const [editMediaUrl, setEditMediaUrl] = useState<string | null>(null);
+  const [editMediaMime, setEditMediaMime] = useState<string | null>(null);
+  const [editMediaName, setEditMediaName] = useState<string | null>(null);
+  const [editMediaSize, setEditMediaSize] = useState<number | null>(null);
+  const [uploadingEditMedia, setUploadingEditMedia] = useState(false);
+  const [editMediaPercent, setEditMediaPercent] = useState(0);
   const [savingEdit, setSavingEdit] = useState(false);
   const [uploadingEditThumb, setUploadingEditThumb] = useState(false);
 
@@ -519,6 +529,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const thumbInputRef = useRef<HTMLInputElement>(null);
   const editThumbInputRef = useRef<HTMLInputElement>(null);
+  const editMediaInputRef = useRef<HTMLInputElement>(null);
   const channelIconInputRef = useRef<HTMLInputElement>(null);
   const channelAvatarInputRef = useRef<HTMLInputElement>(null);
   const channelBannerInputRef = useRef<HTMLInputElement>(null);
@@ -588,7 +599,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
   const loadHubData = useCallback(async () => {
     setLoading(true);
     try {
-      const [allCreations, allChannels, mineList] = await Promise.all([
+      const [allCreations, mineAll, allChannels, mineList] = await Promise.all([
         fetchPublishedCreationsApi({
           kind: kindFilter !== 'all' ? kindFilter : undefined,
           category: categoryFilter !== 'All' ? categoryFilter : undefined,
@@ -596,10 +607,19 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
           search: searchQuery.trim() || undefined,
           sort: sortBy,
         }),
+        idToken
+          ? fetchPublishedCreationsApi({
+              mine: true,
+              includeDrafts: true,
+              sort: 'newest',
+              idToken,
+            }).catch(() => [])
+          : Promise.resolve([]),
         fetchCreatorChannelsApi({ idToken }),
         idToken ? fetchCreatorChannelsApi({ idToken, mine: true }) : Promise.resolve([]),
       ]);
       setCreations(allCreations);
+      setMyStudioCreations(mineAll);
       setChannels(allChannels);
       setMyChannels(mineList);
       if (mineList.length > 0) {
@@ -706,11 +726,37 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     }
   }, [channels, initialChannelHandle, initialWatchId, onConsumedDeepLink, onNotify, open]);
 
-  // My Studio analytics + follower trophy stats
-  const myCreations = useMemo(
-    () => creations.filter((item) => canManageItem(item)),
-    [canManageItem, creations]
+  // My Studio analytics + follower trophy stats (includes published & drafts owned by user)
+  const myCreations = useMemo(() => {
+    const merged = new Map<string, PublishedCreationItem>();
+    for (const item of myStudioCreations) {
+      merged.set(item.id, item);
+    }
+    for (const item of creations) {
+      if (canManageItem(item) && !merged.has(item.id)) {
+        merged.set(item.id, item);
+      }
+    }
+    return Array.from(merged.values());
+  }, [canManageItem, creations, myStudioCreations]);
+
+  const myPublishedCount = useMemo(
+    () => myCreations.filter((item) => item.moderationStatus !== 'draft').length,
+    [myCreations]
   );
+  const myDraftsCount = useMemo(
+    () => myCreations.filter((item) => item.moderationStatus === 'draft').length,
+    [myCreations]
+  );
+  const visibleMyCreations = useMemo(() => {
+    if (contentFilter === 'drafts') {
+      return myCreations.filter((item) => item.moderationStatus === 'draft');
+    }
+    if (contentFilter === 'published') {
+      return myCreations.filter((item) => item.moderationStatus !== 'draft');
+    }
+    return myCreations;
+  }, [contentFilter, myCreations]);
 
   const activeFilterChannel = useMemo(
     () => (channelFilterId ? channels.find((c) => c.id === channelFilterId) || null : null),
@@ -748,9 +794,10 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     onWatchChange?.(item.id);
     playUiSound('click');
     try {
-      const fresh = await fetchPublishedCreationByIdApi(item.id);
+      const fresh = await fetchPublishedCreationByIdApi(item.id, idToken);
       setWatchItem(fresh);
       setCreations((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
+      setMyStudioCreations((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
     } catch {
       // keep existing card snapshot
     }
@@ -1195,21 +1242,29 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     return created.id;
   };
 
-  const handlePublishCreation = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCreation = async (isDraft: boolean) => {
     if (!idToken) {
       onRequireSignIn();
       return;
     }
     if (uploadingMedia || uploadingThumb) {
-      onNotify?.('Wait for your media & thumbnail uploads to reach 100% before publishing.');
+      onNotify?.(
+        `Wait for your media & thumbnail uploads to reach 100% before ${isDraft ? 'saving your draft' : 'publishing'}.`
+      );
       return;
     }
-    if (pubTitle.trim().length < 2) {
+    const cleanTitle = pubTitle.trim();
+    if (!isDraft && cleanTitle.length < 2) {
       setUploadError('Please enter a title (at least 2 characters).');
       return;
     }
-    setPublishing(true);
+    const resolvedTitle =
+      cleanTitle ||
+      (pubMediaName ? pubMediaName.replace(/\.[^.]+$/, '').slice(0, 120) : '') ||
+      'Untitled Draft';
+
+    if (isDraft) setSavingDraft(true);
+    else setPublishing(true);
     setUploadError(null);
     try {
       const targetChannelId = await ensureUploadChannel();
@@ -1224,7 +1279,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
         idToken,
         channelId: targetChannelId,
         kind: pubKind,
-        title: pubTitle.trim(),
+        title: resolvedTitle,
         description: pubDescription.trim(),
         category: pubCategory,
         tags: parsedTags,
@@ -1245,9 +1300,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
               showSubscribeButton: true,
             }
           : null,
+        isDraft,
       });
 
-      setCreations((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+      setMyStudioCreations((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+      if (!isDraft) {
+        setCreations((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+      }
+
       // Reset upload form cleanly
       setPubTitle('');
       setPubDescription('');
@@ -1264,18 +1324,66 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
       setUploadPercent(0);
       setUploadStageText('');
       playUiSound('success');
-      onNotify?.(`Published "${created.title}" live on ApexNova Studio!`);
-      setTab('content');
-      onTabChange?.('content');
-      setWatchItem(created);
-      onWatchChange?.(created.id);
+      if (isDraft) {
+        onNotify?.(`Saved "${created.title}" to Drafts! Resume or publish anytime from My Content.`);
+        setContentFilter('drafts');
+        setTab('content');
+        onTabChange?.('content');
+      } else {
+        onNotify?.(`Published "${created.title}" live on ApexNova Studio!`);
+        setContentFilter('all');
+        setTab('content');
+        onTabChange?.('content');
+        setWatchItem(created);
+        onWatchChange?.(created.id);
+      }
       void loadHubData();
     } catch (err) {
       const modErr = err as StudioModerationError;
-      setUploadError(modErr.message || 'Could not publish creation.');
-      onNotify?.(modErr.message || 'Could not publish creation.');
+      setUploadError(
+        modErr.message || (isDraft ? 'Could not save draft.' : 'Could not publish creation.')
+      );
+      onNotify?.(
+        modErr.message || (isDraft ? 'Could not save draft.' : 'Could not publish creation.')
+      );
     } finally {
       setPublishing(false);
+      setSavingDraft(false);
+    }
+  };
+
+  const handlePublishCreation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCreation(false);
+  };
+
+  const handlePublishDraftNow = async (item: PublishedCreationItem) => {
+    if (!idToken) {
+      onRequireSignIn();
+      return;
+    }
+    try {
+      const updated = await updatePublishedCreationApi({
+        idToken,
+        creationId: item.id,
+        isDraft: false,
+      });
+      setMyStudioCreations((prev) =>
+        prev.map((c) => (c.id === updated.id ? { ...c, ...updated, channel: updated.channel || c.channel } : c))
+      );
+      setCreations((prev) => [
+        { ...updated, channel: updated.channel || item.channel },
+        ...prev.filter((c) => c.id !== updated.id),
+      ]);
+      setWatchItem((prev) =>
+        prev && prev.id === updated.id
+          ? { ...prev, ...updated, channel: updated.channel || prev.channel }
+          : prev
+      );
+      playUiSound('success');
+      onNotify?.(`"${updated.title}" is now live on Discover Feed!`);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Could not publish draft.');
     }
   };
 
@@ -1284,14 +1392,70 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     setEditTitle(item.title);
     setEditDescription(item.description || '');
     setEditCategory(item.category || 'General');
+    setEditKind((item.kind as StudioCreationKind) || 'video');
     setEditTags((item.tagsJson || []).join(', '));
     setEditThumbUrl(item.thumbnailUrl || null);
+    setEditMediaUrl(item.mediaUrl || null);
+    setEditMediaMime(item.mediaMimeType || null);
+    setEditMediaName(item.mediaFileName || null);
+    setEditMediaSize(item.mediaSizeBytes ?? null);
+    setUploadingEditMedia(false);
+    setEditMediaPercent(0);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleUploadEditMediaFile = async (file: File) => {
+    if (!idToken) {
+      onRequireSignIn();
+      return;
+    }
+    if (file.size > 150 * 1024 * 1024) {
+      onNotify?.('File exceeds the 150 MB maximum upload size.');
+      return;
+    }
+    setUploadingEditMedia(true);
+    setEditMediaPercent(2);
+    try {
+      const uploaded = await uploadMediaFileApi(idToken, file, {
+        onProgress: ({ percent }) => setEditMediaPercent(percent),
+      });
+      const detectedKind = inferKindFromFile(file);
+      setEditMediaUrl(uploaded.url);
+      setEditMediaMime(uploaded.mimeType);
+      setEditMediaName(uploaded.originalName);
+      setEditMediaSize(uploaded.sizeBytes);
+      setEditKind(detectedKind);
+
+      if (detectedKind === 'image') {
+        setEditThumbUrl(uploaded.url);
+      } else if (detectedKind === 'video' && !editThumbUrl) {
+        const autoThumb = await generateVideoThumbnailFile(file);
+        if (autoThumb) {
+          try {
+            const uploadedThumb = await uploadMediaFileApi(idToken, autoThumb);
+            setEditThumbUrl(uploadedThumb.url);
+          } catch {
+            // non-fatal
+          }
+        }
+      }
+      setEditMediaPercent(100);
+      playUiSound('success');
+      onNotify?.(`Replacement media "${file.name}" uploaded (100%)! Click Save Changes to apply.`);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Failed to upload replacement media.');
+    } finally {
+      setUploadingEditMedia(false);
+    }
+  };
+
+  const handleSaveEdit = async (e?: React.FormEvent, overrideIsDraft?: boolean) => {
+    e?.preventDefault();
     if (!editingItem || !idToken) {
       onRequireSignIn();
+      return;
+    }
+    if (uploadingEditMedia || uploadingEditThumb) {
+      onNotify?.('Please wait for your new media/thumbnail upload to finish.');
       return;
     }
     setSavingEdit(true);
@@ -1302,23 +1466,38 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
         title: editTitle.trim(),
         description: editDescription.trim(),
         category: editCategory,
+        kind: editKind,
         tags: editTags
           .split(',')
           .map((t) => t.trim().replace(/^#+/, ''))
           .filter(Boolean),
         thumbnailUrl: editThumbUrl,
+        mediaUrl: editMediaUrl,
+        mediaMimeType: editMediaMime,
+        mediaFileName: editMediaName,
+        mediaSizeBytes: editMediaSize,
+        isDraft: overrideIsDraft,
       });
-      setCreations((prev) =>
-        prev.map((c) => (c.id === updated.id ? { ...c, ...updated, channel: updated.channel || c.channel } : c))
-      );
-      setWatchItem((prev) =>
-        prev && prev.id === updated.id
-          ? { ...prev, ...updated, channel: updated.channel || prev.channel }
-          : prev
-      );
+      const merged = { ...editingItem, ...updated, channel: updated.channel || editingItem.channel };
+      setMyStudioCreations((prev) => prev.map((c) => (c.id === updated.id ? merged : c)));
+      if (merged.moderationStatus === 'draft') {
+        setCreations((prev) => prev.filter((c) => c.id !== updated.id));
+      } else {
+        setCreations((prev) => {
+          const exists = prev.some((c) => c.id === updated.id);
+          return exists ? prev.map((c) => (c.id === updated.id ? merged : c)) : [merged, ...prev];
+        });
+      }
+      setWatchItem((prev) => (prev && prev.id === updated.id ? merged : prev));
       setEditingItem(null);
       playUiSound('success');
-      onNotify?.(`Saved changes to "${updated.title}"!`);
+      if (overrideIsDraft === false) {
+        onNotify?.(`Published "${updated.title}" live on Discover!`);
+      } else if (overrideIsDraft === true) {
+        onNotify?.(`Saved "${updated.title}" as a draft.`);
+      } else {
+        onNotify?.(`Saved changes to "${updated.title}"!`);
+      }
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Could not save edits.');
     } finally {
@@ -1335,6 +1514,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
     try {
       await deletePublishedCreationApi(idToken, deletingItem.id);
       setCreations((prev) => prev.filter((c) => c.id !== deletingItem.id));
+      setMyStudioCreations((prev) => prev.filter((c) => c.id !== deletingItem.id));
       if (watchItem?.id === deletingItem.id) {
         setWatchItem(null);
       }
@@ -1526,6 +1706,25 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href="https://novatube.ai.studio"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-pink-500/40 bg-pink-500/10 hover:bg-pink-500/20 text-pink-700 dark:text-pink-200 text-xs font-bold items-center gap-1.5 transition-colors"
+                  title="Watch on https://novatube.ai.studio"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Watch on novatube.ai.studio</span>
+                </a>
+                <a
+                  href={apiUrl('/api/release/novatube-project.zip')}
+                  download="novatube-project.zip"
+                  className="hidden lg:inline-flex min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] bg-white dark:bg-[#0D1529] text-slate-700 dark:text-[#C5D2E8] text-xs font-semibold items-center gap-1.5 transition-colors"
+                  title="Download standalone novatube project (.zip)"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                  <span>Get novatube Project</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -1702,6 +1901,16 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         {canManageItem(watchItem) && (
                           <>
+                            {watchItem.moderationStatus === 'draft' && (
+                              <button
+                                type="button"
+                                onClick={() => void handlePublishDraftNow(watchItem)}
+                                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>Publish Draft Live</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setPromoteItem(watchItem)}
@@ -2215,7 +2424,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     {!idToken ? (
                       <div className="p-8 rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] text-center space-y-3">
                         <p className="text-sm text-slate-600 dark:text-[#9BB0D4]">
-                          Sign in to manage, edit, and delete your uploaded creations.
+                          Sign in to manage, edit, draft, and delete your uploaded creations.
                         </p>
                         <button
                           type="button"
@@ -2228,9 +2437,9 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     ) : myCreations.length === 0 ? (
                       <div className="p-10 rounded-2xl border border-dashed border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0B1120] text-center space-y-3">
                         <FolderOpen className="w-10 h-10 mx-auto text-slate-400" />
-                        <div className="text-sm font-bold">No uploads yet</div>
+                        <div className="text-sm font-bold">No uploads or drafts yet</div>
                         <p className="text-xs text-slate-500 dark:text-[#8E9FBE] max-w-md mx-auto">
-                          Upload your first video, image, game, or audio track — with real-time progress bar and instant editing.
+                          Upload your first video, image, game, or audio track — save as a draft or publish live with instant editing.
                         </p>
                         <button
                           type="button"
@@ -2242,86 +2451,142 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-2.5">
-                        {myCreations.map((item) => (
-                          <div
-                            key={item.id}
-                            className="p-3 rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] flex flex-col sm:flex-row items-start sm:items-center gap-3.5 hover:border-[#2E7BFF]/50 transition-colors"
-                          >
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              { id: 'all', label: `All (${myCreations.length})` },
+                              { id: 'published', label: `Published (${myPublishedCount})` },
+                              { id: 'drafts', label: `Drafts (${myDraftsCount})` },
+                            ] as const
+                          ).map((pill) => (
                             <button
+                              key={pill.id}
                               type="button"
-                              onClick={() => void handleOpenWatch(item)}
-                              className="w-full sm:w-40 aspect-video rounded-xl overflow-hidden bg-slate-900 shrink-0 relative group"
+                              onClick={() => setContentFilter(pill.id)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                                contentFilter === pill.id
+                                  ? 'border-[#2E7BFF] bg-[#2E7BFF] text-white'
+                                  : 'border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] text-slate-600 dark:text-[#C5D2E8] hover:border-[#2E7BFF]/50'
+                              }`}
                             >
-                              {renderThumbnailMedia(item)}
-                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
-                                <Play className="w-7 h-7 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
-                              </div>
+                              {pill.label}
                             </button>
+                          ))}
+                        </div>
 
-                            <div className="flex-1 min-w-0 space-y-1">
-                              <button
-                                type="button"
-                                onClick={() => void handleOpenWatch(item)}
-                                className="text-left text-sm font-bold hover:text-[#2E7BFF] transition-colors line-clamp-1"
-                              >
-                                {item.title}
-                              </button>
-                              <p className="text-xs text-slate-500 dark:text-[#8E9FBE] line-clamp-2">
-                                {item.description || 'No description added yet.'}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-[#8E9FBE] tabular-nums">
-                                <span className="uppercase font-semibold text-[#2E7BFF]">{item.kind}</span>
-                                <span>{formatCount(item.viewsCount)} views</span>
-                                <span>{formatCount(item.likesCount)} likes</span>
-                                <span>{item.commentsJson?.length || 0} comments</span>
-                                <span>{formatRelativeDate(item.createdAt)}</span>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end">
-                              <button
-                                type="button"
-                                onClick={() => void handleOpenWatch(item)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold inline-flex items-center gap-1"
-                                title="Watch / Open"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>View</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(item)}
-                                className="px-2.5 py-1.5 rounded-lg border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#86B6FF] text-xs font-semibold inline-flex items-center gap-1"
-                                title="Edit title, description, tags, thumbnail"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyShareLink(item)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold inline-flex items-center gap-1"
-                                title="Copy Share Link"
-                              >
-                                {copiedId === item.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeletingItem(item)}
-                                className="px-2.5 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-semibold inline-flex items-center gap-1"
-                                title="Delete permanently"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete</span>
-                              </button>
-                            </div>
+                        {visibleMyCreations.length === 0 ? (
+                          <div className="p-8 rounded-2xl border border-dashed border-slate-300 dark:border-[#243459] bg-white dark:bg-[#0B1120] text-center text-xs text-slate-500">
+                            No {contentFilter === 'drafts' ? 'drafts' : 'published uploads'} found.
                           </div>
-                        ))}
+                        ) : (
+                          <div className="space-y-2.5">
+                            {visibleMyCreations.map((item) => {
+                              const isDraft = item.moderationStatus === 'draft';
+                              return (
+                              <div
+                                key={item.id}
+                                className="p-3 rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] flex flex-col sm:flex-row items-start sm:items-center gap-3.5 hover:border-[#2E7BFF]/50 transition-colors"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => void handleOpenWatch(item)}
+                                  className="w-full sm:w-40 aspect-video rounded-xl overflow-hidden bg-slate-900 shrink-0 relative group"
+                                >
+                                  {renderThumbnailMedia(item)}
+                                  {isDraft && (
+                                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold uppercase tracking-wide shadow">
+                                      DRAFT
+                                    </span>
+                                  )}
+                                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
+                                    <Play className="w-7 h-7 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
+                                  </div>
+                                </button>
+
+                                <div className="flex-1 min-w-0 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleOpenWatch(item)}
+                                      className="text-left text-sm font-bold hover:text-[#2E7BFF] transition-colors line-clamp-1"
+                                    >
+                                      {item.title}
+                                    </button>
+                                    {isDraft && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-bold">
+                                        Draft
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-500 dark:text-[#8E9FBE] line-clamp-2">
+                                    {item.description || 'No description added yet.'}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-[#8E9FBE] tabular-nums">
+                                    <span className="uppercase font-semibold text-[#2E7BFF]">{item.kind}</span>
+                                    {!isDraft && <span>{formatCount(item.viewsCount)} views</span>}
+                                    {!isDraft && <span>{formatCount(item.likesCount)} likes</span>}
+                                    <span>{formatRelativeDate(item.createdAt)}</span>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end">
+                                  {isDraft && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handlePublishDraftNow(item)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#2E7BFF] to-[#7C3AED] hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1"
+                                      title="Publish this draft live on Discover"
+                                    >
+                                      <Sparkles className="w-3.5 h-3.5" />
+                                      <span>Publish Live</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenWatch(item)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold inline-flex items-center gap-1"
+                                    title="Watch / Open"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>View</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(item)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-[#2E7BFF]/45 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#86B6FF] text-xs font-semibold inline-flex items-center gap-1"
+                                    title="Edit details, replace media file, or change thumbnail"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyShareLink(item)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold inline-flex items-center gap-1"
+                                    title="Copy Share Link"
+                                  >
+                                    {copiedId === item.id ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletingItem(item)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-semibold inline-flex items-center gap-1"
+                                    title="Delete permanently"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2674,7 +2939,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-end gap-2.5">
+                        <div className="flex flex-wrap items-center justify-end gap-2.5">
                           <button
                             type="button"
                             onClick={() => setTab('content')}
@@ -2683,8 +2948,26 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                             Cancel
                           </button>
                           <button
+                            type="button"
+                            disabled={publishing || savingDraft || uploadingMedia || uploadingThumb}
+                            onClick={() => void submitCreation(true)}
+                            className="px-4 py-2.5 rounded-xl border border-amber-500/45 bg-amber-500/12 hover:bg-amber-500/20 disabled:opacity-50 text-amber-700 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            {savingDraft ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Saving Draft…</span>
+                              </>
+                            ) : (
+                              <>
+                                <FileText className="w-4 h-4" />
+                                <span>Save as Draft</span>
+                              </>
+                            )}
+                          </button>
+                          <button
                             type="submit"
-                            disabled={publishing || uploadingMedia || !pubTitle.trim()}
+                            disabled={publishing || savingDraft || uploadingMedia || uploadingThumb || !pubTitle.trim()}
                             className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#2E7BFF] to-[#7C3AED] hover:brightness-110 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center gap-2 shadow-lg"
                           >
                             {publishing ? (
@@ -3101,18 +3384,23 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
             </div>
 
             {/* ========================================================= */}
-            {/* EDIT CREATION MODAL */}
+            {/* EDIT CREATION MODAL (Metadata + Media File Replacement + Draft/Publish) */}
             {/* ========================================================= */}
             {editingItem && (
-              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 p-4">
+              <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
                 <form
-                  onSubmit={handleSaveEdit}
-                  className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
+                  onSubmit={(e) => void handleSaveEdit(e)}
+                  className="w-full max-w-xl max-h-[92dvh] overflow-y-auto apex-scroll rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] p-5 space-y-4 shadow-2xl"
                 >
                   <div className="flex items-center justify-between">
                     <h4 className="text-base font-bold flex items-center gap-2">
                       <Edit3 className="w-4 h-4 text-[#2E7BFF]" />
                       <span>Edit Video / Creation</span>
+                      {editingItem.moderationStatus === 'draft' && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-bold">
+                          DRAFT
+                        </span>
+                      )}
                     </h4>
                     <button
                       type="button"
@@ -3121,6 +3409,72 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     >
                       <X className="w-4 h-4" />
                     </button>
+                  </div>
+
+                  {/* Replace or Upload Primary Media File */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold flex items-center gap-1.5">
+                        <Upload className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                        <span>Uploaded Media File</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={uploadingEditMedia}
+                        onClick={() => editMediaInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Upload className="w-3 h-3" />
+                        <span>
+                          {uploadingEditMedia
+                            ? `Uploading ${editMediaPercent}%…`
+                            : editMediaUrl
+                            ? 'Upload Another Video / File'
+                            : 'Upload Video / File'}
+                        </span>
+                      </button>
+                    </div>
+                    <input
+                      ref={editMediaInputRef}
+                      type="file"
+                      className="hidden"
+                      accept="video/*,image/*,audio/*,.pdf,.txt,.md,.csv,.json,.zip"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadEditMediaFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+
+                    {uploadingEditMedia && (
+                      <div className="space-y-1">
+                        <div className="h-2 rounded-full bg-slate-200 dark:bg-[#1B2742] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#2E7BFF] to-[#7C3AED] transition-all duration-150"
+                            style={{ width: `${editMediaPercent}%` }}
+                          />
+                        </div>
+                        <div className="text-[11px] text-[#2E7BFF] font-semibold tabular-nums">
+                          Uploading replacement file via 4 MB chunks ({editMediaPercent}%)…
+                        </div>
+                      </div>
+                    )}
+
+                    {editMediaUrl ? (
+                      <div className="text-[11px] text-slate-600 dark:text-[#9BB0D4] flex flex-wrap items-center justify-between gap-2">
+                        <span className="truncate max-w-[300px]">
+                          <strong>{editMediaName || editMediaUrl.split('/').pop()}</strong>
+                          {editMediaSize ? ` · ${formatBytes(editMediaSize)}` : ''}
+                        </span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold inline-flex items-center gap-1">
+                          <Check className="w-3 h-3" /> Ready
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 dark:text-[#7E90B0]">
+                        No primary media file attached yet — upload one above (up to 150 MB).
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-3">
@@ -3143,7 +3497,21 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                         className="w-full p-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] text-sm"
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-xs font-semibold">Content Type</label>
+                        <select
+                          value={editKind}
+                          onChange={(e) => setEditKind(e.target.value as StudioCreationKind)}
+                          className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] text-xs"
+                        >
+                          {STUDIO_KINDS.map((k) => (
+                            <option key={k.id} value={k.id}>
+                              {k.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <div className="space-y-1">
                         <label className="text-xs font-semibold">Category</label>
                         <select
@@ -3214,7 +3582,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex justify-end gap-2 pt-2">
+                  <div className="flex flex-wrap justify-end gap-2 pt-2">
                     <button
                       type="button"
                       onClick={() => setEditingItem(null)}
@@ -3222,14 +3590,46 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     >
                       Cancel
                     </button>
-                    <button
-                      type="submit"
-                      disabled={savingEdit || !editTitle.trim()}
-                      className="px-5 py-2 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      {savingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>Save Changes</span>
-                    </button>
+                    {editingItem.moderationStatus === 'draft' ? (
+                      <>
+                        <button
+                          type="submit"
+                          disabled={savingEdit || uploadingEditMedia || uploadingEditThumb}
+                          className="px-4 py-2 rounded-xl border border-amber-500/45 bg-amber-500/12 hover:bg-amber-500/20 disabled:opacity-50 text-amber-700 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          {savingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Save Draft</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingEdit || uploadingEditMedia || uploadingEditThumb || !editTitle.trim()}
+                          onClick={() => void handleSaveEdit(undefined, false)}
+                          className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#2E7BFF] to-[#7C3AED] hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Publish Live</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={savingEdit || uploadingEditMedia || uploadingEditThumb}
+                          onClick={() => void handleSaveEdit(undefined, true)}
+                          className="px-4 py-2 rounded-xl border border-amber-500/45 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <span>Move to Drafts</span>
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingEdit || uploadingEditMedia || uploadingEditThumb || !editTitle.trim()}
+                          className="px-5 py-2 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          {savingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Save Changes</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </form>
               </div>

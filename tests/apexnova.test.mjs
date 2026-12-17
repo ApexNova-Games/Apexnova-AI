@@ -4387,5 +4387,52 @@ test('Stage 46 [Web UPI ApexNova Games, Channel Branding, Separate URLs & 13 Rel
   }
 });
 
+test('Stage 47: Chunked media uploads (HTTP 413 fix), Safety status unwrap, Save as Draft, Edit file replacement & Standalone novatube project', async () => {
+  // 1. Chunked upload init endpoint requires authentication (401 without token)
+  const unauthChunk = await fetch(`${BASE_URL}/api/uploads/media/chunk/init`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'demo.mp4', mimeType: 'video/mp4', sizeBytes: 40_000_000, totalChunks: 10 }),
+  });
+  assert.equal(unauthChunk.status, 401, 'POST /api/uploads/media/chunk/init must require authentication');
+
+  // 2. Client uses 4 MB chunks + unwraps status object so strikes never display undefined/undefined
+  const aiClientSrc = fs.readFileSync(path.join(ROOT, 'src/lib/aiClient.ts'), 'utf8');
+  assert.ok(aiClientSrc.includes('MEDIA_CHUNK_SIZE_BYTES'), 'aiClient.ts must define MEDIA_CHUNK_SIZE_BYTES');
+  assert.ok(aiClientSrc.includes('uploadMediaFileChunked'), 'aiClient.ts must chunk uploads > 4 MB');
+  assert.ok(aiClientSrc.includes('data?.status || data'), 'fetchStudioModerationStatusApi must unwrap data.status');
+
+  // 3. CreatorStudioHub supports Save as Draft, Drafts tab, Watch Publish Draft Live & Edit upload replacement
+  const creatorSrc = fs.readFileSync(path.join(ROOT, 'src/components/CreatorStudioHub.tsx'), 'utf8');
+  assert.ok(creatorSrc.includes('Save as Draft'), 'CreatorStudioHub must include Save as Draft button');
+  assert.ok(creatorSrc.includes('Publish Draft Live'), 'CreatorStudioHub Watch view must allow publishing drafts live');
+  assert.ok(creatorSrc.includes('Upload Another Video / File'), 'Edit Creation modal must allow uploading another replacement file');
+  assert.ok(creatorSrc.includes('https://novatube.ai.studio'), 'NovaTube Studio header must expose https://novatube.ai.studio link');
+
+  // 4. Repository handles draft moderationStatus cleanly
+  const repoSrc = fs.readFileSync(path.join(ROOT, 'src/db/repository.ts'), 'utf8');
+  assert.ok(repoSrc.includes("'draft'"), 'repository.ts must support draft moderationStatus');
+  assert.ok(repoSrc.includes('includeDrafts'), 'listPublishedCreations must support includeDrafts for owner');
+
+  // 5. Pressing NovaTube in App.tsx presents https://novatube.ai.studio + Open Studio + Standalone novatube project
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('novaTubeLauncherOpen'), 'App.tsx must include NovaTube destination launcher modal');
+  assert.ok(appSrc.includes('https://novatube.ai.studio'), 'NovaTube launcher must present https://novatube.ai.studio link');
+  assert.ok(appSrc.includes('/api/release/novatube-project.zip'), 'NovaTube launcher must offer standalone novatube project download');
+
+  // 6. Standalone "novatube" project folder + secret-free ZIP + download route
+  const novaDir = path.join(ROOT, 'release/novatube-project');
+  const novaZip = path.join(ROOT, 'release/novatube-project.zip');
+  assert.ok(fs.existsSync(path.join(novaDir, 'package.json')), 'release/novatube-project/package.json must exist');
+  const novaPkg = JSON.parse(fs.readFileSync(path.join(novaDir, 'package.json'), 'utf8'));
+  assert.equal(novaPkg.name, 'novatube', 'Standalone project package name must be novatube');
+  assert.ok(fs.existsSync(novaZip) && fs.statSync(novaZip).size > 10_000, 'release/novatube-project.zip must be non-empty');
+
+  const dlRes = await fetch(`${BASE_URL}/api/release/novatube-project.zip`);
+  assert.equal(dlRes.status, 200, 'GET /api/release/novatube-project.zip must return HTTP 200');
+  assert.ok((dlRes.headers.get('content-type') || '').includes('application/zip'), 'Response must be application/zip');
+});
+
+
 
 

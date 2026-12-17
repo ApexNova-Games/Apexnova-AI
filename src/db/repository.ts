@@ -1826,10 +1826,27 @@ export async function listPublishedCreations(params: {
   minViews?: number;
   sort?: 'popular' | 'newest' | 'views' | 'trending';
   limit?: number;
+  viewerUid?: string | null;
+  includeDrafts?: boolean;
+  mineOnly?: boolean;
 }) {
   await ensureOfficialCreatorChannel();
 
-  const conditions = [eq(publishedCreations.moderationStatus, 'approved')];
+  const statusCond =
+    params.includeDrafts && params.viewerUid
+      ? or(
+          eq(publishedCreations.moderationStatus, 'approved'),
+          and(
+            eq(publishedCreations.moderationStatus, 'draft'),
+            eq(publishedCreations.authorUid, params.viewerUid)
+          )
+        )!
+      : eq(publishedCreations.moderationStatus, 'approved');
+
+  const conditions = [statusCond];
+  if (params.mineOnly && params.viewerUid) {
+    conditions.push(eq(publishedCreations.authorUid, params.viewerUid));
+  }
   if (params.kind && (VALID_STUDIO_KINDS as readonly string[]).includes(params.kind)) {
     conditions.push(eq(publishedCreations.kind, params.kind));
   }
@@ -1986,6 +2003,7 @@ export async function createPublishedCreation(params: {
   promptText?: string | null;
   madeOutsideApex?: boolean;
   endScreen?: CreationEndScreenConfig | null;
+  isDraft?: boolean;
 }) {
   const [channel] = await db
     .select()
@@ -2007,8 +2025,10 @@ export async function createPublishedCreation(params: {
     throw new Error('You can only publish to channels you own.');
   }
 
-  const title = params.title.trim().slice(0, 140);
-  if (title.length < 2) {
+  const isDraft = Boolean(params.isDraft);
+  const rawTitle = params.title.trim().slice(0, 140);
+  const title = rawTitle || (isDraft ? 'Untitled Draft' : '');
+  if (!isDraft && title.length < 2) {
     throw new Error('Title must be at least 2 characters.');
   }
 
@@ -2051,7 +2071,7 @@ export async function createPublishedCreation(params: {
       promptText: params.promptText ? params.promptText.trim().slice(0, 8000) : null,
       madeOutsideApex: Boolean(params.madeOutsideApex),
       endScreenJson: safeEndScreen,
-      moderationStatus: 'approved',
+      moderationStatus: isDraft ? 'draft' : 'approved',
     })
     .returning();
 
@@ -2155,8 +2175,12 @@ export async function updatePublishedCreation(params: {
   tags?: string[];
   thumbnailUrl?: string | null;
   mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  mediaFileName?: string | null;
+  mediaSizeBytes?: number | null;
   kind?: StudioCreationKind;
   endScreen?: CreationEndScreenConfig | null;
+  isDraft?: boolean;
 }) {
   const [existing] = await db
     .select()
@@ -2168,9 +2192,16 @@ export async function updatePublishedCreation(params: {
     return { ok: false as const, status: 403, error: 'You can only edit your own published creations.' };
   }
 
+  const nextModerationStatus =
+    typeof params.isDraft === 'boolean'
+      ? params.isDraft
+        ? 'draft'
+        : 'approved'
+      : existing.moderationStatus;
+
   const nextTitle =
     typeof params.title === 'string' ? params.title.trim().slice(0, 140) : existing.title;
-  if (nextTitle.length < 2) {
+  if (nextModerationStatus !== 'draft' && nextTitle.length < 2) {
     return { ok: false as const, status: 400, error: 'Title must be at least 2 characters.' };
   }
 
@@ -2205,6 +2236,27 @@ export async function updatePublishedCreation(params: {
         : null
       : existing.mediaUrl;
 
+  const nextMediaMimeType =
+    params.mediaMimeType !== undefined
+      ? params.mediaMimeType
+        ? params.mediaMimeType.trim().slice(0, 120)
+        : null
+      : existing.mediaMimeType;
+
+  const nextMediaFileName =
+    params.mediaFileName !== undefined
+      ? params.mediaFileName
+        ? params.mediaFileName.trim().slice(0, 200)
+        : null
+      : existing.mediaFileName;
+
+  const nextMediaSizeBytes =
+    params.mediaSizeBytes !== undefined
+      ? typeof params.mediaSizeBytes === 'number' && Number.isFinite(params.mediaSizeBytes)
+        ? Math.max(0, Math.round(params.mediaSizeBytes))
+        : null
+      : existing.mediaSizeBytes;
+
   const nextKind: StudioCreationKind =
     params.kind && (VALID_STUDIO_KINDS as readonly string[]).includes(params.kind)
       ? params.kind
@@ -2230,14 +2282,18 @@ export async function updatePublishedCreation(params: {
   const [updated] = await db
     .update(publishedCreations)
     .set({
-      title: nextTitle,
+      title: nextTitle || 'Untitled Draft',
       description: nextDescription,
       category: nextCategory,
       tagsJson: nextTags,
       thumbnailUrl: nextThumbnailUrl,
       mediaUrl: nextMediaUrl,
+      mediaMimeType: nextMediaMimeType,
+      mediaFileName: nextMediaFileName,
+      mediaSizeBytes: nextMediaSizeBytes,
       kind: nextKind,
       endScreenJson: nextEndScreen,
+      moderationStatus: nextModerationStatus,
       updatedAt: new Date(),
     })
     .where(eq(publishedCreations.id, params.id))

@@ -188,6 +188,7 @@ import { parseUploadedFile } from './server/fileParser.ts';
 import { createRateLimiter } from './server/rateLimiter.ts';
 import { buildCustomFilesZipBuffer } from './server/projectExporter.ts';
 import fs from 'fs';
+import { execFileSync } from 'child_process';
 import dns from 'dns';
 import zlib from 'zlib';
 import { isPrivateOrReservedIp } from './server/pluginRuntime.ts';
@@ -3500,6 +3501,30 @@ async function startServer() {
     });
   });
 
+  // Standalone NovaTube Project ZIP download (preconfigured for https://novatube.ai.studio, zero secrets)
+  app.get('/api/release/novatube-project.zip', mediaLimiter, (_req, res) => {
+    try {
+      const zipPath = path.resolve(__dirname, 'release', 'novatube-project.zip');
+      if (!fs.existsSync(zipPath)) {
+        const scriptPath = path.resolve(__dirname, 'scripts', 'build-novatube-project.mjs');
+        if (fs.existsSync(scriptPath)) {
+          execFileSync('node', [scriptPath], { cwd: __dirname, stdio: 'ignore' });
+        }
+      }
+      if (!fs.existsSync(zipPath)) {
+        return res.status(404).json({ error: 'Standalone novatube project archive is not built yet.' });
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="novatube-project.zip"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.sendFile(zipPath);
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to prepare novatube project download.',
+      });
+    }
+  });
+
   // ===========================================================================
   // GitHub Sync (OAuth Popup Flow + Atomic Multi-File Commit/Push/Pull)
   // ===========================================================================
@@ -6214,6 +6239,223 @@ async function startServer() {
     }
   );
 
+  const uploadChunkLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 240,
+    label: 'Media upload chunks',
+  });
+  const chunkUploadsRoot = path.join(uploadsDir, '.chunks');
+  if (!fs.existsSync(chunkUploadsRoot)) {
+    fs.mkdirSync(chunkUploadsRoot, { recursive: true });
+  }
+  const MEDIA_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB chunks safely stay far below Cloud Run 32 MiB limit
+  const MAX_CHUNKED_MEDIA_BYTES = 150 * 1024 * 1024; // 150 MB max
+
+  app.post(
+    '/api/uploads/media/chunk/init',
+    uploadChunkLimiter,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const actor = req.user!;
+        const rawFilename = String(req.body?.filename || 'upload.bin').trim();
+        const rawExt = path.extname(rawFilename).toLowerCase();
+        const mime = String(req.body?.mimeType || 'application/octet-stream').toLowerCase();
+        const sizeBytes = Number(req.body?.sizeBytes || 0);
+        const totalChunks = Number(req.body?.totalChunks || 0);
+
+        if (BLOCKED_MEDIA_MIMES.has(mime) || (rawExt && !ALLOWED_MEDIA_EXTS.has(rawExt))) {
+          return res.status(400).json({
+            error:
+              'Unsupported or unsafe file type. Allowed: images, audio, video, PDF, TXT, MD, CSV, JSON, ZIP (max 150 MB).',
+          });
+        }
+        if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_CHUNKED_MEDIA_BYTES) {
+          return res.status(413).json({
+            error: 'File is too large or empty. Maximum upload size is 150 MB.',
+          });
+        }
+        if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 80) {
+          return res.status(400).json({ error: 'Invalid chunk count for media upload.' });
+        }
+
+        // Cleanup stale abandoned chunk sessions older than 2 hours
+        try {
+          const entries = fs.readdirSync(chunkUploadsRoot);
+          const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+          for (const entry of entries) {
+            const dir = path.join(chunkUploadsRoot, entry);
+            const stat = fs.statSync(dir);
+            if (stat.isDirectory() && stat.mtimeMs < cutoff) {
+              fs.rmSync(dir, { recursive: true, force: true });
+            }
+          }
+        } catch {
+          // ignore cleanup failure
+        }
+
+        const safeExt = ALLOWED_MEDIA_EXTS.has(rawExt) ? rawExt : '.bin';
+        const uploadId = `up_${Date.now().toString(36)}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const sessionDir = path.join(chunkUploadsRoot, uploadId);
+        fs.mkdirSync(sessionDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(sessionDir, 'meta.json'),
+          JSON.stringify({
+            uid: actor.uid,
+            originalName: rawFilename.slice(0, 180),
+            safeExt,
+            mimeType: mime,
+            sizeBytes,
+            totalChunks,
+            createdAt: Date.now(),
+          })
+        );
+
+        return res.json({
+          ok: true,
+          uploadId,
+          chunkSize: MEDIA_CHUNK_SIZE,
+        });
+      } catch (err) {
+        return res.status(400).json({
+          error: err instanceof Error ? err.message : 'Could not initialize chunked upload.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/uploads/media/chunk/:uploadId/:chunkIndex',
+    uploadChunkLimiter,
+    requireAuth,
+    express.raw({ type: '*/*', limit: '8mb' }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const actor = req.user!;
+        const uploadId = String(req.params.uploadId || '').trim();
+        const chunkIndex = Number(req.params.chunkIndex);
+        if (!/^up_[a-z0-9_]+$/i.test(uploadId)) {
+          return res.status(400).json({ error: 'Invalid upload session ID.' });
+        }
+        const sessionDir = path.resolve(chunkUploadsRoot, uploadId);
+        const metaPath = path.join(sessionDir, 'meta.json');
+        if (!sessionDir.startsWith(chunkUploadsRoot + path.sep) || !fs.existsSync(metaPath)) {
+          return res.status(404).json({ error: 'Upload session not found or expired.' });
+        }
+        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+          uid: string;
+          totalChunks: number;
+        };
+        if (meta.uid !== actor.uid) {
+          return res.status(403).json({ error: 'Unauthorized upload session.' });
+        }
+        if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= meta.totalChunks) {
+          return res.status(400).json({ error: 'Invalid chunk index.' });
+        }
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          return res.status(400).json({ error: 'Empty chunk payload.' });
+        }
+        const chunkFile = path.join(sessionDir, `chunk_${String(chunkIndex).padStart(4, '0')}`);
+        fs.writeFileSync(chunkFile, req.body);
+        return res.json({ ok: true, chunkIndex, bytesReceived: req.body.length });
+      } catch (err) {
+        return res.status(400).json({
+          error: err instanceof Error ? err.message : 'Chunk upload failed.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/uploads/media/chunk/:uploadId/complete',
+    uploadChunkLimiter,
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const actor = req.user!;
+        const uploadId = String(req.params.uploadId || '').trim();
+        if (!/^up_[a-z0-9_]+$/i.test(uploadId)) {
+          return res.status(400).json({ error: 'Invalid upload session ID.' });
+        }
+        const sessionDir = path.resolve(chunkUploadsRoot, uploadId);
+        const metaPath = path.join(sessionDir, 'meta.json');
+        if (!sessionDir.startsWith(chunkUploadsRoot + path.sep) || !fs.existsSync(metaPath)) {
+          return res.status(404).json({ error: 'Upload session not found or expired.' });
+        }
+        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+          uid: string;
+          originalName: string;
+          safeExt: string;
+          mimeType: string;
+          sizeBytes: number;
+          totalChunks: number;
+        };
+        if (meta.uid !== actor.uid) {
+          return res.status(403).json({ error: 'Unauthorized upload session.' });
+        }
+
+        const safeExt = ALLOWED_MEDIA_EXTS.has(meta.safeExt) ? meta.safeExt : '.mp4';
+        const finalFilename = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}${safeExt}`;
+        const finalPath = path.resolve(uploadsDir, finalFilename);
+
+        let totalWritten = 0;
+        const fd = fs.openSync(finalPath, 'w');
+        try {
+          for (let i = 0; i < meta.totalChunks; i++) {
+            const chunkPath = path.join(sessionDir, `chunk_${String(i).padStart(4, '0')}`);
+            if (!fs.existsSync(chunkPath)) {
+              throw new Error(`Missing upload chunk ${i + 1}/${meta.totalChunks}. Please retry upload.`);
+            }
+            const buf = fs.readFileSync(chunkPath);
+            totalWritten += buf.length;
+            if (totalWritten > MAX_CHUNKED_MEDIA_BYTES) {
+              throw new Error('File exceeds maximum allowed size of 150 MB.');
+            }
+            fs.writeSync(fd, buf);
+          }
+        } catch (err) {
+          fs.closeSync(fd);
+          try {
+            if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath);
+          } catch {
+            // ignore
+          }
+          throw err;
+        }
+        fs.closeSync(fd);
+
+        try {
+          fs.rmSync(sessionDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+
+        const mime = (meta.mimeType || 'application/octet-stream').toLowerCase();
+        const mediaType: 'image' | 'video' | 'audio' | 'file' = mime.startsWith('image/')
+          ? 'image'
+          : mime.startsWith('video/')
+            ? 'video'
+            : mime.startsWith('audio/')
+              ? 'audio'
+              : 'file';
+
+        return res.status(201).json({
+          ok: true,
+          url: `/api/uploads/media/${encodeURIComponent(finalFilename)}`,
+          filename: finalFilename,
+          originalName: meta.originalName,
+          mimeType: mime,
+          mediaType,
+          sizeBytes: totalWritten,
+        });
+      } catch (err) {
+        return res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to finalize chunked media upload.',
+        });
+      }
+    }
+  );
+
   app.get('/api/uploads/media/:filename', (req, res) => {
     const safeName = path.basename(String(req.params.filename || ''));
     if (!safeName || !/^[a-z0-9\-_]+\.[a-z0-9]+$/i.test(safeName)) {
@@ -6464,6 +6706,16 @@ async function startServer() {
 
   app.get('/api/creator/creations', socialLimiter, async (req, res) => {
     try {
+      let viewerUid: string | null = null;
+      const authHeader =
+        (typeof req.headers['x-apex-auth-token'] === 'string' && req.headers['x-apex-auth-token']) ||
+        (typeof req.headers.authorization === 'string' && req.headers.authorization) ||
+        '';
+      if (authHeader.startsWith('Bearer ')) {
+        const verified = await verifyFirebaseBearerUser(authHeader).catch(() => null);
+        if (verified) viewerUid = verified.uid;
+      }
+
       const kind = typeof req.query.kind === 'string' ? req.query.kind : undefined;
       const channelId = typeof req.query.channelId === 'string' ? req.query.channelId : undefined;
       const channelHandle = typeof req.query.channel === 'string' ? req.query.channel : undefined;
@@ -6480,6 +6732,8 @@ async function startServer() {
       const sortRaw = typeof req.query.sort === 'string' ? req.query.sort : 'popular';
       const sort =
         sortRaw === 'newest' || sortRaw === 'views' || sortRaw === 'trending' ? sortRaw : 'popular';
+      const includeDrafts = req.query.includeDrafts === 'true' && Boolean(viewerUid);
+      const mineOnly = req.query.mine === 'true' && Boolean(viewerUid);
 
       const creations = await listPublishedCreations({
         kind,
@@ -6493,6 +6747,9 @@ async function startServer() {
         minLikes: Number.isFinite(minLikes) ? minLikes : undefined,
         minViews: Number.isFinite(minViews) ? minViews : undefined,
         sort,
+        viewerUid,
+        includeDrafts,
+        mineOnly,
       });
       return res.json({ ok: true, creations });
     } catch (err) {
@@ -6504,11 +6761,32 @@ async function startServer() {
 
   app.get('/api/creator/creations/:id', socialLimiter, async (req, res) => {
     try {
-      const creation = await getPublishedCreationById(String(req.params.id || ''), true);
+      let viewerUid: string | null = null;
+      let isAdmin = false;
+      const authHeader =
+        (typeof req.headers['x-apex-auth-token'] === 'string' && req.headers['x-apex-auth-token']) ||
+        (typeof req.headers.authorization === 'string' && req.headers.authorization) ||
+        '';
+      if (authHeader.startsWith('Bearer ')) {
+        const verified = await verifyFirebaseBearerUser(authHeader).catch(() => null);
+        if (verified) {
+          viewerUid = verified.uid;
+          isAdmin = isOwnerAdminEmail(verified.email);
+        }
+      }
+
+      const creation = await getPublishedCreationById(String(req.params.id || ''), false);
       if (!creation || creation.moderationStatus === 'removed') {
         return res.status(404).json({ error: 'Creation not found.' });
       }
-      return res.json({ ok: true, creation });
+      if (creation.moderationStatus === 'draft') {
+        if (!viewerUid || (creation.authorUid !== viewerUid && !isAdmin)) {
+          return res.status(404).json({ error: 'Creation not found.' });
+        }
+        return res.json({ ok: true, creation });
+      }
+      const viewed = await getPublishedCreationById(String(req.params.id || ''), true);
+      return res.json({ ok: true, creation: viewed || creation });
     } catch (err) {
       return res.status(400).json({
         error: err instanceof Error ? err.message : 'Unable to load creation.',
@@ -6533,6 +6811,7 @@ async function startServer() {
         ? (kindRaw as StudioCreationKind)
         : 'other';
 
+      const isDraft = Boolean(req.body?.isDraft);
       const title = String(req.body?.title || '');
       const description = typeof req.body?.description === 'string' ? req.body.description : '';
       const tags = Array.isArray(req.body?.tags) ? req.body.tags.map((t: unknown) => String(t)) : [];
@@ -6542,7 +6821,7 @@ async function startServer() {
 
       // Strict automated safety check against nudity, explicit NSFW, gore, hate, and malicious uploads
       const safety = screenStudioContentSafety({
-        title,
+        title: title || (isDraft ? 'Untitled Draft' : ''),
         description,
         tags,
         fileName: mediaFileName,
@@ -6584,6 +6863,7 @@ async function startServer() {
         promptText,
         madeOutsideApex: Boolean(req.body?.madeOutsideApex),
         endScreen: req.body?.endScreen && typeof req.body.endScreen === 'object' ? req.body.endScreen : null,
+        isDraft,
       });
       return res.status(201).json({ ok: true, creation });
     } catch (err) {
@@ -6725,7 +7005,27 @@ async function startServer() {
                 ? req.body.mediaUrl
                 : null
               : undefined,
+          mediaMimeType:
+            req.body?.mediaMimeType !== undefined
+              ? typeof req.body.mediaMimeType === 'string'
+                ? req.body.mediaMimeType
+                : null
+              : undefined,
+          mediaFileName:
+            req.body?.mediaFileName !== undefined
+              ? typeof req.body.mediaFileName === 'string'
+                ? req.body.mediaFileName
+                : null
+              : undefined,
+          mediaSizeBytes:
+            req.body?.mediaSizeBytes !== undefined
+              ? typeof req.body.mediaSizeBytes === 'number'
+                ? req.body.mediaSizeBytes
+                : null
+              : undefined,
           kind,
+          isDraft:
+            typeof req.body?.isDraft === 'boolean' ? Boolean(req.body.isDraft) : undefined,
           endScreen:
             req.body?.endScreen !== undefined
               ? req.body.endScreen && typeof req.body.endScreen === 'object'
