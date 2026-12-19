@@ -53,7 +53,6 @@ import {
   TUBE_BANNER_PRESETS,
   TUBE_CATEGORIES,
   TUBE_EMOJIS,
-  TUBE_TROPHY_TIERS,
   formatCompactCount,
   formatFileSize,
   formatRelativeTime,

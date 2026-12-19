@@ -8722,6 +8722,13 @@ export default function App() {
               messages.length > 0 ? () => void handleExportConversationPdf() : undefined
             }
             onOpenWebsite={() => navigateTo('/')}
+            onNavigateTube={(tubePath) => {
+              if (typeof window !== 'undefined' && window.location.pathname !== tubePath) {
+                window.history.pushState({}, '', tubePath);
+              }
+              setCustomPageSlug(null);
+              setTubeRoute(extractTubeRouteFromPathname(tubePath));
+            }}
           />
         )}
 

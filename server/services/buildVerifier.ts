@@ -98,8 +98,17 @@ function stripEsmModuleHeadersForV8Check(code: string): string {
 }
 
 export function isLikelyGameProject(prompt: string, files: VerifierStudioFile[]): boolean {
+  if (
+    /\b3d\s+(?:website|landing|site|portfolio|showcase|stage|hero)\b/i.test(prompt) &&
+    !/\b(3d\s+game|2d\s+game|playable)\b/i.test(prompt)
+  ) {
+    return false;
+  }
   if (GAME_PROMPT_PATTERN.test(prompt)) return true;
   const combined = files.map((f) => f.content).join('\n');
+  if (/<script\b[^>]*type\s*=\s*["']importmap["']/i.test(combined) && /"three"\s*:/i.test(combined)) {
+    return false;
+  }
   return /<canvas\b/i.test(combined) && /requestAnimationFrame\s*\(/i.test(combined);
 }
 

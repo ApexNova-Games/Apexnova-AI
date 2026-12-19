@@ -316,6 +316,7 @@ export type TubeSection =
   | 'studio_dashboard'
   | 'studio_content'
   | 'studio_upload'
+  | 'studio_links'
   | 'studio_trophies'
   | 'studio_customize';
 
@@ -370,6 +371,9 @@ export function extractTubeRouteFromPathname(pathname: string): TubeRouteMatch {
   }
   if (lower === '/tube/studio/content' || lower === '/tube/content') {
     return { isTube: true, section: 'studio_content', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/studio/links' || lower === '/tube/links') {
+    return { isTube: true, section: 'studio_links', videoId: null, channelHandle: null };
   }
   if (lower === '/tube/studio/trophies' || lower === '/tube/trophies') {
     return { isTube: true, section: 'studio_trophies', videoId: null, channelHandle: null };

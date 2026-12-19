@@ -1707,23 +1707,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
 
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href="/apexnova-tube"
+                  href="/tube"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-pink-500/40 bg-pink-500/10 hover:bg-pink-500/20 text-pink-700 dark:text-pink-200 text-xs font-bold items-center gap-1.5 transition-colors"
+                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-[#2E7BFF]/40 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-bold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   title="Open ApexNova Tube in a dedicated tab"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open ApexNova Tube Tab</span>
-                </a>
-                <a
-                  href={apiUrl('/api/release/apexnova-tube.zip')}
-                  download="apexnova-tube.zip"
-                  className="hidden lg:inline-flex min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] bg-white dark:bg-[#0D1529] text-slate-700 dark:text-[#C5D2E8] text-xs font-semibold items-center gap-1.5 transition-colors"
-                  title="Download ready-to-run ApexNova Tube standalone project (.zip)"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                  <span>Download ApexNova Tube Project</span>
+                  <span>Open ApexNova Tube</span>
                 </a>
                 <button
                   type="button"

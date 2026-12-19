@@ -14,6 +14,7 @@ import {
   Globe,
   Heart,
   Home,
+  Keyboard,
   Loader2,
   Menu,
   Mic,
@@ -48,6 +49,7 @@ import {
 import { apiUrl } from '../lib/apiBase';
 import type { PublishedPageKind } from '../lib/publishClient';
 import { PublishToUrlModal } from './PublishToUrlModal';
+import { TubeShortcutsModal } from './tube/TubeShortcutsModal';
 import { TubeStudioView, type TubeStudioTab } from './tube/TubeStudioView';
 import { TubeWatchView } from './tube/TubeWatchView';
 import {
@@ -95,6 +97,7 @@ function sectionToPath(section: TubeSection): string {
     case 'studio_dashboard': return '/tube/studio';
     case 'studio_upload': return '/tube/upload';
     case 'studio_content': return '/tube/content';
+    case 'studio_links': return '/tube/links';
     case 'studio_customize': return '/tube/studio/customize';
     case 'studio_trophies': return '/tube/trophies';
     default: return '/tube';
@@ -104,6 +107,7 @@ function sectionToPath(section: TubeSection): string {
 function sectionToStudioTab(section: TubeSection): TubeStudioTab {
   if (section === 'studio_upload') return 'upload';
   if (section === 'studio_content') return 'content';
+  if (section === 'studio_links') return 'links';
   if (section === 'studio_customize') return 'customize';
   if (section === 'studio_trophies') return 'trophies';
   return 'dashboard';
@@ -148,6 +152,9 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
   const [channelTab, setChannelTab] = useState<'videos' | 'shorts' | 'about'>('videos');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [studioEditingItem, setStudioEditingItem] = useState<PublishedCreationItem | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [chordArmed, setChordArmed] = useState(false);
+  const chordTimerRef = useRef<number | null>(null);
 
   // Flag modal state
   const [flagItem, setFlagItem] = useState<PublishedCreationItem | null>(null);
@@ -273,7 +280,7 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
 
   // Keyboard navigation for Shorts vertical feed
   useEffect(() => {
-    if (route.section !== 'shorts' || shortsList.length === 0) return;
+    if (route.section !== 'shorts' || shortsList.length === 0 || shortcutsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowDown') {
@@ -286,7 +293,108 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [route.section, shortsList.length]);
+  }, [route.section, shortsList.length, shortcutsOpen]);
+
+  // Global quick-access keyboard shortcuts & G-chord navigation for Tube + Studio
+  useEffect(() => {
+    const clearChord = () => {
+      setChordArmed(false);
+      if (chordTimerRef.current) {
+        window.clearTimeout(chordTimerRef.current);
+        chordTimerRef.current = null;
+      }
+    };
+
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        clearChord();
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
+        if (flagItem) {
+          setFlagItem(null);
+          return;
+        }
+        if (openMenuId) {
+          setOpenMenuId(null);
+        }
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        Boolean(target) &&
+        (target!.tagName === 'INPUT' ||
+          target!.tagName === 'TEXTAREA' ||
+          target!.tagName === 'SELECT' ||
+          target!.isContentEditable);
+      if (isEditable) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        clearChord();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      if (shortcutsOpen) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        clearChord();
+        searchRef.current?.focus();
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (chordArmed) {
+        const navMap: Record<string, string> = {
+          h: '/tube',
+          s: '/tube/shorts',
+          t: '/tube/trending',
+          w: '/tube/saved',
+          l: '/tube/liked',
+          d: '/tube/studio',
+          u: '/tube/upload',
+          c: '/tube/content',
+          p: '/tube/links',
+          r: '/tube/trophies',
+        };
+        if (lower === 'b') {
+          e.preventDefault();
+          clearChord();
+          onBackToAI();
+          return;
+        }
+        const dest = navMap[lower];
+        if (dest) {
+          e.preventDefault();
+          clearChord();
+          onNavigateTube(dest);
+          return;
+        }
+        clearChord();
+        return;
+      }
+
+      if (lower === 'g' && !e.shiftKey) {
+        setChordArmed(true);
+        if (chordTimerRef.current) window.clearTimeout(chordTimerRef.current);
+        chordTimerRef.current = window.setTimeout(() => {
+          setChordArmed(false);
+          chordTimerRef.current = null;
+        }, 1200);
+      }
+    };
+
+    window.addEventListener('keydown', onGlobalKey);
+    return () => {
+      window.removeEventListener('keydown', onGlobalKey);
+      if (chordTimerRef.current) window.clearTimeout(chordTimerRef.current);
+    };
+  }, [chordArmed, flagItem, onBackToAI, onNavigateTube, openMenuId, shortcutsOpen]);
 
   const filteredHomeItems = useMemo(() => {
     let list = [...allCreations];
@@ -492,6 +600,7 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
     route.section === 'studio_dashboard' ||
     route.section === 'studio_upload' ||
     route.section === 'studio_content' ||
+    route.section === 'studio_links' ||
     route.section === 'studio_customize' ||
     route.section === 'studio_trophies';
 
@@ -765,6 +874,22 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
             <div className="my-2 border-t border-[#E2E8F0] dark:border-[#1E2B4A]" />
             <button
               type="button"
+              onClick={() => {
+                setShortcutsOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="min-h-[38px] px-3 rounded-xl flex items-center justify-between gap-2 text-[#64748B] dark:text-[#9BB0D4] hover:bg-black/5 dark:hover:bg-white/5 text-[12px] font-medium whitespace-nowrap shrink-0"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Keyboard className="w-4 h-4 shrink-0" />
+                <span>Shortcuts</span>
+              </span>
+              <kbd className="px-1.5 py-0.5 rounded border border-[#CBD5E1] dark:border-[#2B3E69] text-[10px] font-bold">
+                ?
+              </kbd>
+            </button>
+            <button
+              type="button"
               onClick={onBackToAI}
               className="min-h-[40px] px-3 rounded-xl flex items-center gap-2.5 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-[13px] font-bold whitespace-nowrap shrink-0"
             >
@@ -896,6 +1021,15 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setShortcutsOpen(true)}
+              className="hidden sm:inline-flex w-9 h-9 rounded-full hover:bg-black/5 dark:hover:bg-white/10 items-center justify-center shrink-0 text-[#64748B] dark:text-[#9BB0D4]"
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+            >
+              <Keyboard className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={onToggleTheme}
               className="w-9 h-9 rounded-full hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
               aria-label="Toggle theme"
@@ -1012,6 +1146,8 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
                     onNavigateTube('/tube/content');
                   }}
                   onUsePromptInAI={onUsePromptInAI}
+                  onOpenShortcuts={() => setShortcutsOpen(true)}
+                  shortcutsOpen={shortcutsOpen}
                 />
               ) : (
                 <div className="py-20 text-center space-y-3">
@@ -1041,6 +1177,7 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
                   if (t === 'dashboard') onNavigateTube('/tube/studio');
                   else if (t === 'upload') onNavigateTube('/tube/upload');
                   else if (t === 'content') onNavigateTube('/tube/content');
+                  else if (t === 'links') onNavigateTube('/tube/links');
                   else if (t === 'customize') onNavigateTube('/tube/studio/customize');
                   else if (t === 'trophies') onNavigateTube('/tube/trophies');
                 }}
@@ -1511,6 +1648,25 @@ export const ApexNovaTubePage: React.FC<ApexNovaTubePageProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        )}
+        {/* Quick-Access Keyboard Shortcuts Overlay */}
+        <TubeShortcutsModal
+          open={shortcutsOpen}
+          onClose={() => setShortcutsOpen(false)}
+          onNavigate={onNavigateTube}
+          onBackToAI={onBackToAI}
+          onFocusSearch={() => searchRef.current?.focus()}
+        />
+
+        {/* G-chord active navigation hint */}
+        {chordArmed && (
+          <div className="fixed bottom-4 left-4 z-[135] rounded-xl border border-[#2E7BFF]/50 bg-[#050914]/95 text-white px-3.5 py-2 text-xs font-semibold shadow-2xl flex items-center gap-2">
+            <kbd className="px-1.5 py-0.5 rounded bg-[#2E7BFF] text-[10px] font-bold">G</kbd>
+            <span className="text-[#9BB0D4]">→</span>
+            <span className="tabular-nums">
+              H Home · S Shorts · D Studio · U Upload · C Content · P Links · R Rewards · B AI
+            </span>
           </div>
         )}
       </div>

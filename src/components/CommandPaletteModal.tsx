@@ -9,6 +9,7 @@ import {
   CornerDownLeft,
   Download,
   FileText,
+  Film,
   FolderKanban,
   Gamepad2,
   Gauge,
@@ -16,6 +17,7 @@ import {
   HelpCircle,
   Keyboard,
   LayoutDashboard,
+  Link2,
   MessageSquare,
   Mic,
   Moon,
@@ -28,7 +30,10 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Trophy,
+  Upload,
   Users,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -82,6 +87,7 @@ interface CommandPaletteModalProps {
   onOpenCommandCenter?: () => void;
   onCopyConversationSummary?: () => void;
   onExportConversationPdf?: () => void;
+  onNavigateTube?: (path: string) => void;
 }
 
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
@@ -117,6 +123,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenCommandCenter,
   onCopyConversationSummary,
   onExportConversationPdf,
+  onNavigateTube,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -475,6 +482,55 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             },
           ]
         : []),
+      ...(onNavigateTube
+        ? [
+            {
+              id: 'tube-home',
+              label: 'Open ApexNova Tube',
+              subtitle: 'Watch videos, shorts, music & interactive creations with chapter markers and notes',
+              category: 'Tools & Studios' as const,
+              keywords: 'tube video youtube watch feed shorts creators channels apexnova tube',
+              icon: Film,
+              onSelect: () => onNavigateTube('/tube'),
+            },
+            {
+              id: 'tube-studio',
+              label: 'ApexNova Tube — Creator Studio',
+              subtitle: 'Manage channel analytics, videos, drafts, customization & milestones',
+              category: 'Tools & Studios' as const,
+              keywords: 'tube studio creator analytics dashboard channel manage',
+              icon: Video,
+              onSelect: () => onNavigateTube('/tube/studio'),
+            },
+            {
+              id: 'tube-upload',
+              label: 'ApexNova Tube — Upload Video',
+              subtitle: 'Publish videos, shorts, audio, images or games to your channel',
+              category: 'Tools & Studios' as const,
+              keywords: 'tube upload publish video media creator',
+              icon: Upload,
+              onSelect: () => onNavigateTube('/tube/upload'),
+            },
+            {
+              id: 'tube-links',
+              label: 'ApexNova Tube — Published Links',
+              subtitle: 'Copy and manage live app, channel & published creation URLs',
+              category: 'Tools & Studios' as const,
+              keywords: 'tube links published url share link copy',
+              icon: Link2,
+              onSelect: () => onNavigateTube('/tube/links'),
+            },
+            {
+              id: 'tube-rewards',
+              label: 'ApexNova Tube — Gifts & Rewards',
+              subtitle: 'View subscriber & view milestones and claim unlocked creator badges',
+              category: 'Tools & Studios' as const,
+              keywords: 'tube rewards gifts trophies badges milestones unlock creator',
+              icon: Trophy,
+              onSelect: () => onNavigateTube('/tube/trophies'),
+            },
+          ]
+        : []),
     ];
 
     // Add up to 6 most recent conversations for quick jump
@@ -521,6 +577,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onOpenConversationalVoice,
     onOpenPlayCompliance,
     onCopyConversationSummary,
+    onExportConversationPdf,
+    onNavigateTube,
   ]);
 
   const filtered = useMemo(() => {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowLeft,
   AtSign,
   Ban,
   Bell,
@@ -27,10 +28,12 @@ import {
   Link2,
   Loader2,
   LogOut,
+  Maximize2,
   Megaphone,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   Palette,
   Paperclip,
   Phone,
@@ -205,6 +208,8 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
   const [servers, setServers] = useState<ChatServerSummary[]>([]);
   const [serversLoading, setServersLoading] = useState(false);
   const [activeServerId, setActiveServerId] = useState<string | null>(null);
+  const [mobileChatPaneOpen, setMobileChatPaneOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [serverMessages, setServerMessages] = useState<ChatServerMessageItem[]>([]);
   const [serverMembers, setServerMembers] = useState<
     Array<{ uid: string; displayName: string; role: string; joinedAt: number }>
@@ -740,6 +745,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
     if (tab !== 'servers' || activeServerIdRef.current !== targetServerId) {
       setTab('servers');
       setActiveServerId(targetServerId);
+      setMobileChatPaneOpen(true);
       setPendingAutoCallMode(withVideo ? 'video' : 'voice');
     } else {
       void joinCall(withVideo);
@@ -938,6 +944,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
         setTab('servers');
         await loadServers();
         setActiveServerId(srv.id);
+        setMobileChatPaneOpen(true);
       } catch (err) {
         showToast('err', err instanceof Error ? err.message : 'Could not join invited server.');
       } finally {
@@ -952,6 +959,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
     if (!open || !idToken || !pendingOpenServerId) return;
     setTab('servers');
     setActiveServerId(pendingOpenServerId);
+    setMobileChatPaneOpen(true);
     void loadServers();
     if (pendingAutoAnswerCallMode) {
       setIncomingCall(null);
@@ -1427,6 +1435,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
       await removeOrLeaveServerMemberApi({ idToken, serverId: activeServerId, targetUid });
       if (targetUid === currentUid) {
         setActiveServerId(null);
+        setMobileChatPaneOpen(false);
         setGroupInfoOpen(false);
         await loadServers();
         showToast('ok', 'You left the group.');
@@ -1512,6 +1521,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
       setShowCreateServer(false);
       await loadServers();
       setActiveServerId(srv.id);
+      setMobileChatPaneOpen(true);
       showToast('ok', `Created private server "${srv.name}" — invite code: ${srv.inviteCode}`);
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Could not create server.');
@@ -1531,6 +1541,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
       setJoinCodeInput('');
       await loadServers();
       setActiveServerId(srv.id);
+      setMobileChatPaneOpen(true);
       showToast('ok', `Joined server "${srv.name}"!`);
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Invite code not found.');
@@ -1628,6 +1639,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
         });
         await loadServers();
         setActiveServerId(res.server.id);
+        setMobileChatPaneOpen(true);
         setTab('servers');
         playUiSound('pop');
         if (callMode) {
@@ -2035,43 +2047,62 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
       {open && (
         <motion.div
           {...MOTION_MODAL_BACKDROP}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
+          className={`fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-black/75 backdrop-blur-sm ${
+            isFullscreen ? 'p-0' : 'p-0 sm:p-4'
+          }`}
           role="dialog"
           aria-modal="true"
           aria-label="APEXNOVA Live Multiplayer Hub"
         >
           <motion.div
             {...MOTION_MODAL_PANEL}
-            className="w-full h-[96dvh] sm:h-[88dvh] sm:max-w-5xl flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] text-slate-900 dark:text-[#F4F7FC] shadow-2xl overflow-hidden"
+            className={`w-full flex flex-col bg-white dark:bg-[#0B1120] text-slate-900 dark:text-[#F4F7FC] shadow-2xl overflow-hidden overflow-x-hidden ${
+              isFullscreen
+                ? 'h-[100dvh] max-w-none rounded-none border-0'
+                : 'h-[100dvh] rounded-none border-0 sm:h-[88dvh] sm:max-w-5xl sm:rounded-2xl sm:border sm:border-slate-200 sm:dark:border-[#1E2B4A]'
+            }`}
           >
-        {/* Header */}
-        <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-indigo-400/25 bg-gradient-to-r from-[#2E7BFF]/12 via-[#6D4AFF]/12 to-[#9333EA]/12 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="font-display text-base sm:text-lg font-extrabold truncate flex items-center gap-2">
-              <span className="bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] bg-clip-text text-transparent">
+        {/* Header — hidden on mobile while inside an active full-screen chat room */}
+        <div
+          className={`shrink-0 px-3 sm:px-5 py-2.5 sm:py-3.5 border-b border-indigo-400/25 bg-gradient-to-r from-[#2E7BFF]/12 via-[#6D4AFF]/12 to-[#9333EA]/12 items-center justify-between gap-2 ${
+            tab === 'servers' && mobileChatPaneOpen && activeServer ? 'hidden md:flex' : 'flex'
+          }`}
+        >
+          <div className="flex-1 min-w-0">
+            <h2 className="font-display text-sm sm:text-lg font-extrabold flex items-center gap-1.5 min-w-0">
+              <span className="bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] bg-clip-text text-transparent truncate">
                 APEXNOVA Social &amp; Live Hub
               </span>
               {socialProfile?.username && (
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-200 border border-indigo-400/30">
+                <span className="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-200 border border-indigo-400/30 max-w-[110px] sm:max-w-[160px] truncate shrink-0">
                   @{socialProfile.username}
                 </span>
               )}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-indigo-200/75 truncate">
-              @Usernames · Friends &amp; Trusted Stories · Direct Calls · Servers · Stickers &amp; GIFs{isOwnerAdmin ? ` · ${onlinePlatformCount} online` : ''}
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-indigo-200/75 truncate">
+              @Usernames · Friends &amp; Stories · Calls · Servers{isOwnerAdmin ? ` · ${onlinePlatformCount} online` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {onOpenPlusBenefits && (
               <button
                 type="button"
                 onClick={onOpenPlusBenefits}
-                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 border border-indigo-400/35 text-xs font-bold text-indigo-700 dark:text-indigo-200 hover:brightness-110 transition"
+                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 border border-indigo-400/35 text-xs font-bold text-indigo-700 dark:text-indigo-200 hover:brightness-110 transition whitespace-nowrap"
               >
                 <Crown className="w-3.5 h-3.5 text-amber-500" />
                 <span>Explore Plus Benefits</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              className="hidden sm:inline-flex w-9 h-9 rounded-xl items-center justify-center text-slate-500 hover:bg-indigo-500/15 dark:text-indigo-200"
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              title={isFullscreen ? 'Exit fullscreen' : 'Expand to fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -2083,17 +2114,21 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="shrink-0 px-4 sm:px-5 py-2.5 border-b border-indigo-400/20 bg-slate-50/70 dark:bg-[#090F22] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {/* Navigation Tabs — hidden on mobile while inside an active full-screen chat room */}
+        <div
+          className={`shrink-0 px-2.5 sm:px-5 py-2 sm:py-2.5 border-b border-indigo-400/20 bg-slate-50/70 dark:bg-[#090F22] items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar ${
+            tab === 'servers' && mobileChatPaneOpen && activeServer ? 'hidden md:flex' : 'flex'
+          }`}
+        >
           {(
             [
-              { id: 'friends' as const, label: 'Friends & Stories', icon: AtSign },
-              { id: 'servers' as const, label: 'Chats & Groups', icon: Users },
-              { id: 'calls' as const, label: 'Calls', icon: PhoneCall },
-              { id: 'privacy' as const, label: 'Privacy & Safety', icon: Shield },
-              { id: 'announcements' as const, label: 'Announcements', icon: Megaphone },
-              { id: 'showcase' as const, label: 'Shared Hub', icon: Share2 },
-              { id: 'rewards' as const, label: 'Free Reward', icon: Gift },
+              { id: 'friends' as const, label: 'Friends & Stories', shortLabel: 'Friends', icon: AtSign },
+              { id: 'servers' as const, label: 'Chats & Groups', shortLabel: 'Chats', icon: Users },
+              { id: 'calls' as const, label: 'Calls', shortLabel: 'Calls', icon: PhoneCall },
+              { id: 'privacy' as const, label: 'Privacy & Safety', shortLabel: 'Safety', icon: Shield },
+              { id: 'announcements' as const, label: 'Announcements', shortLabel: 'News', icon: Megaphone },
+              { id: 'showcase' as const, label: 'Shared Hub', shortLabel: 'Shared', icon: Share2 },
+              { id: 'rewards' as const, label: 'Free Reward', shortLabel: 'Reward', icon: Gift },
             ]
           ).map((t) => {
             const Icon = t.icon;
@@ -2105,15 +2140,17 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                 onClick={() => {
                   setTab(t.id);
                   setStatusBanner(null);
+                  if (t.id !== 'servers') setMobileChatPaneOpen(false);
                 }}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
+                className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 sm:gap-1.5 transition-all ${
                   active
                     ? 'bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] text-white shadow-[0_6px_18px_rgba(109,74,255,0.4)]'
                     : 'text-slate-600 dark:text-[#9AA9C6] hover:bg-indigo-500/12 dark:hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">{t.shortLabel}</span>
+                <span className="hidden sm:inline">{t.label}</span>
               </button>
             );
           })}
@@ -2209,8 +2246,12 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
               </div>
             ) : (
               <>
-                {/* Left Server Sidebar */}
-                <div className="w-full md:w-72 shrink-0 border-b md:border-b-0 md:border-r border-slate-200 dark:border-[#1C2742] p-3.5 space-y-3 overflow-y-auto max-h-[38dvh] md:max-h-none bg-slate-50/50 dark:bg-[#090F1E]">
+                {/* Left Server Sidebar — full-screen list on mobile until a chat is tapped */}
+                <div
+                  className={`w-full md:w-72 shrink-0 md:border-r border-slate-200 dark:border-[#1C2742] p-3 sm:p-3.5 space-y-3 overflow-y-auto overflow-x-hidden bg-slate-50/50 dark:bg-[#090F1E] ${
+                    mobileChatPaneOpen && activeServer ? 'hidden md:block' : 'block flex-1 md:flex-none'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-500 dark:text-[#8E9FBE] uppercase tracking-wider">
                       Your Servers ({servers.length})
@@ -2380,7 +2421,10 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                                       <div key={srv.id} className="group/item relative flex items-stretch gap-1">
                                         <button
                                           type="button"
-                                          onClick={() => setActiveServerId(srv.id)}
+                                          onClick={() => {
+                                            setActiveServerId(srv.id);
+                                            setMobileChatPaneOpen(true);
+                                          }}
                                           className={`flex-1 min-w-0 text-left p-2.5 rounded-xl border transition-all ${
                                             activeServerId === srv.id
                                               ? 'border-[#6D4AFF] bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 shadow-sm'
@@ -2459,7 +2503,10 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                                       <div key={srv.id} className="group/item relative flex items-stretch gap-1">
                                         <button
                                           type="button"
-                                          onClick={() => setActiveServerId(srv.id)}
+                                          onClick={() => {
+                                            setActiveServerId(srv.id);
+                                            setMobileChatPaneOpen(true);
+                                          }}
                                           className={`flex-1 min-w-0 text-left p-2.5 rounded-xl border transition-all ${
                                             activeServerId === srv.id
                                               ? 'border-[#6D4AFF] bg-gradient-to-r from-[#2E7BFF]/15 to-[#9333EA]/15 shadow-sm'
@@ -2547,12 +2594,24 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                   )}
                 </div>
 
-                {/* Right Active Server Chat Room */}
-                <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+                {/* Right Active Server Chat Room — full-screen on mobile when a chat is open */}
+                <div
+                  className={`flex-1 min-w-0 min-h-0 flex-col overflow-hidden overflow-x-hidden ${
+                    mobileChatPaneOpen && activeServer ? 'flex' : 'hidden md:flex'
+                  }`}
+                >
                   {activeServer ? (
                     <>
-                      <div className="shrink-0 px-4 py-3 border-b border-slate-200 dark:border-[#1C2742] flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0 flex items-center gap-2.5">
+                      <div className="shrink-0 px-2.5 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 dark:border-[#1C2742] bg-white dark:bg-[#0B1120] flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-2 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => setMobileChatPaneOpen(false)}
+                            aria-label="Back to chats list"
+                            className="md:hidden w-8 h-8 rounded-xl bg-slate-100 dark:bg-[#141F3A] text-slate-700 dark:text-[#DCE5F5] flex items-center justify-center shrink-0"
+                          >
+                            <ArrowLeft className="w-4 h-4" />
+                          </button>
                           {activeServer.avatarUrl ? (
                             <img
                               src={activeServer.avatarUrl}
@@ -2560,9 +2619,9 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                               className="w-8 h-8 rounded-xl object-cover shrink-0 border border-indigo-400/30"
                             />
                           ) : null}
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="text-sm font-bold truncate flex items-center gap-1.5">
-                              <span>
+                              <span className="truncate">
                                 {!activeServer.avatarUrl ? `${activeServer.iconEmoji} ` : ''}
                                 {activeServer.name}
                               </span>
@@ -2570,20 +2629,21 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                                 <BellOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
-                              {serverOnlineMembers.length} live now · Pure human chat · Tag{' '}
-                              <code className="font-mono text-[#2E7BFF]">@apex</code> only if you want AI
+                            <div className="text-[10px] sm:text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
+                              {serverOnlineMembers.length} live · Tag{' '}
+                              <code className="font-mono text-[#2E7BFF]">@apex</code> for AI
                             </div>
                           </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                           {!inCall ? (
                             <>
                               <button
                                 type="button"
                                 onClick={() => void joinCall(false)}
-                                className="h-8 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-emerald-500/25"
+                                className="w-8 h-8 sm:w-auto sm:px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1 hover:bg-emerald-500/25 shrink-0"
                                 title="Start or join live Voice Call"
+                                aria-label="Start Voice Call"
                               >
                                 <Phone className="w-3.5 h-3.5" />
                                 <span className="hidden sm:inline">Voice Call</span>
@@ -2591,8 +2651,9 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void joinCall(true)}
-                                className="h-8 px-2.5 rounded-lg bg-violet-500/15 border border-violet-500/35 text-violet-600 dark:text-violet-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-violet-500/25"
+                                className="w-8 h-8 sm:w-auto sm:px-2.5 rounded-lg bg-violet-500/15 border border-violet-500/35 text-violet-600 dark:text-violet-300 text-xs font-semibold inline-flex items-center justify-center gap-1 hover:bg-violet-500/25 shrink-0"
                                 title="Start or join live Video Call"
+                                aria-label="Start Video Call"
                               >
                                 <Video className="w-3.5 h-3.5" />
                                 <span className="hidden sm:inline">Video Call</span>
@@ -2602,33 +2663,35 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                             <button
                               type="button"
                               onClick={leaveCall}
-                              className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                              className="h-8 px-2.5 sm:px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
                             >
                               <PhoneOff className="w-3.5 h-3.5" />
-                              <span>End Call</span>
+                              <span className="hidden sm:inline">End Call</span>
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => setChatSearchOpen((v) => !v)}
-                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                            className={`w-8 h-8 rounded-lg border text-xs font-semibold inline-flex items-center justify-center shrink-0 ${
                               chatSearchOpen
                                 ? 'border-[#2E7BFF] bg-[#2E7BFF]/15 text-[#2E7BFF]'
                                 : 'border-slate-200 dark:border-[#243459] text-slate-600 dark:text-[#94A6C9] hover:border-[#2E7BFF]'
                             }`}
                             title="Search messages in this chat"
+                            aria-label="Search messages"
                           >
                             <Search className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
                             onClick={() => setGroupInfoOpen((v) => !v)}
-                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                            className={`w-8 h-8 sm:w-auto sm:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 ${
                               groupInfoOpen
                                 ? 'border-[#6D4AFF] bg-[#6D4AFF]/15 text-[#6D4AFF] dark:text-indigo-300'
                                 : 'border-slate-200 dark:border-[#243459] text-slate-600 dark:text-[#94A6C9] hover:border-[#6D4AFF]'
                             }`}
                             title="Room info, members & safety controls"
+                            aria-label="Chat info"
                           >
                             <Info className="w-3.5 h-3.5" />
                             <span className="hidden sm:inline">Info</span>
@@ -2636,12 +2699,13 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleRequestNotifications()}
-                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                            className={`hidden sm:inline-flex w-8 h-8 rounded-lg border text-xs font-semibold items-center justify-center shrink-0 ${
                               notifPermission === 'granted'
                                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
                                 : 'border-slate-200 dark:border-[#243459] text-slate-600 dark:text-[#94A6C9] hover:border-[#2E7BFF]'
                             }`}
                             title="Enable live message & call notifications"
+                            aria-label="Enable notifications"
                           >
                             <Bell className="w-3.5 h-3.5" />
                           </button>
@@ -2649,7 +2713,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                             <button
                               type="button"
                               onClick={() => copyInviteLink(activeServer.inviteCode, activeServer.id)}
-                              className="h-8 px-3 rounded-lg border border-[#2E7BFF]/35 bg-[#2E7BFF]/10 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                              className="hidden sm:inline-flex h-8 px-3 rounded-lg border border-[#2E7BFF]/35 bg-[#2E7BFF]/10 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold items-center gap-1.5 shrink-0"
                             >
                               {copiedInviteId === activeServer.id ? (
                                 <>
@@ -2664,6 +2728,14 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                               )}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={onClose}
+                            aria-label="Close Live Hub"
+                            className="md:hidden w-8 h-8 rounded-lg border border-slate-200 dark:border-[#243459] text-slate-500 dark:text-[#94A6C9] inline-flex items-center justify-center shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
 
@@ -3143,7 +3215,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                       )}
 
                       <div
-                        className="flex-1 overflow-y-auto apex-scroll p-4 space-y-3"
+                        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden apex-scroll p-3 sm:p-4 space-y-3"
                         style={chatWallpaperStyle}
                       >
                         {/* Translate Language Selector Bar */}
@@ -3505,7 +3577,7 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
 
                         <form
                           onSubmit={handleSendServerMessage}
-                          className="p-2.5 sm:p-3 flex items-center gap-1.5 sm:gap-2"
+                          className="p-2 sm:p-3 flex items-center gap-1 sm:gap-2 overflow-x-hidden"
                         >
                           <input
                             ref={serverMediaInputRef}
@@ -3521,8 +3593,9 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                             type="button"
                             disabled={uploadingServerMedia}
                             onClick={() => serverMediaInputRef.current?.click()}
-                            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-indigo-400/25 hover:border-[#6D4AFF] flex items-center justify-center text-slate-500 dark:text-indigo-200 shrink-0"
+                            className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl border border-indigo-400/25 hover:border-[#6D4AFF] flex items-center justify-center text-slate-500 dark:text-indigo-200 shrink-0"
                             title="Send Video, Photo, Audio, or File"
+                            aria-label="Attach file"
                           >
                             {uploadingServerMedia ? (
                               <Loader2 className="w-4 h-4 animate-spin text-[#6D4AFF]" />
@@ -3533,20 +3606,22 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setChatCameraOpen(true)}
-                            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-indigo-400/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-200 hover:bg-gradient-to-r hover:from-[#2E7BFF] hover:to-[#9333EA] hover:text-white flex items-center justify-center shrink-0 transition"
+                            className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl border border-indigo-400/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-200 hover:bg-gradient-to-r hover:from-[#2E7BFF] hover:to-[#9333EA] hover:text-white flex items-center justify-center shrink-0 transition"
                             title="Click a live photo with Camera Snap"
+                            aria-label="Camera Snap"
                           >
                             <Camera className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => setStickerStudioOpen((v) => !v)}
-                            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shrink-0 transition ${
+                            className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shrink-0 transition ${
                               stickerStudioOpen
                                 ? 'bg-gradient-to-r from-[#2E7BFF] to-[#9333EA] text-white border-transparent'
                                 : 'border-indigo-400/25 text-slate-500 dark:text-indigo-200 hover:border-[#6D4AFF]'
                             }`}
                             title="Emojis, Slang, Animated GIFs & Custom Sticker Maker"
+                            aria-label="Emoji and stickers"
                           >
                             <Smile className="w-4 h-4" />
                           </button>
@@ -3557,8 +3632,9 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                                 prev.includes('@apex') ? prev : `@apex ${prev}`.trimStart()
                               )
                             }
-                            className="h-9 sm:h-10 px-2 rounded-xl border border-indigo-500/35 bg-indigo-500/12 text-indigo-600 dark:text-indigo-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                            className="h-8 w-8 sm:w-auto sm:h-10 sm:px-2.5 rounded-xl border border-indigo-500/35 bg-indigo-500/12 text-indigo-600 dark:text-indigo-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0"
                             title="Tag @apex to invite ApexNova AI"
+                            aria-label="Tag @apex AI"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
                             <span className="hidden md:inline">@apex</span>
@@ -3567,13 +3643,14 @@ export const MultiplayerHubModal: React.FC<MultiplayerHubModalProps> = ({
                             type="text"
                             value={serverMsgInput}
                             onChange={(e) => setServerMsgInput(e.target.value)}
-                            placeholder={`Message ${activeServer.name} · type @ to tag friends or @apex…`}
-                            className="flex-1 min-w-0 h-9 sm:h-10 px-3 rounded-xl border border-indigo-400/25 bg-slate-50 dark:bg-[#0E162E] text-xs sm:text-sm focus:outline-none focus:border-[#6D4AFF]"
+                            placeholder={`Message ${activeServer.name}…`}
+                            className="flex-1 min-w-0 h-9 sm:h-10 px-3 rounded-xl border border-indigo-400/25 bg-slate-50 dark:bg-[#0E162E] text-sm focus:outline-none focus:border-[#6D4AFF]"
                           />
                           <button
                             type="submit"
                             disabled={!serverMsgInput.trim() || sendingServerMsg}
-                            className="h-9 sm:h-10 px-3.5 sm:px-4 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow"
+                            className="h-9 w-9 sm:w-auto sm:h-10 sm:px-4 rounded-xl bg-gradient-to-r from-[#2E7BFF] via-[#6D4AFF] to-[#9333EA] hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow shrink-0"
+                            aria-label="Send message"
                           >
                             {sendingServerMsg ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
