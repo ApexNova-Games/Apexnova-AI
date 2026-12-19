@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Kanban,
   Pause,
   Play,
   Plus,
@@ -40,6 +41,7 @@ interface CalmPlannerModalProps {
   onDeleteTask: (taskId: string) => Promise<void>;
   onWorkWithAI: (promptText: string, suggestedMode: AIModeId) => void;
   isSignedIn: boolean;
+  onOpenProductivityHub?: () => void;
 }
 
 function getTodayStr(): string {
@@ -131,6 +133,7 @@ export const CalmPlannerModal: React.FC<CalmPlannerModalProps> = ({
   onDeleteTask,
   onWorkWithAI,
   isSignedIn,
+  onOpenProductivityHub,
 }) => {
   const todayStr = useMemo(() => getTodayStr(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
@@ -491,14 +494,29 @@ export const CalmPlannerModal: React.FC<CalmPlannerModalProps> = ({
               Energy-aware scheduling · Overload protection · Consent-driven AI that asks, never forces
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#8E9FBE] hover:bg-slate-100 dark:hover:bg-[#141E36]"
-            aria-label="Close Calm Planner"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenProductivityHub && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenProductivityHub();
+                }}
+                className="h-9 px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Kanban className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                <span>Boards &amp; Checklists</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#8E9FBE] hover:bg-slate-100 dark:hover:bg-[#141E36]"
+              aria-label="Close Calm Planner"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Energy Check-In & Navigation Strip */}

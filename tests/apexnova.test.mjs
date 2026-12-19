@@ -4387,7 +4387,7 @@ test('Stage 46 [Web UPI ApexNova Games, Channel Branding, Separate URLs & 13 Rel
   }
 });
 
-test('Stage 47: Chunked media uploads (HTTP 413 fix), Safety status unwrap, Save as Draft, Edit file replacement & Standalone novatube project', async () => {
+test('Stage 47: Chunked media uploads (HTTP 413 fix), Safety status unwrap, Save as Draft, Edit file replacement, ApexNova Tube & standalone apexnova-tube project', async () => {
   // 1. Chunked upload init endpoint requires authentication (401 without token)
   const unauthChunk = await fetch(`${BASE_URL}/api/uploads/media/chunk/init`, {
     method: 'POST',
@@ -4402,37 +4402,225 @@ test('Stage 47: Chunked media uploads (HTTP 413 fix), Safety status unwrap, Save
   assert.ok(aiClientSrc.includes('uploadMediaFileChunked'), 'aiClient.ts must chunk uploads > 4 MB');
   assert.ok(aiClientSrc.includes('data?.status || data'), 'fetchStudioModerationStatusApi must unwrap data.status');
 
-  // 3. CreatorStudioHub supports Save as Draft, Drafts tab, Watch Publish Draft Live & Edit upload replacement
+  // 3. CreatorStudioHub uses ApexNova Tube branding, Save as Draft, Publish Draft Live & Edit upload replacement (zero third-party novatube links)
   const creatorSrc = fs.readFileSync(path.join(ROOT, 'src/components/CreatorStudioHub.tsx'), 'utf8');
+  assert.ok(creatorSrc.includes('ApexNova Tube'), 'CreatorStudioHub must be branded ApexNova Tube');
+  assert.equal(/\bnovatube|novatube\.ai\.studio/i.test(creatorSrc), false, 'CreatorStudioHub must NOT reference third-party NovaTube');
   assert.ok(creatorSrc.includes('Save as Draft'), 'CreatorStudioHub must include Save as Draft button');
   assert.ok(creatorSrc.includes('Publish Draft Live'), 'CreatorStudioHub Watch view must allow publishing drafts live');
   assert.ok(creatorSrc.includes('Upload Another Video / File'), 'Edit Creation modal must allow uploading another replacement file');
-  assert.ok(creatorSrc.includes('https://novatube.ai.studio'), 'NovaTube Studio header must expose https://novatube.ai.studio link');
 
   // 4. Repository handles draft moderationStatus cleanly
   const repoSrc = fs.readFileSync(path.join(ROOT, 'src/db/repository.ts'), 'utf8');
   assert.ok(repoSrc.includes("'draft'"), 'repository.ts must support draft moderationStatus');
   assert.ok(repoSrc.includes('includeDrafts'), 'listPublishedCreations must support includeDrafts for owner');
 
-  // 5. Pressing NovaTube in App.tsx presents https://novatube.ai.studio + Open Studio + Standalone novatube project
+  // 5. Pressing ApexNova Tube in App.tsx presents ApexNova Tube launcher + /apexnova-tube + apexnova-tube.zip
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
-  assert.ok(appSrc.includes('novaTubeLauncherOpen'), 'App.tsx must include NovaTube destination launcher modal');
-  assert.ok(appSrc.includes('https://novatube.ai.studio'), 'NovaTube launcher must present https://novatube.ai.studio link');
-  assert.ok(appSrc.includes('/api/release/novatube-project.zip'), 'NovaTube launcher must offer standalone novatube project download');
+  assert.ok(appSrc.includes('apexNovaTubeLauncherOpen'), 'App.tsx must include ApexNova Tube launcher modal');
+  assert.equal(/\bnovatube|novatube\.ai\.studio/i.test(appSrc), false, 'App.tsx must NOT reference third-party NovaTube');
+  assert.ok(appSrc.includes('/apexnova-tube'), 'ApexNova Tube launcher must link to /apexnova-tube');
+  assert.ok(appSrc.includes('/api/release/apexnova-tube.zip'), 'ApexNova Tube launcher must offer standalone apexnova-tube project download');
 
-  // 6. Standalone "novatube" project folder + secret-free ZIP + download route
-  const novaDir = path.join(ROOT, 'release/novatube-project');
-  const novaZip = path.join(ROOT, 'release/novatube-project.zip');
-  assert.ok(fs.existsSync(path.join(novaDir, 'package.json')), 'release/novatube-project/package.json must exist');
-  const novaPkg = JSON.parse(fs.readFileSync(path.join(novaDir, 'package.json'), 'utf8'));
-  assert.equal(novaPkg.name, 'novatube', 'Standalone project package name must be novatube');
-  assert.ok(fs.existsSync(novaZip) && fs.statSync(novaZip).size > 10_000, 'release/novatube-project.zip must be non-empty');
+  // 6. Ready-to-run standalone "apexnova-tube" project folder (with pre-built dist/ + server.mjs) + secret-free ZIP + download route
+  const tubeDir = path.join(ROOT, 'apexnova-tube');
+  const tubeZip = path.join(ROOT, 'release/apexnova-tube.zip');
+  assert.ok(fs.existsSync(path.join(tubeDir, 'package.json')), 'apexnova-tube/package.json must exist');
+  assert.ok(fs.existsSync(path.join(tubeDir, 'server.mjs')), 'apexnova-tube/server.mjs must exist');
+  assert.ok(fs.existsSync(path.join(tubeDir, 'dist/index.html')), 'apexnova-tube/dist/index.html must be pre-built for zero manual steps');
+  assert.ok(fs.existsSync(path.join(tubeDir, 'START_APEXNOVA_TUBE.bat')), 'Windows one-click launcher must exist');
+  assert.ok(fs.existsSync(path.join(tubeDir, 'START_APEXNOVA_TUBE.command')), 'Mac/Linux one-click launcher must exist');
+  const tubePkg = JSON.parse(fs.readFileSync(path.join(tubeDir, 'package.json'), 'utf8'));
+  assert.equal(tubePkg.name, 'apexnova-tube', 'Standalone project package name must be apexnova-tube');
+  assert.ok(fs.existsSync(tubeZip) && fs.statSync(tubeZip).size > 50_000, 'release/apexnova-tube.zip must include pre-built bundle');
 
-  const dlRes = await fetch(`${BASE_URL}/api/release/novatube-project.zip`);
-  assert.equal(dlRes.status, 200, 'GET /api/release/novatube-project.zip must return HTTP 200');
-  assert.ok((dlRes.headers.get('content-type') || '').includes('application/zip'), 'Response must be application/zip');
+  const dlRes = await fetch(`${BASE_URL}/api/release/apexnova-tube.zip`);
+  assert.ok(dlRes.status === 401 || dlRes.status === 403, `GET /api/release/apexnova-tube.zip must block unauthenticated downloads (got ${dlRes.status})`);
+});
+
+test('Stage 48: Persistent Cloud SQL media storage, zero-friction onboarding, unified studios & modular routes', async () => {
+  // 1. Cloud SQL schema defines uploaded_media_assets & uploaded_media_chunks (bytea)
+  const schemaSrc = fs.readFileSync(path.join(ROOT, 'src/db/schema.ts'), 'utf8');
+  assert.ok(schemaSrc.includes('uploaded_media_assets'), 'schema.ts must define uploaded_media_assets table');
+  assert.ok(schemaSrc.includes('uploaded_media_chunks'), 'schema.ts must define uploaded_media_chunks table');
+
+  // 2. Persistent media storage & upload routes persist & hydrate missing files on demand
+  const mediaStorageSrc = fs.readFileSync(path.join(ROOT, 'server/mediaStorage.ts'), 'utf8');
+  assert.ok(mediaStorageSrc.includes('persistUploadedMediaFile'), 'mediaStorage.ts must export persistUploadedMediaFile');
+  assert.ok(mediaStorageSrc.includes('hydrateUploadedMediaFile'), 'mediaStorage.ts must export hydrateUploadedMediaFile');
+
+  const mediaUploadRoutesSrc = fs.readFileSync(path.join(ROOT, 'server/routes/mediaUploadRoutes.ts'), 'utf8');
+  assert.ok(mediaUploadRoutesSrc.includes('persistUploadedMediaFile'), 'mediaUploadRoutes.ts must persist uploads to Cloud SQL');
+  assert.ok(mediaUploadRoutesSrc.includes('hydrateUploadedMediaFile'), 'mediaUploadRoutes.ts must hydrate missing media files');
+
+  // 3. Modular server routes mounted in server.ts
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  for (const routeFile of [
+    'server/routes/mediaUploadRoutes.ts',
+    'server/routes/creatorTubeRoutes.ts',
+    'server/routes/socialRewardsRoutes.ts',
+    'server/routes/pushRoutes.ts',
+    'server/routes/gamePilotRoutes.ts',
+    'server/routes/assetRoutes.ts',
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT, routeFile)), `${routeFile} must exist`);
+  }
+  assert.ok(serverSrc.includes('mountMediaUploadRoutes'), 'server.ts must mount mediaUploadRoutes');
+  assert.ok(serverSrc.includes('mountCreatorTubeRoutes'), 'server.ts must mount creatorTubeRoutes');
+
+  // 4. Zero-friction onboarding & extracted WorkspaceWelcomeView / ApexNovaTubeLauncherModal in App.tsx
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('explicitKeyGateOpen'), 'App.tsx must gate full-page key setup behind explicitKeyGateOpen');
+  assert.ok(appSrc.includes('WorkspaceWelcomeView'), 'App.tsx must render extracted WorkspaceWelcomeView');
+  assert.ok(appSrc.includes('ApexNovaTubeLauncherModal'), 'App.tsx must render extracted ApexNovaTubeLauncherModal');
+
+  const welcomeSrc = fs.readFileSync(path.join(ROOT, 'src/components/WorkspaceWelcomeView.tsx'), 'utf8');
+  assert.ok(welcomeSrc.includes('AI Chat'), 'WorkspaceWelcomeView must highlight AI Chat pillar');
+  assert.ok(welcomeSrc.includes('Studio IDE'), 'WorkspaceWelcomeView must highlight Studio IDE pillar');
+  assert.ok(welcomeSrc.includes('ApexNova Tube'), 'WorkspaceWelcomeView must highlight ApexNova Tube pillar');
+
+  // 5. Consolidated bidirectional studio & planner switchers
+  const visualStudioSrc = fs.readFileSync(path.join(ROOT, 'src/components/VisualStudioModal.tsx'), 'utf8');
+  const mediaStudioSrc = fs.readFileSync(path.join(ROOT, 'src/components/MediaCreationStudioModal.tsx'), 'utf8');
+  const calmPlannerSrc = fs.readFileSync(path.join(ROOT, 'src/components/CalmPlannerModal.tsx'), 'utf8');
+  assert.ok(visualStudioSrc.includes('onOpenUnifiedMediaStudio'), 'VisualStudioModal must offer switch to unified AI Media Studio');
+  assert.ok(mediaStudioSrc.includes('onOpenAdvancedCreateTool'), 'MediaCreationStudioModal must offer switch to advanced vector/storyboard tools');
+  assert.ok(calmPlannerSrc.includes('onOpenProductivityHub'), 'CalmPlannerModal must offer switch to Boards & Checklists');
+
+  // 6. Live server endpoints sanity on port 3000
+  const creationsRes = await fetch(`${BASE_URL}/api/creator/creations`);
+  assert.equal(creationsRes.status, 200, 'GET /api/creator/creations must return HTTP 200');
+  const missingMediaRes = await fetch(`${BASE_URL}/api/media/nonexistent-demo-check.mp4`);
+  assert.equal(missingMediaRes.status, 404, 'GET /api/media/nonexistent-demo-check.mp4 must return HTTP 404 cleanly');
 });
 
 
 
 
+
+
+test('Stage 49: YouTube-style /tube platform, custom URL publishing, and Studio IDE builder upgrades', async () => {
+  const brandMod = await import('../src/config/brand.ts');
+
+  // 1. /tube routing helpers (preserving Stage 46 /videos exact return shape)
+  assert.equal(brandMod.isTubePathname('/tube'), true, '/tube must be recognized');
+  assert.equal(brandMod.isTubePathname('/tube/studio'), true, '/tube/studio must be recognized');
+  assert.equal(brandMod.isTubePathname('/videos'), false, '/videos must remain distinct from /tube');
+  assert.deepEqual(
+    brandMod.extractTubeRouteFromPathname('/tube'),
+    { isTube: true, section: 'home', videoId: null, channelHandle: null }
+  );
+  assert.equal(brandMod.extractTubeRouteFromPathname('/tube/studio').section, 'studio_dashboard');
+  assert.equal(brandMod.extractTubeRouteFromPathname('/tube/upload').section, 'studio_upload');
+  assert.equal(brandMod.extractTubeRouteFromPathname('/tube/shorts').section, 'shorts');
+  assert.equal(brandMod.extractTubeRouteFromPathname('/tube/watch/vid-1').videoId, 'vid-1');
+  assert.equal(brandMod.extractTubeRouteFromPathname('/tube/@ApexNova').channelHandle, 'ApexNova');
+
+  // 2. Custom slug extraction & reserved slug guard present in publishClient.ts
+  const publishClientSrc = fs.readFileSync(path.join(ROOT, 'src/lib/publishClient.ts'), 'utf8');
+  for (const reserved of ["'app'", "'tube'", "'api'", "'pricing'"]) {
+    assert.ok(publishClientSrc.includes(reserved), `publishClient.ts must reserve ${reserved}`);
+  }
+  assert.ok(publishClientSrc.includes('extractCustomSlugFromPathname'), 'publishClient.ts must export extractCustomSlugFromPathname');
+  assert.ok(publishClientSrc.includes('sanitizeSlugInput'), 'publishClient.ts must export sanitizeSlugInput');
+
+  // 3. Components and server route mounted with zero third-party novatube links
+  for (const rel of [
+    'src/components/ApexNovaTubePage.tsx',
+    'src/components/tube/TubeStudioView.tsx',
+    'src/components/tube/TubeWatchView.tsx',
+    'src/components/tube/tubeTypes.ts',
+    'src/components/PublishedPageViewer.tsx',
+    'src/components/PublishToUrlModal.tsx',
+    'server/routes/publishedPageRoutes.ts',
+  ]) {
+    const abs = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(abs), `${rel} must exist`);
+    const content = fs.readFileSync(abs, 'utf8');
+    assert.ok(!/\bnovatube\b|novatube\.ai\.studio/i.test(content), `${rel} must not contain novatube references`);
+  }
+
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes('mountPublishedPageRoutes'), 'server.ts must mount publishedPageRoutes');
+
+  const studioSrc = fs.readFileSync(path.join(ROOT, 'src/components/ApexStudioModal.tsx'), 'utf8');
+  assert.ok(studioSrc.includes('PublishToUrlModal'), 'ApexStudioModal must integrate PublishToUrlModal');
+  assert.ok(studioSrc.includes('Running for'), 'ApexStudioModal must display elapsed build timer');
+  assert.ok(studioSrc.includes('Edited '), 'ApexStudioModal must display collapsible Edited N files summary');
+  assert.ok(studioSrc.includes('Studio workspace views'), 'ApexStudioModal must provide mobile bottom tab bar');
+
+  // 4. Live API endpoints on port 3000
+  const checkReserved = await fetch(`${BASE_URL}/api/publish/check/tube`);
+  assert.equal(checkReserved.status, 200, 'GET /api/publish/check/tube must return 200');
+  const reservedJson = await checkReserved.json();
+  assert.equal(reservedJson.available, false, 'Reserved slug "tube" must be unavailable');
+
+  const checkFree = await fetch(`${BASE_URL}/api/publish/check/fresh-demo-slug-9876`);
+  assert.equal(checkFree.status, 200, 'GET /api/publish/check/fresh-demo-slug-9876 must return 200');
+  const freeJson = await checkFree.json();
+  assert.equal(freeJson.available, true, 'Fresh slug must be available');
+
+  const mineUnauth = await fetch(`${BASE_URL}/api/publish/mine`);
+  assert.equal(mineUnauth.status, 401, 'GET /api/publish/mine must require auth (401)');
+
+  const postUnauth = await fetch(`${BASE_URL}/api/publish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'unauth-test-999', title: 'Test', kind: 'website' }),
+  });
+  assert.equal(postUnauth.status, 401, 'POST /api/publish must require auth (401)');
+
+  const missingPage = await fetch(`${BASE_URL}/api/publish/nonexistent-slug-9876`);
+  assert.equal(missingPage.status, 404, 'GET /api/publish/nonexistent-slug-9876 must return 404');
+
+  // 5. No public download links in launcher or creator hub; AI cobalt blue palette & live sync wired
+  const launcherSrc = fs.readFileSync(path.join(ROOT, 'src/components/ApexNovaTubeLauncherModal.tsx'), 'utf8');
+  assert.equal(launcherSrc.includes('download="apexnova-tube.zip"'), false, 'ApexNovaTubeLauncherModal must not expose public download link');
+  const creatorHubSrc = fs.readFileSync(path.join(ROOT, 'src/components/CreatorStudioHub.tsx'), 'utf8');
+  assert.equal(creatorHubSrc.includes('download="apexnova-tube.zip"'), false, 'CreatorStudioHub must not expose public download link');
+
+  const tubePageSrc = fs.readFileSync(path.join(ROOT, 'src/components/ApexNovaTubePage.tsx'), 'utf8');
+  assert.ok(tubePageSrc.includes('#2E7BFF'), 'ApexNovaTubePage must use ApexNova AI cobalt blue palette');
+  assert.equal(tubePageSrc.includes('#0D9488'), false, 'ApexNovaTubePage must not retain old teal accent');
+  assert.ok(tubePageSrc.includes('subscribeTubeSync'), 'ApexNovaTubePage must subscribe to live sync');
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/tube/tubeSync.ts')), 'tubeSync.ts must exist');
+});
+
+test('Stage 50: Restored data modules, Creator Milestone Rewards & AI Gifts, and upgraded Feedback Hub', async () => {
+  // 1. Restored experienceEngine & web3dTemplates modules exist and export expected symbols
+  const expSrc = fs.readFileSync(path.join(ROOT, 'src/data/experienceEngine.ts'), 'utf8');
+  assert.ok(expSrc.includes('HOME_ACTION_CARDS') && expSrc.includes('getPersonalizedGreeting'));
+  const w3dSrc = fs.readFileSync(path.join(ROOT, 'src/data/web3dTemplates.ts'), 'utf8');
+  assert.ok(w3dSrc.includes('WEB_3D_TEMPLATES') && w3dSrc.includes('resolveWeb3DTemplateById'));
+
+  // 2. Cloud SQL creator_reward_claims table & server routes
+  const schemaSrc = fs.readFileSync(path.join(ROOT, 'src/db/schema.ts'), 'utf8');
+  assert.ok(schemaSrc.includes('creator_reward_claims'), 'schema.ts must define creator_reward_claims');
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes('mountCreatorRewardsRoutes'), 'server.ts must mount creatorRewardsRoutes');
+
+  // 3. TubeRewardsView wired into TubeStudioView & FeedbackModal upgraded
+  const studioViewSrc = fs.readFileSync(path.join(ROOT, 'src/components/tube/TubeStudioView.tsx'), 'utf8');
+  assert.ok(studioViewSrc.includes('TubeRewardsView'), 'TubeStudioView must render TubeRewardsView');
+  const feedbackSrc = fs.readFileSync(path.join(ROOT, 'src/components/FeedbackModal.tsx'), 'utf8');
+  assert.ok(feedbackSrc.includes('QUICK_IDEAS'), 'FeedbackModal must include quick idea templates');
+  assert.ok(feedbackSrc.includes('FEEDBACK_AREAS'), 'FeedbackModal must include area picker');
+  assert.ok(feedbackSrc.includes('inboxQuery'), 'FeedbackModal must include owner inbox search');
+
+  // 4. Live API endpoints on port 3000
+  const catalogRes = await fetch(`${BASE_URL}/api/creator/rewards/catalog`);
+  assert.equal(catalogRes.status, 200, 'GET /api/creator/rewards/catalog must return 200');
+  const catalog = await catalogRes.json();
+  assert.ok(Array.isArray(catalog.milestones) && catalog.milestones.length >= 10, 'Catalog must list >=10 milestones');
+  assert.ok(catalog.milestones.some((m) => m.unlockedModelId === 'apex-max-suite'), 'Catalog must include AI model unlocks');
+
+  const statusUnauth = await fetch(`${BASE_URL}/api/creator/rewards/status`);
+  assert.equal(statusUnauth.status, 401, 'GET /api/creator/rewards/status must require auth');
+
+  const claimUnauth = await fetch(`${BASE_URL}/api/creator/rewards/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ milestoneId: 'uploads_1' }),
+  });
+  assert.equal(claimUnauth.status, 401, 'POST /api/creator/rewards/claim must require auth');
+});

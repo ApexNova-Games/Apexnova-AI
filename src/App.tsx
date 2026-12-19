@@ -10,8 +10,6 @@ import {
   AudioLines,
   Bell,
   Bot,
-  BrainCircuit,
-  Bug,
   Calendar,
   Check,
   CheckCircle2,
@@ -20,51 +18,36 @@ import {
   ClipboardCheck,
   Code2,
   Command,
-  Compass,
-  Copy,
   Crown,
   Download,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  FileSpreadsheet,
   FileText,
-  Film,
   Flame,
   FolderGit2,
   FolderKanban,
-  Gamepad2,
   Globe,
-  GraduationCap,
   Home,
-  Image as ImageIcon,
   Keyboard,
   KeyRound,
   Layers,
   LayoutDashboard,
   LayoutGrid,
-  Lightbulb,
   Link2,
   Loader2,
   Lock,
   LogIn,
   LogOut,
-  MapPin,
   Megaphone,
   Menu,
   MessageSquare,
   MessageSquarePlus,
   Moon,
   MoreHorizontal,
-  Music,
   Pause,
   Pencil,
-  PenTool,
   Phone,
   PhoneOff,
   Play,
   Plus,
-  Presentation,
   Puzzle,
   RotateCcw,
   Search,
@@ -76,7 +59,6 @@ import {
   Smartphone,
   Sparkles,
   Sun,
-  Target,
   Trash2,
   Trophy,
   Tv,
@@ -171,8 +153,6 @@ import {
   cancelPendingShopOrderCloud,
   clearAllLocalData,
   clearScopedExperienceData,
-  computeCreatorProgression,
-  computeStreakDays,
   createConversationCloud,
   createMemoryCloud,
   createProjectCloud,
@@ -326,29 +306,20 @@ import {
   setDailyPromptGoal,
   type EngagementState,
 } from './lib/engagementEngine';
-import {
-  ALL_DISCOVER_CATEGORIES,
-  DISCOVER_ITEMS,
-  getPersonalizedGreeting,
-  HOME_ACTION_CARDS,
-  MODE_QUICK_SUGGESTIONS,
-  type HomeActionCard,
-} from './data/experienceEngine';
+import { getPersonalizedGreeting } from './data/experienceEngine';
 import {
   fetchMyServerSubscription,
   sendPresenceHeartbeat,
   type EffectiveServerSubscription,
 } from './lib/ownerBackendClient';
-import { ApexLogo } from './components/ApexLogo';
-import { DailyGoalRing } from './components/DailyGoalRing';
 import { Sidebar } from './components/Sidebar';
 import { ModeSelector } from './components/ModeSelector';
 import { ChatComposer } from './components/ChatComposer';
 import { MessageItem } from './components/MessageItem';
 import type { CreateStudioTab } from './components/VisualStudioModal';
 import type { WorkspaceTab } from './components/WorkspaceHubModal';
-import { CompanionAvatar } from './components/CompanionAvatar';
 import { SplashIntro } from './components/SplashIntro';
+import { DailyGoalRing } from './components/DailyGoalRing';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { DeleteMyDataModal } from './components/DeleteMyDataModal';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
@@ -363,12 +334,16 @@ import {
 } from './lib/playStoreCompliance';
 import {
   extractLaunchFromPathname,
+  extractTubeRouteFromPathname,
   extractVideoRouteFromPathname,
+  isTubePathname,
   normalizeWebsiteRoute,
   ROUTE_SEO,
   type DeepLaunchTarget,
+  type TubeRouteMatch,
   type WebsiteRoute,
 } from './config/brand';
+import { extractCustomSlugFromPathname } from './lib/publishClient';
 import {
   FREE_TRIAL_DAYS,
   REGION_PROFILES,
@@ -601,6 +576,14 @@ import type { TutorialLaunchTarget } from './components/ApexTutorialModal';
 import { applyCustomAccentTheme, resolveChatWallpaperStyle } from './lib/themeCustomizer';
 import { HeaderOverflowMenu } from './components/HeaderOverflowMenu';
 import { ShootingStarLoadingScreen } from './components/ShootingStarLoadingScreen';
+import { WorkspaceWelcomeView } from './components/WorkspaceWelcomeView';
+import { ApexNovaTubeLauncherModal } from './components/ApexNovaTubeLauncherModal';
+const ApexNovaTubePage = lazy(() =>
+  import('./components/ApexNovaTubePage').then((m) => ({ default: m.ApexNovaTubePage }))
+);
+const PublishedPageViewer = lazy(() =>
+  import('./components/PublishedPageViewer').then((m) => ({ default: m.PublishedPageViewer }))
+);
 import type {
   CommunityCatalogResponse,
   CommunityPlugin,
@@ -1015,7 +998,7 @@ export default function App() {
   const [headerRenamingTitle, setHeaderRenamingTitle] = useState(false);
   const [headerTitleDraft, setHeaderTitleDraft] = useState('');
   const [visualStudioOpen, setVisualStudioOpen] = useState(false);
-  const [visualStudioInitialTab, setVisualStudioInitialTab] = useState<CreateStudioTab>('visual');
+  const [visualStudioInitialTab, setVisualStudioInitialTab] = useState<CreateStudioTab>('spreadsheets');
   const [googleWorkspaceOpen, setGoogleWorkspaceOpen] = useState(false);
   const [ownerTwoFactorToken, setOwnerTwoFactorToken] = useState<string | null>(null);
   const [ownerTwoFactorStatus, setOwnerTwoFactorStatus] = useState<OwnerTwoFactorStatus | null>(null);
@@ -1168,8 +1151,19 @@ export default function App() {
   const [gamePilotOpen, setGamePilotOpen] = useState(false);
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const lastDraftConvRef = useRef<string | null>(null);
-  const [novaTubeLauncherOpen, setNovaTubeLauncherOpen] = useState(false);
-  const [novaTubeUrlCopied, setNovaTubeUrlCopied] = useState(false);
+  const [apexNovaTubeLauncherOpen, setApexNovaTubeLauncherOpen] = useState(false);
+  const [explicitKeyGateOpen, setExplicitKeyGateOpen] = useState(false);
+  const [tubeRoute, setTubeRoute] = useState<TubeRouteMatch>(() =>
+    typeof window !== 'undefined'
+      ? extractTubeRouteFromPathname(window.location.pathname)
+      : { isTube: false, section: 'home', videoId: null, channelHandle: null }
+  );
+  const [customPageSlug, setCustomPageSlug] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = window.location.pathname;
+    if (isTubePathname(p) || extractVideoRouteFromPathname(p).isVideoHub) return null;
+    return extractCustomSlugFromPathname(p);
+  });
   const [creatorHubOpen, setCreatorHubOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? extractVideoRouteFromPathname(window.location.pathname).isVideoHub : false
   );
@@ -1376,6 +1370,7 @@ export default function App() {
     maskedPreview: string;
   }) => {
     setAiAccessMode('personal_key');
+    setExplicitKeyGateOpen(false);
     setPersonalKeyMasked(info.maskedPreview);
     setPersonalKeyRemembered(info.storedInBrowser);
     setKeyModalOpen(false);
@@ -1391,6 +1386,7 @@ export default function App() {
 
   const handleContinueAsGuest = async () => {
     setDataDeletedBanner(false);
+    setExplicitKeyGateOpen(false);
     persistGuestAccessChoice();
     setAiAccessMode('guest');
     try {
@@ -1491,6 +1487,7 @@ export default function App() {
 
   const handleFounderCodeUnlocked = async () => {
     setFounderCodeUnlocked(true);
+    setExplicitKeyGateOpen(false);
     persistGuestAccessChoice();
     setAiAccessMode('guest');
     setKeyModalOpen(false);
@@ -2647,6 +2644,14 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const nextPath = window.location.pathname;
+      const nextTube = extractTubeRouteFromPathname(nextPath);
+      setTubeRoute(nextTube);
+      if (nextTube.isTube) {
+        setCustomPageSlug(null);
+      } else {
+        const vidCheck = extractVideoRouteFromPathname(nextPath);
+        setCustomPageSlug(vidCheck.isVideoHub ? null : extractCustomSlugFromPathname(nextPath));
+      }
       setSharedRouteId(extractShareIdFromPathname(nextPath));
       setRoute(normalizeWebsiteRoute(nextPath));
 
@@ -2673,7 +2678,7 @@ export default function App() {
 
   // Synchronize clean, bookmarkable URLs for Workspace sections & modals
   useEffect(() => {
-    if (route !== '/app' || sharedRouteId) return;
+    if (route !== '/app' || sharedRouteId || tubeRoute.isTube || customPageSlug) return;
     const isRelativeBundle = import.meta.env.BASE_URL === './';
     if (isRelativeBundle || typeof window === 'undefined') return;
 
@@ -2732,6 +2737,8 @@ export default function App() {
     sharedRouteId,
     shopOpen,
     studioOpen,
+    tubeRoute.isTube,
+    customPageSlug,
     tutorialOpen,
     workspaceOpen,
     workspaceTab,
@@ -4360,9 +4367,11 @@ export default function App() {
       hadPriorAbortController: Boolean(abortControllerRef.current),
     });
 
-    // Block non-founder chat requests before user chooses Personal Key or Guest Mode
+    // Zero-friction first-run: seamlessly activate Guest Mode on first send if user hasn't picked a key yet
     if (aiAccessMode === 'unset' && !isFounderSession) {
-      return;
+      persistGuestAccessChoice();
+      setAiAccessMode('guest');
+      void refreshGuestQuotaStatus(activeIdToken).catch(() => undefined);
     }
 
     const preCheckModel = params.overrideModel ?? selectedModel;
@@ -4382,7 +4391,7 @@ export default function App() {
     const usingGuestQuotaForTurn =
       !isFounderSession &&
       !effectiveOffline &&
-      (preCheckIsOpenAI ? openaiAccessChoice !== 'personal_key' : aiAccessMode === 'guest');
+      (preCheckIsOpenAI ? openaiAccessChoice !== 'personal_key' : aiAccessMode === 'guest' || aiAccessMode === 'unset');
 
     // Block non-founder guest requests locally once the server-confirmed daily allowance of 5 is reached
     if (usingGuestQuotaForTurn) {
@@ -5811,6 +5820,93 @@ export default function App() {
     );
   }
 
+  if (tubeRoute.isTube) {
+    const navigateTube = (path: string) => {
+      if (typeof window !== 'undefined' && window.location.pathname !== path) {
+        window.history.pushState({}, '', path);
+      }
+      setCustomPageSlug(null);
+      setTubeRoute(extractTubeRouteFromPathname(path));
+    };
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#050914] text-[#F4F7FC] flex items-center justify-center text-sm font-semibold">
+              Loading ApexNova Tube...
+            </div>
+          }
+        >
+          <ApexNovaTubePage
+            route={tubeRoute}
+            idToken={activeIdToken}
+            userUid={user?.uid ?? null}
+            userEmail={user?.email ?? null}
+            displayName={
+              userProfile?.preferredName ||
+              user?.displayName ||
+              user?.email?.split('@')[0] ||
+              null
+            }
+            photoURL={user?.photoURL ?? null}
+            darkMode={isDark}
+            onToggleTheme={() =>
+              handleUpdateSettings({ ...settings, theme: isDark ? 'light' : 'dark' })
+            }
+            onNavigateTube={navigateTube}
+            onBackToAI={() => {
+              if (typeof window !== 'undefined') window.history.pushState({}, '', '/app');
+              setTubeRoute({ isTube: false, section: 'home', videoId: null, channelHandle: null });
+              setRoute('/app');
+            }}
+            onUsePromptInAI={(promptText) => {
+              if (typeof window !== 'undefined') window.history.pushState({}, '', '/app');
+              setTubeRoute({ isTube: false, section: 'home', videoId: null, channelHandle: null });
+              setRoute('/app');
+              setComposerText(promptText);
+              showToast('Prompt loaded in ApexNova AI!');
+            }}
+            onRequireSignIn={() => {
+              if (typeof window !== 'undefined') window.history.pushState({}, '', '/app');
+              setTubeRoute({ isTube: false, section: 'home', videoId: null, channelHandle: null });
+              setRoute('/app');
+              handleOpenSignInModal();
+            }}
+            onNotify={showToast}
+          />
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
+  if (customPageSlug) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#050914] text-[#F4F7FC] flex items-center justify-center text-sm font-semibold">
+              Loading published page...
+            </div>
+          }
+        >
+          <PublishedPageViewer
+            slug={customPageSlug}
+            onBackToAI={() => {
+              if (typeof window !== 'undefined') window.history.pushState({}, '', '/app');
+              setCustomPageSlug(null);
+              setRoute('/app');
+            }}
+            onOpenTube={() => {
+              if (typeof window !== 'undefined') window.history.pushState({}, '', '/tube');
+              setCustomPageSlug(null);
+              setTubeRoute(extractTubeRouteFromPathname('/tube'));
+            }}
+          />
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
   if (route !== '/app') {
     return (
       <MotionConfig reducedMotion="user">
@@ -5825,7 +5921,7 @@ export default function App() {
               onOpenSignIn={handleOpenSignInModal}
               onOpenCreatorHub={() => {
                 navigateTo('/app');
-                setNovaTubeLauncherOpen(true);
+                setApexNovaTubeLauncherOpen(true);
                 playUiSound('open');
               }}
               onOpenMultiplayerHub={(tab = 'servers') => {
@@ -5982,9 +6078,8 @@ export default function App() {
     );
   }
 
-  // First-use Gemini API Key / Guest Mode / Founder Code gate before non-founder users can start chatting in /app.
-  // When Wi-Fi is disconnected (or manual Offline Mode is enabled), ALWAYS let users open the Workspace immediately in Offline Edge AI mode!
-  if (aiAccessMode === 'unset' && !isFounderSession && !effectiveOffline) {
+  // Full-page Gemini API Key gate only opens when explicitly triggered (zero blocking on first run).
+  if (explicitKeyGateOpen && aiAccessMode === 'unset' && !isFounderSession && !effectiveOffline) {
     return (
       <MotionConfig reducedMotion="user">
         {showSplash && <SplashIntro onComplete={handleCompleteSplash} />}
@@ -6191,7 +6286,7 @@ export default function App() {
           playUiSound('open');
         }}
         onOpenCreatorHub={() => {
-          setNovaTubeLauncherOpen(true);
+          setApexNovaTubeLauncherOpen(true);
           playUiSound('open');
         }}
         onOpenMapsExplorer={() => setMapsExplorerOpen(true)}
@@ -6665,14 +6760,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setNovaTubeLauncherOpen(true);
+                setApexNovaTubeLauncherOpen(true);
                 playUiSound('open');
               }}
               className="hidden lg:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-pink-500/35 bg-gradient-to-r from-pink-500/10 to-violet-500/10 hover:border-pink-500/70 text-xs font-semibold text-pink-600 dark:text-pink-300 transition-colors whitespace-nowrap shrink-0"
-              title="NovaTube — Watch on https://novatube.ai.studio, Open Studio, or Download Standalone novatube Project"
+              title="ApexNova Tube — Open Creator Video Platform or Download Standalone apexnova-tube Project"
             >
               <Tv className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-              <span>NovaTube</span>
+              <span>ApexNova Tube</span>
             </button>
 
             <button
@@ -6837,7 +6932,7 @@ export default function App() {
               }}
               onOpenCreateStudio={(tab) => openCreateStudio(tab)}
               onOpenCreatorChannels={() => {
-                setNovaTubeLauncherOpen(true);
+                setApexNovaTubeLauncherOpen(true);
                 playUiSound('open');
               }}
               onOpenFriends={() => {
@@ -6978,8 +7073,10 @@ export default function App() {
           </div>
         )}
 
-        {/* Polite, Non-Blocking Notifications & Device Access Prompt Strip */}
-        {showPermissionsBanner && !notificationsGranted && (
+        {/* Polite, Non-Blocking Notifications & Device Access Prompt Strip (deferred until returning usage) */}
+        {(activityStats.totalMessages > 0 || conversations.length > 0) &&
+          showPermissionsBanner &&
+          !notificationsGranted && (
           <div className="px-3 sm:px-5 py-2 border-b border-[#2E7BFF]/25 bg-[#2E7BFF]/8 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-slate-700 dark:text-[#DCE6F8] min-w-0">
               <Bell className="w-4 h-4 text-[#2E7BFF] shrink-0" />
@@ -7015,1245 +7112,312 @@ export default function App() {
 
         {/* Main Viewport: APEXNOVA Experience Engine Home OR Live Conversation Thread */}
         {showWelcome ? (
-          (() => {
-            const greeting = personalizedGreeting;
-            const modeSuggestions = MODE_QUICK_SUGGESTIONS[mode] || MODE_QUICK_SUGGESTIONS.instant;
-            const enabledCats = new Set(experiencePrefs.discoverCategories);
-            const visibleDiscoverItems = DISCOVER_ITEMS.filter(
-              (item) =>
-                enabledCats.has(item.category) &&
-                (discoverFilter === 'All' || item.category === discoverFilter)
-            ).slice(0, 6);
-
-            const densityPad =
-              experiencePrefs.interfaceDensity === 'compact'
-                ? 'py-5 sm:py-7'
-                : experiencePrefs.interfaceDensity === 'spacious'
-                ? 'py-10 sm:py-14'
-                : 'py-7 sm:py-10';
-
-            const renderHomeIcon = (iconName: HomeActionCard['iconName']) => {
-              const cls = 'w-4 h-4 text-[#2E7BFF] shrink-0';
-              switch (iconName) {
-                case 'MessageSquare':
-                  return <MessageSquare className={cls} />;
-                case 'BrainCircuit':
-                  return <BrainCircuit className={cls} />;
-                case 'Globe':
-                  return <Globe className={cls} />;
-                case 'PenTool':
-                  return <PenTool className={cls} />;
-                case 'Search':
-                  return <Search className={cls} />;
-                case 'GraduationCap':
-                  return <GraduationCap className={cls} />;
-                case 'FileSpreadsheet':
-                  return <FileSpreadsheet className={cls} />;
-                case 'Image':
-                  return <ImageIcon className={cls} />;
-                case 'Bug':
-                  return <Bug className={cls} />;
-                case 'Lightbulb':
-                  return <Lightbulb className={cls} />;
-                case 'Film':
-                  return <Film className="w-4 h-4 text-purple-500 shrink-0" />;
-                case 'Gamepad2':
-                  return <Gamepad2 className="w-4 h-4 text-amber-500 shrink-0" />;
-                case 'Layers':
-                  return <Layers className="w-4 h-4 text-fuchsia-500 shrink-0" />;
-                case 'Users':
-                  return <Users className="w-4 h-4 text-violet-500 shrink-0" />;
-                case 'Presentation':
-                  return <Presentation className="w-4 h-4 text-indigo-500 shrink-0" />;
-                case 'Music':
-                  return <Music className="w-4 h-4 text-pink-500 shrink-0" />;
-              }
-            };
-
-            const handleHomeCardClick = (card: HomeActionCard) => {
-              handleSelectMode(card.mode);
-              if (card.model) {
-                const targetModel = models.find((m) => m.id === card.model);
-                if (targetModel && canAccessModel(targetModel)) {
-                  setSelectedModel(targetModel.id);
-                }
-              }
-              if (card.id === 'build-3d-website') {
-                const fallbackTpl = WEB_3D_TEMPLATES[0];
-                setStudioInitialPrompt(fallbackTpl.promptHint);
-                setStudioOpen(true);
-                playUiSound('open');
-                void resolveWeb3DTemplateById(fallbackTpl.id).then((tpl) => {
-                  setStudioExternalFiles({
-                    nonce: Date.now(),
-                    files: tpl.files.map((f) => ({ ...f })),
-                    projectName: tpl.id,
-                  });
-                });
-                return;
-              }
-              if (card.id === 'build-website') {
-                setStudioInitialPrompt('');
-                setStudioOpen(true);
-                return;
-              }
-              if (card.id === 'flow-video') {
-                setMediaStudioTab('video');
-                setMediaStudioInitialPrompt(composerText.trim());
-                setMediaStudioOpen(true);
-                playUiSound('open');
-                return;
-              }
-              if (card.id === 'visual-studio') {
-                setMediaStudioTab('image');
-                setMediaStudioInitialPrompt(composerText.trim());
-                setMediaStudioOpen(true);
-                playUiSound('open');
-                return;
-              }
-              if (card.id === 'multi-output-pack') {
-                setGoalWorkflowTab('multi');
-                setGoalWorkflowInitialPrompt(composerText.trim());
-                setGoalWorkflowOpen(true);
-                playUiSound('open');
-                return;
-              }
-              if (card.id === 'apex-council') {
-                setCouncilInitialPrompt(composerText.trim());
-                setCouncilOpen(true);
-                playUiSound('open');
-                return;
-              }
-              if (card.id === 'excel-studio') {
-                openCreateStudio('spreadsheets');
-                return;
-              }
-              if (card.id === 'slides-docs-studio') {
-                openCreateStudio('presentations');
-                return;
-              }
-              if (card.id === 'music-studio') {
-                openCreateStudio('music');
-                return;
-              }
-              if (card.id === 'research-topic') {
-                setResearchOpen(true);
-                return;
-              }
-              if (card.action === 'learn') {
-                setLearningInitialTopic('');
-                setLearningOpen(true);
-                return;
-              }
-              if (card.action === 'visual') {
-                setVisualStudioOpen(true);
-                return;
-              }
-              if (card.action === 'upload') {
-                setWorkspaceTab('documents');
-                setWorkspaceOpen(true);
-                return;
-              }
-              if (card.action === 'prompt' && card.starterPrompt) {
-                handleSuggestedPrompt(card.starterPrompt, card.mode, card.model);
-                return;
-              }
-              setComposerText(card.prefillInput ?? '');
-              setFocusTriggerSignal((s) => s + 1);
-            };
-
-            return (
-              <main
-                ref={welcomeScrollRef}
-                style={resolveChatWallpaperStyle(experiencePrefs, isDark)}
-                className="relative flex-1 overflow-y-auto apex-scroll px-2.5 sm:px-6 lg:px-8 pt-4 sm:pt-7 pb-8 pb-safe"
-              >
-                {/* Subtle signature ApexNova ambient midnight radial glow in dark mode */}
-                <div
-                  className="hidden dark:block pointer-events-none absolute inset-x-0 top-0 h-80 opacity-70"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 60% 55% at 50% 15%, rgba(37,99,235,0.14) 0%, rgba(14,165,233,0.06) 45%, transparent 75%)',
-                  }}
-                  aria-hidden="true"
-                />
-
-                <div className="relative w-full max-w-4xl 2xl:max-w-5xl mx-auto flex flex-col items-center space-y-4 sm:space-y-6">
-                  {/* 1. Clean Chat-First Header — Purposeful, Calm, and Immediately Focused on Mobile & Desktop */}
-                  {(() => {
-                    const streakDays = computeStreakDays(activityStats.activeDays);
-                    const progression = computeCreatorProgression({
-                      totalMessages: activityStats.totalMessages,
-                      totalBuilds: activityStats.totalBuilds,
-                      streakDays,
-                      githubPushes: gitHubPushHistory.length,
-                      savedAnswers: savedAnswers.length,
-                    });
-                    return (
-                      <div className="w-full max-w-3xl flex flex-col items-center text-center space-y-1.5">
-                        <div className="flex items-center justify-center gap-2.5">
-                          {experiencePrefs.avatarId && experiencePrefs.avatarId !== 'apex-core' ? (
-                            <CompanionAvatar
-                              avatarId={experiencePrefs.avatarId}
-                              size={36}
-                              state="happy"
-                              reducedMotion={!experiencePrefs.animationsEnabled}
-                            />
-                          ) : (
-                            <ApexLogo size={34} glow={isDark} />
-                          )}
-                          <h1 className="text-xl sm:text-3xl font-bold font-display tracking-tight text-slate-950 dark:text-white leading-tight">
-                            {greeting.headline}
-                          </h1>
-                        </div>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-[#96A6C4] max-w-xl">
-                          Turn questions, ideas and goals into useful results.
-                          {activeProject ? ` · Project: ${activeProject.name}` : ''}
-                        </p>
-
-                        {(effectiveUserTier !== 'free' ||
-                          activityStats.totalMessages > 0 ||
-                          streakDays > 0) && (
-                          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-[#7E90B0] tabular-nums">
-                            {(effectiveUserTier === 'sovereign' ||
-                              effectiveUserTier === 'founder') && (
-                              <span className="inline-flex items-center gap-1 font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
-                                <Crown className="w-3.5 h-3.5" />
-                                <span>
-                                  Sovereign Max · All {models.filter((m) => m.available).length} Engines
-                                </span>
-                              </span>
-                            )}
-                            {activityStats.totalMessages > 0 && (
-                              <span className="font-medium text-slate-700 dark:text-[#C5D2E8]">
-                                Lv.{progression.level} {progression.title} ({progression.xp} XP)
-                              </span>
-                            )}
-                            {streakDays > 0 && (
-                              <span className="inline-flex items-center gap-1">
-                                <Flame
-                                  className={`w-3.5 h-3.5 text-amber-500 ${
-                                    experiencePrefs.animationsEnabled
-                                      ? engagement.streakPoppedToday || streakDays >= 2
-                                        ? 'apex-streak-flame-pop'
-                                        : 'apex-streak-flame-idle'
-                                      : ''
-                                  }`}
-                                />
-                                <span>{streakDays}d streak</span>
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* 2. Pre-Allocated Zero-Shift Instant-Focus Chat Composer (First Interactive Control on Screen) */}
-                  <div className="w-full max-w-3xl min-h-[124px] space-y-2.5">
-                    {activeAssistant && (
-                      <div className="rounded-xl border border-[#2E7BFF]/35 bg-[#2E7BFF]/8 dark:bg-[#0D1833] px-3.5 py-2 flex items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Bot className="w-4 h-4 text-[#2E7BFF] shrink-0" />
-                          <span className="font-semibold text-slate-900 dark:text-white truncate">
-                            {activeAssistant.name}
-                          </span>
-                          <span className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
-                            · {activeAssistant.isOfficial ? 'Official APEXNOVA' : `Community (${activeAssistant.creatorName})`}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setActiveAssistant(null)}
-                          className="text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white shrink-0"
-                        >
-                          Switch to Default
-                        </button>
-                      </div>
-                    )}
-                    {/* Clean ApexNova AI Access Strip (guest allowance only — zero third-party or API-key nag clutter) */}
-                    {!isFounderSession && aiAccessMode === 'guest' && (
-                      <div className="rounded-xl border border-slate-200/80 dark:border-[#1C2A48] bg-white/85 dark:bg-[#0B1222]/90 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 tabular-nums">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                            <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
-                            <span>
-                              ApexNova AI · {guestQuota ? guestQuota.remaining : 100} of{' '}
-                              {guestQuota ? guestQuota.limit : 100} free chats remaining today
-                            </span>
-                          </span>
-                          {guestQuota && guestQuota.remaining <= 0 && (
-                            <span className="text-amber-600 dark:text-amber-300 font-medium">
-                              · Daily free limit reached.
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          {!user ? (
-                            <button
-                              type="button"
-                              onClick={handleOpenSignInModal}
-                              className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
-                            >
-                              Sign In
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenShop('store')}
-                              className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
-                            >
-                              Upgrade Plan
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    {aiAccessMode === 'guest' && !isFounderSession && guestReminderText && (
-                      <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/8 dark:bg-[#0D1833] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-[#C5D2E8]">
-                        <span className="tabular-nums">{guestReminderText}</span>
-                        <button
-                          type="button"
-                          onClick={() => setGuestReminderText(null)}
-                          className="text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0"
-                          aria-label="Dismiss guest quota reminder"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                    <ChatComposer
-                      value={composerText}
-                      onChange={setComposerText}
-                      attachments={attachments}
-                      onAddAttachments={handleAddAttachmentsWithArchive}
-                      onRemoveAttachment={(id) =>
-                        setAttachments((prev) => prev.filter((a) => a.id !== id))
-                      }
-                      mode={mode}
-                      onModeChange={handleSelectMode}
-                      performanceMode={settings.performanceMode ?? 'balanced'}
-                      onPerformanceModeChange={handlePerformanceModeChange}
-                      responseStyle={experiencePrefs.responseStyle}
-                      onResponseStyleChange={(nextStyle) => {
-                        handleUpdateExperiencePrefs({
-                          ...experiencePrefs,
-                          responseStyle: nextStyle,
-                        });
-                        showToast(`Response style set to ${nextStyle}`);
-                      }}
-                      webSearchEnabled={webSearchEnabled}
-                      onToggleWebSearch={() => setWebSearchEnabled((v) => !v)}
-                      mapsEnabled={chatMapsEnabled}
-                      onToggleMaps={() => {
-                        setChatMapsEnabled((v) => {
-                          const next = !v;
-                          showToast(
-                            next
-                              ? 'Google Maps pinned live in AI Chat!'
-                              : 'Google Maps set to automatic location detection.'
-                          );
-                          return next;
-                        });
-                      }}
-                      onOpenVisualStudio={() => setVisualStudioOpen(true)}
-                      onOpenCreatorStudio={() => {
-                        setCreatorHubOpen(true);
-                        playUiSound('open');
-                      }}
-                      onOpenMapsExplorer={() => setMapsExplorerOpen(true)}
-                      onOpenWaitingArcade={() => setWaitingArcadeOpen(true)}
-                      onOpenConversationalVoice={() => {
-                        setConversationalVoiceOpen(true);
-                        awardEngagement({ type: 'studio_or_voice' });
-                      }}
-                      onOpenCouncil={() => {
-                        setCouncilInitialPrompt(composerText.trim());
-                        setCouncilOpen(true);
-                      }}
-                      onExportPdf={handleExportConversationPdf}
-                      onOpenShop={() => {
-                        setShopInitialTab('store');
-                        setShopOpen(true);
-                      }}
-                      activeModelLabel={activeModelObj.shortLabel}
-                      onOpenModelSelector={() => setModelDropdownOpen((v) => !v)}
-                      preferredLanguage={experiencePrefs.preferredLanguage}
-                      onSubmit={handleSubmitComposer}
-                      onStop={handleStopGeneration}
-                      isStreaming={isStreaming}
-                      autoFocus
-                      fileTriggerSignal={fileTriggerSignal}
-                      focusTriggerSignal={focusTriggerSignal}
-                      onNotify={showToast}
-                      piiShieldEnabled={Boolean(experiencePrefs.piiShieldEnabled)}
-                      onTogglePiiShield={() => {
-                        const nextVal = !experiencePrefs.piiShieldEnabled;
-                        handleUpdateExperiencePrefs({
-                          ...experiencePrefs,
-                          piiShieldEnabled: nextVal,
-                        });
-                        showToast(nextVal ? 'PII Privacy Shield enabled' : 'PII Privacy Shield paused');
-                      }}
-                      autoRouteEnabled={Boolean(experiencePrefs.autoRouteModels)}
-                      onToggleAutoRoute={() => {
-                        const nextVal = !experiencePrefs.autoRouteModels;
-                        handleUpdateExperiencePrefs({
-                          ...experiencePrefs,
-                          autoRouteModels: nextVal,
-                        });
-                        showToast(
-                          nextVal
-                            ? 'Smart Auto-Router enabled — picks the best model per task'
-                            : 'Smart Auto-Router turned off'
-                        );
-                      }}
-                      voiceCleanupMode={experiencePrefs.voiceCleanupMode ?? 'smart_cleanup'}
-                      voicePersonalDictionary={experiencePrefs.voicePersonalDictionary ?? []}
-                      voiceSensitiveLock={experiencePrefs.voiceSensitiveLock ?? true}
-                    />
-
-                    {/* Contextual Smart Task Intent Suggestion (appears only when user types a matching task) */}
-                    {(() => {
-                      const detected = detectTaskIntent(composerText);
-                      if (!detected) return null;
-                      return (
-                        <div className="rounded-xl border border-[#2E7BFF]/35 bg-[#2E7BFF]/8 dark:bg-[#0E1935] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="text-slate-700 dark:text-[#C8D6F0] min-w-0">
-                            <strong className="text-slate-950 dark:text-white">{detected.label}:</strong>{' '}
-                            {detected.hint}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const promptVal = composerText.trim();
-                              if (detected.kind === 'image') {
-                                setMediaStudioTab('image');
-                                setMediaStudioInitialPrompt(promptVal);
-                                setMediaStudioOpen(true);
-                              } else if (detected.kind === 'video') {
-                                setMediaStudioTab('video');
-                                setMediaStudioInitialPrompt(promptVal);
-                                setMediaStudioOpen(true);
-                              } else if (detected.kind === 'goal_workflow') {
-                                setGoalWorkflowTab('goal');
-                                setGoalWorkflowInitialPrompt(promptVal);
-                                setGoalWorkflowOpen(true);
-                              } else if (detected.kind === 'multi_output') {
-                                setGoalWorkflowTab('multi');
-                                setGoalWorkflowInitialPrompt(promptVal);
-                                setGoalWorkflowOpen(true);
-                              } else if (detected.kind === 'research') {
-                                setWebSearchEnabled(true);
-                                handleSelectMode('research');
-                                showToast('Deep Research mode enabled with live web grounding.');
-                              } else if (detected.kind === 'coding') {
-                                setStudioInitialPrompt(promptVal);
-                                setStudioOpen(true);
-                              }
-                            }}
-                            className="min-h-[34px] px-3 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white font-semibold whitespace-nowrap shrink-0 transition-colors"
-                          >
-                            {detected.actionLabel}
-                          </button>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Intelligent Mode Selector directly under the composer (sm+ inline; phones pick AI Mode inside Tools) */}
-                    <div className="hidden sm:flex flex-col items-center gap-1.5">
-                      <ModeSelector activeMode={mode} onSelect={handleSelectMode} compact />
+          <WorkspaceWelcomeView
+            welcomeScrollRef={welcomeScrollRef}
+            isDark={isDark}
+            tagline="Turn questions, ideas and goals into useful results."
+            greetingHeadline={personalizedGreeting.headline}
+            composerText={composerText}
+            mode={mode}
+            models={models}
+            effectiveUserTier={effectiveUserTier}
+            activeRegionCode={activeRegionCode}
+            regionalStarterPrice={regionalStarterPrice}
+            activeProject={activeProject}
+            activityStats={activityStats}
+            conversations={conversations}
+            engagement={engagement}
+            experiencePrefs={experiencePrefs}
+            gitHubConfig={gitHubConfig}
+            memories={memories}
+            savedAnswers={savedAnswers}
+            gitHubPushHistory={gitHubPushHistory}
+            isSignedIn={Boolean(user)}
+            exploreTab={exploreTab}
+            setExploreTab={setExploreTab}
+            welcomeDeckId={welcomeDeckId}
+            setWelcomeDeckId={setWelcomeDeckId}
+            discoverFilter={discoverFilter}
+            setDiscoverFilter={setDiscoverFilter}
+            discoverCustomizeOpen={discoverCustomizeOpen}
+            setDiscoverCustomizeOpen={setDiscoverCustomizeOpen}
+            checkInDismissed={checkInDismissed}
+            setCheckInDismissed={setCheckInDismissed}
+            freeHomeBannerDismissed={freeHomeBannerDismissed}
+            setFreeHomeBannerDismissed={setFreeHomeBannerDismissed}
+            onUpdateExperiencePrefs={handleUpdateExperiencePrefs}
+            onSelectConversation={handleSelectConversation}
+            onSelectMode={handleSelectMode}
+            onSelectModel={(modelId) => setSelectedModel(modelId)}
+            canAccessModel={canAccessModel}
+            onSuggestedPrompt={handleSuggestedPrompt}
+            onChangeDailyGoal={handleChangeDailyGoal}
+            onFocusComposer={() => setFocusTriggerSignal((s) => s + 1)}
+            onOpenStudio={(prompt) => {
+              setStudioInitialPrompt(prompt || '');
+              setStudioOpen(true);
+            }}
+            onLoadStudioExternalFiles={(payload) => setStudioExternalFiles(payload)}
+            onOpenApexNovaTube={() => {
+              setApexNovaTubeLauncherOpen(true);
+              playUiSound('open');
+            }}
+            onOpenMediaStudio={(tab, prompt) => {
+              setMediaStudioTab(tab);
+              setMediaStudioInitialPrompt(prompt || '');
+              setMediaStudioOpen(true);
+              playUiSound('open');
+            }}
+            onOpenGoalWorkflow={(tab, prompt) => {
+              setGoalWorkflowTab(tab);
+              setGoalWorkflowInitialPrompt(prompt || '');
+              setGoalWorkflowOpen(true);
+              playUiSound('open');
+            }}
+            onOpenCreateStudio={(tab) => openCreateStudio(tab)}
+            onOpenCouncil={(prompt) => {
+              setCouncilInitialPrompt(prompt || '');
+              setCouncilOpen(true);
+            }}
+            onOpenResearch={() => setResearchOpen(true)}
+            onOpenLearning={(topic) => {
+              setLearningInitialTopic(topic || '');
+              setLearningOpen(true);
+            }}
+            onOpenVisualStudio={() => setVisualStudioOpen(true)}
+            onOpenWorkspaceDocuments={() => {
+              setWorkspaceTab('documents');
+              setWorkspaceOpen(true);
+            }}
+            onOpenWorkspaceAnswers={() => {
+              setWorkspaceTab('answers');
+              setWorkspaceOpen(true);
+            }}
+            onOpenWaitingArcade={() => setWaitingArcadeOpen(true)}
+            onOpenConversationalVoice={() => setConversationalVoiceOpen(true)}
+            onOpenMapsExplorer={() => setMapsExplorerOpen(true)}
+            onToggleManualOffline={() => setManualOfflineMode((v) => !v)}
+            onOpenShop={(tab) => handleOpenShop(tab || 'store')}
+            onOpenSignIn={handleOpenSignInModal}
+            onNavigateWebsite={(r) => navigateTo(r)}
+            onAwardStudioOrVoice={() => awardEngagement({ type: 'studio_or_voice' })}
+            onPlaySound={(kind) => playUiSound(kind)}
+            onNotify={showToast}
+            composerSlot={
+              <div className="w-full max-w-3xl min-h-[124px] space-y-2.5">
+                {activeAssistant && (
+                  <div className="rounded-xl border border-[#2E7BFF]/35 bg-[#2E7BFF]/8 dark:bg-[#0D1833] px-3.5 py-2 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Bot className="w-4 h-4 text-[#2E7BFF] shrink-0" />
+                      <span className="font-semibold text-slate-900 dark:text-white truncate">
+                        {activeAssistant.name}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
+                        · {activeAssistant.isOfficial ? 'Official APEXNOVA' : `Community (${activeAssistant.creatorName})`}
+                      </span>
                     </div>
-                  </div>
-
-                  {/* Clean ChatGPT-Style Mode-Contextual Starter Prompts (2x2 on phones, single tidy row on desktop) */}
-                  <div className="w-full max-w-3xl grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center gap-2">
-                    {modeSuggestions.map((suggestionText) => (
-                      <button
-                        key={suggestionText}
-                        type="button"
-                        onClick={() => handleSuggestedPrompt(suggestionText, mode)}
-                        className="px-3 py-2.5 min-h-[42px] max-w-full sm:max-w-[260px] rounded-xl border border-slate-200 dark:border-[#1B2744] bg-white dark:bg-[#0B1224] hover:border-[#2E7BFF] text-xs font-medium text-slate-700 dark:text-[#D3DEF0] inline-flex items-center justify-between sm:justify-center gap-1.5 transition-colors text-left"
-                      >
-                        <span className="truncate">{suggestionText}</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Opt-in Proactive Welcome Check-In */}
-                  {(() => {
-                    const latestConv = conversations[0];
-                    const showCheckIn =
-                      experiencePrefs.proactiveCheckIns &&
-                      !checkInDismissed &&
-                      Boolean(latestConv || memories.length > 0 || gitHubConfig);
-                    if (!showCheckIn) return null;
-                    return (
-                      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-[#1B2744] bg-white/90 dark:bg-[#0B1224]/90 px-3.5 py-3 flex items-center justify-between gap-2.5 text-left">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <CompanionAvatar
-                            avatarId={experiencePrefs.avatarId}
-                            size={32}
-                            state="happy"
-                            reducedMotion={!experiencePrefs.animationsEnabled}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {latestConv
-                                ? `Continue "${latestConv.title}"`
-                                : gitHubConfig
-                                ? `Continue syncing to ${gitHubConfig.owner}/${gitHubConfig.repo}`
-                                : `Welcome back — ${memories.length} saved preference${memories.length === 1 ? '' : 's'} active`}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] truncate">
-                              {latestConv
-                                ? 'Pick up right where you left off.'
-                                : 'Your personalized workspace settings are ready.'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {latestConv ? (
-                            <button
-                              type="button"
-                              onClick={() => handleSelectConversation(latestConv.id)}
-                              className="px-3 py-1.5 min-h-[34px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                            >
-                              Resume
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setStudioInitialPrompt('');
-                                setStudioOpen(true);
-                              }}
-                              className="px-3 py-1.5 min-h-[34px] rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                            >
-                              Studio
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setCheckInDismissed(true)}
-                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#15203A]"
-                            aria-label="Dismiss welcome check-in"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Tasteful, Dismissible Free-Plan Upgrade Ribbon (desktop/tablet only to keep mobile home uncluttered) */}
-                  {effectiveUserTier === 'free' && !freeHomeBannerDismissed && (
-                    <div className="hidden sm:flex w-full max-w-3xl rounded-2xl border border-[#2E7BFF]/30 bg-white/95 dark:bg-[#0B1328]/95 px-3.5 py-3 flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <Crown className="w-4 h-4 text-[#2E7BFF] shrink-0" />
-                        <div className="text-xs text-slate-700 dark:text-[#CBD6EC] leading-snug">
-                          <span className="font-semibold text-slate-950 dark:text-white">
-                            Try all {models.filter((m) => m.available).length} AI engines free for {FREE_TRIAL_DAYS} days
-                          </span>{' '}
-                          <span className="text-slate-500 dark:text-[#8E9FBE] tabular-nums">
-                            · From {regionalStarterPrice}/mo ({REGION_PROFILES[activeRegionCode].currency})
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenShop('store')}
-                          className="min-h-[34px] px-3 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                        >
-                          Free Trial
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFreeHomeBannerDismissed(true)}
-                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                          aria-label="Dismiss upgrade ribbon"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mobile 1-Tap Creation Bar — instant access to ApexNova's creation studios on phones */}
-                  <section className="md:hidden w-full pt-1">
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar">
-                      {[
-                        {
-                          label: 'Flow Video',
-                          icon: Film,
-                          color: 'text-purple-500',
-                          onClick: () => {
-                            setMediaStudioTab('video');
-                            setMediaStudioInitialPrompt(composerText.trim());
-                            setMediaStudioOpen(true);
-                          },
-                        },
-                        {
-                          label: 'Free Image',
-                          icon: ImageIcon,
-                          color: 'text-sky-500',
-                          onClick: () => {
-                            setMediaStudioTab('image');
-                            setMediaStudioInitialPrompt(composerText.trim());
-                            setMediaStudioOpen(true);
-                          },
-                        },
-                        {
-                          label: 'Build App',
-                          icon: Code2,
-                          color: 'text-[#2E7BFF]',
-                          onClick: () => {
-                            setStudioInitialPrompt('');
-                            setStudioOpen(true);
-                          },
-                        },
-                        {
-                          label: 'Multi-Pack',
-                          icon: Layers,
-                          color: 'text-fuchsia-500',
-                          onClick: () => {
-                            setGoalWorkflowTab('multi');
-                            setGoalWorkflowInitialPrompt(composerText.trim());
-                            setGoalWorkflowOpen(true);
-                          },
-                        },
-                        {
-                          label: 'AI Council',
-                          icon: Users,
-                          color: 'text-violet-500',
-                          onClick: () => {
-                            setCouncilInitialPrompt(composerText.trim());
-                            setCouncilOpen(true);
-                          },
-                        },
-                        {
-                          label: 'Excel .xlsx',
-                          icon: FileSpreadsheet,
-                          color: 'text-emerald-500',
-                          onClick: () => openCreateStudio('spreadsheets'),
-                        },
-                      ].map((chip) => {
-                        const Icon = chip.icon;
-                        return (
-                          <button
-                            key={chip.label}
-                            type="button"
-                            onClick={chip.onClick}
-                            className="shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-[#1B2744] bg-white/95 dark:bg-[#0B1224]/95 text-xs font-semibold text-slate-800 dark:text-white active:scale-[0.98]"
-                          >
-                            <Icon className={`w-3.5 h-3.5 ${chip.color}`} />
-                            <span>{chip.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  {/* Organized Tabbed Explore Workspace — desktop/tablet inline; on phones use the clean 3-line menu drawer */}
-                  <section className="hidden md:block w-full pt-2 space-y-4 border-t border-slate-200/70 dark:border-[#141E36]">
-                    <div className="flex items-center justify-center">
-                      <div
-                        role="tablist"
-                        aria-label="Explore APEXNOVA sections"
-                        className="inline-flex items-center gap-1 p-1 rounded-2xl border border-slate-200 dark:border-[#1B2744] bg-white/90 dark:bg-[#0A1122]/90 max-w-full overflow-x-auto no-scrollbar"
-                      >
-                        {[
-                          { id: 'quick' as const, label: 'Quick Start' },
-                          { id: 'studios' as const, label: 'Studios & Voice' },
-                          { id: 'discover' as const, label: 'Progress & Discover' },
-                        ].map((tab) => {
-                          const active = exploreTab === tab.id;
-                          return (
-                            <button
-                              key={tab.id}
-                              role="tab"
-                              aria-selected={active}
-                              type="button"
-                              onClick={() => setExploreTab(tab.id)}
-                              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-                                active
-                                  ? 'bg-[#2E7BFF] text-white shadow-sm'
-                                  : 'text-slate-600 dark:text-[#96A6C4] hover:text-slate-900 dark:hover:text-white'
-                              }`}
-                            >
-                              {tab.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {exploreTab === 'quick' && (
-                      <div className="space-y-5">
-                        {/* Start Instantly Grid */}
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2 px-0.5">
-                            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-[#7E90B0]">
-                              Start Instantly
-                            </h2>
-                            <div className="flex items-center gap-3 text-xs">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setWorkspaceTab('answers');
-                                  setWorkspaceOpen(true);
-                                }}
-                                className="inline-flex items-center gap-1 font-medium text-[#1D64E8] dark:text-[#68A2FF] hover:underline"
-                              >
-                                <LayoutGrid className="w-3.5 h-3.5" />
-                                <span>Workspace</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setLearningInitialTopic('');
-                                  setLearningOpen(true);
-                                }}
-                                className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-[#9AA9C6] hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
-                              >
-                                <GraduationCap className="w-3.5 h-3.5" />
-                                <span>Learn</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                            {HOME_ACTION_CARDS.map((card) => (
-                              <button
-                                key={card.id}
-                                type="button"
-                                onClick={() => handleHomeCardClick(card)}
-                                className="group text-left rounded-2xl border border-slate-200 dark:border-[#1A2540] bg-white dark:bg-[#0B1120] hover:border-[#2E7BFF]/80 hover:bg-slate-50 dark:hover:bg-[#101932] p-3.5 transition-all flex flex-col justify-between min-h-[92px]"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  {renderHomeIcon(card.iconName)}
-                                  <ArrowRight className="w-3.5 h-3.5 text-slate-300 dark:text-[#334466] group-hover:text-[#2E7BFF] group-hover:translate-x-0.5 transition-all" />
-                                </div>
-                                <div className="mt-2">
-                                  <div className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white group-hover:text-[#1D64E8] dark:group-hover:text-[#68A2FF] leading-snug">
-                                    {card.title}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-[#7E90B0] mt-0.5 line-clamp-2 leading-snug">
-                                    {card.description}
-                                  </div>
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Featured Templates */}
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-[#7E90B0]">
-                              Featured Templates
-                            </h2>
-                            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
-                              {(
-                                Object.keys(WELCOME_PROMPT_DECKS) as Array<
-                                  keyof typeof WELCOME_PROMPT_DECKS
-                                >
-                              ).map((deckKey) => {
-                                const deck = WELCOME_PROMPT_DECKS[deckKey];
-                                const active = deckKey === welcomeDeckId;
-                                return (
-                                  <button
-                                    key={deckKey}
-                                    type="button"
-                                    onClick={() => setWelcomeDeckId(deckKey)}
-                                    className={`px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                                      active
-                                        ? 'bg-slate-900 dark:bg-[#19284C] text-white'
-                                        : 'text-slate-600 dark:text-[#8E9FBE] hover:bg-slate-200/60 dark:hover:bg-[#101930]'
-                                    }`}
-                                  >
-                                    {deck.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            {WELCOME_PROMPT_DECKS[welcomeDeckId].cards.map((item) => (
-                              <button
-                                key={item.title}
-                                type="button"
-                                onClick={() =>
-                                  handleSuggestedPrompt(item.prompt, item.mode, item.model)
-                                }
-                                className="group text-left rounded-2xl border border-slate-200 dark:border-[#1A2540] bg-white dark:bg-[#0B1120] hover:border-[#2E7BFF]/70 hover:bg-slate-50 dark:hover:bg-[#0F172C] px-4 py-3.5 transition-all min-h-[68px]"
-                              >
-                                <div className="text-sm font-semibold text-slate-900 dark:text-[#F4F7FC] group-hover:text-[#1D64E8] dark:group-hover:text-[#68A2FF] transition-colors">
-                                  {item.title}
-                                </div>
-                                <div className="text-xs text-slate-500 dark:text-[#7E90B0] mt-0.5">
-                                  {item.subtitle} · {MODE_MAP[item.mode].shortLabel}
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {exploreTab === 'studios' && (
-                      <div className="space-y-4">
-                        {/* Signature Spotlight: APEX COUNCIL + Conversational Voice */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCouncilInitialPrompt(composerText.trim());
-                              setCouncilOpen(true);
-                            }}
-                            className="group text-left rounded-2xl border border-violet-500/35 bg-gradient-to-r from-violet-500/12 via-bg-secondary/90 to-apex-blue/10 hover:border-violet-400 px-4 py-3.5 flex items-center justify-between gap-3 transition-all"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-10 h-10 rounded-xl bg-violet-500/20 text-violet-500 dark:text-violet-300 flex items-center justify-center shrink-0">
-                                <Users className="w-5 h-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                                    APEX COUNCIL
-                                  </span>
-                                  <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">
-                                    Exclusive
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
-                                  3 rival AI minds debate live &amp; forge one Master Verdict
-                                </p>
-                              </div>
-                            </div>
-                            <ArrowRight className="w-4 h-4 text-violet-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConversationalVoiceOpen(true);
-                              awardEngagement({ type: 'studio_or_voice' });
-                            }}
-                            className="group text-left rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/10 via-bg-secondary/90 to-sky-500/10 hover:border-emerald-400 px-4 py-3.5 flex items-center justify-between gap-3 transition-all"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-10 h-10 rounded-xl bg-emerald-500/18 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                                <AudioLines className="w-5 h-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                                  Talk with APEXNOVA Voice
-                                </div>
-                                <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate">
-                                  Full-screen hands-free conversation · interrupt anytime
-                                </p>
-                              </div>
-                            </div>
-                            <ArrowRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
-                          </button>
-                        </div>
-
-                        {/* Create Everything Studios Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                          {[
-                            {
-                              label: 'Website & App',
-                              sub: 'Live preview IDE',
-                              icon: Code2,
-                              color: 'text-[#2E7BFF]',
-                              onClick: () => {
-                                setStudioInitialPrompt('');
-                                setStudioOpen(true);
-                                awardEngagement({ type: 'studio_or_voice' });
-                              },
-                            },
-                            {
-                              label: 'Image Studio',
-                              sub: 'Free HD + Pro photoreal',
-                              icon: ImageIcon,
-                              color: 'text-sky-500',
-                              onClick: () => {
-                                setMediaStudioTab('image');
-                                setMediaStudioInitialPrompt(composerText.trim());
-                                setMediaStudioOpen(true);
-                              },
-                            },
-                            {
-                              label: 'ApexNova Flow',
-                              sub: 'Free .webm + Pro MP4',
-                              icon: Film,
-                              color: 'text-purple-500',
-                              onClick: () => {
-                                setMediaStudioTab('video');
-                                setMediaStudioInitialPrompt(composerText.trim());
-                                setMediaStudioOpen(true);
-                              },
-                            },
-                            {
-                              label: 'Multi-Output Pack',
-                              sub: '5 deliverables, 1 prompt',
-                              icon: Layers,
-                              color: 'text-fuchsia-500',
-                              onClick: () => {
-                                setGoalWorkflowTab('multi');
-                                setGoalWorkflowInitialPrompt(composerText.trim());
-                                setGoalWorkflowOpen(true);
-                              },
-                            },
-                            {
-                              label: 'Goal-to-Result',
-                              sub: 'Trackable AI action plan',
-                              icon: Target,
-                              color: 'text-cyan-500',
-                              onClick: () => {
-                                setGoalWorkflowTab('goal');
-                                setGoalWorkflowInitialPrompt(composerText.trim());
-                                setGoalWorkflowOpen(true);
-                              },
-                            },
-                            {
-                              label: 'Spreadsheet',
-                              sub: 'Real .xlsx & .csv',
-                              icon: FileSpreadsheet,
-                              color: 'text-emerald-500',
-                              onClick: () => openCreateStudio('spreadsheets'),
-                            },
-                            {
-                              label: 'Document',
-                              sub: 'Word .doc & PDF',
-                              icon: FileText,
-                              color: 'text-blue-500',
-                              onClick: () => openCreateStudio('documents'),
-                            },
-                            {
-                              label: 'Playable Game',
-                              sub: 'Build or Play Arcade',
-                              icon: Gamepad2,
-                              color: 'text-amber-500',
-                              onClick: () => setWaitingArcadeOpen(true),
-                            },
-                            {
-                              label: 'Slide Deck',
-                              sub: 'Keynote HTML deck',
-                              icon: Presentation,
-                              color: 'text-indigo-500',
-                              onClick: () => openCreateStudio('presentations'),
-                            },
-                            {
-                              label: 'Music Track',
-                              sub: 'Studio .wav audio',
-                              icon: Music,
-                              color: 'text-pink-500',
-                              onClick: () => openCreateStudio('music'),
-                            },
-                            {
-                              label: 'Live Maps AI',
-                              sub: 'Places, pins & routes',
-                              icon: MapPin,
-                              color: 'text-rose-500',
-                              onClick: () => setMapsExplorerOpen(true),
-                            },
-                            {
-                              label: 'Offline Edge AI',
-                              sub: 'Works with zero Wi-Fi',
-                              icon: WifiOff,
-                              color: 'text-amber-500',
-                              onClick: () => {
-                                setManualOfflineMode((prev) => !prev);
-                              },
-                            },
-                          ].map((tile) => {
-                            const Icon = tile.icon;
-                            return (
-                              <button
-                                key={tile.label}
-                                type="button"
-                                onClick={tile.onClick}
-                                className="group min-h-[58px] px-3 py-2.5 rounded-xl border border-slate-200/90 dark:border-[#1B2744] bg-white/90 dark:bg-[#0B1224]/90 hover:border-[#2E7BFF] transition-colors flex items-center gap-2.5 text-left"
-                              >
-                                <Icon className={`w-4.5 h-4.5 shrink-0 ${tile.color}`} />
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                    {tile.label}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500 dark:text-[#7E90B0] truncate">
-                                    {tile.sub}
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {exploreTab === 'discover' && (
-                      <div className="space-y-5">
-                        {/* Daily XP, Rank Progress & Quests + Goal Ring */}
-                        {(() => {
-                          const lvl = getLevelInfo(engagement.xp);
-                          const mult = Math.min(2.0, 1 + Math.max(0, engagement.streakDays - 1) * 0.1).toFixed(1);
-                          const completedCount = engagement.quests.filter((q) => q.completed).length;
-                          return (
-                            <div className="grid grid-cols-1 md:grid-cols-[1fr_240px] gap-2.5 items-stretch">
-                              <div className="rounded-2xl border border-slate-200/90 dark:border-[#1B2744] bg-white/90 dark:bg-[#0B1224]/90 p-3.5 space-y-2.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <Trophy className="w-4 h-4 shrink-0" style={{ color: lvl.rankAccent }} />
-                                    <span className="font-bold font-display text-slate-900 dark:text-white">
-                                      Lv.{lvl.level} {lvl.rankTitle}
-                                    </span>
-                                    <span className="text-[11px] font-semibold text-[#2E7BFF] tabular-nums">
-                                      {engagement.xp} XP
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-[#8E9FBE] tabular-nums">
-                                    <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
-                                      <Flame className="w-3.5 h-3.5" />
-                                      {engagement.streakDays}d · {mult}x XP
-                                    </span>
-                                    <span>
-                                      Quests {completedCount}/{engagement.quests.length}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-[#17233F] overflow-hidden">
-                                  <div
-                                    className="h-full rounded-full transition-all duration-500"
-                                    style={{
-                                      width: `${Math.max(4, lvl.progressPct)}%`,
-                                      backgroundColor: lvl.rankAccent,
-                                    }}
-                                  />
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                  {engagement.quests.map((q) => (
-                                    <button
-                                      key={q.id}
-                                      type="button"
-                                      onClick={() => {
-                                        if (q.id === 'create_asset') openCreateStudio('spreadsheets');
-                                        else if (q.id === 'play_arcade') setWaitingArcadeOpen(true);
-                                        else if (q.id === 'use_studio_or_voice') {
-                                          setStudioInitialPrompt('');
-                                          setStudioOpen(true);
-                                          awardEngagement({ type: 'studio_or_voice' });
-                                        } else {
-                                          setFocusTriggerSignal((n) => n + 1);
-                                        }
-                                      }}
-                                      className={`px-2.5 py-2 rounded-xl border text-left flex items-center justify-between gap-2 text-[11px] transition-colors ${
-                                        q.completed
-                                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                          : 'border-slate-200/80 dark:border-[#1A2644] hover:border-[#2E7BFF]/60 text-slate-700 dark:text-[#C5D2E8]'
-                                      }`}
-                                    >
-                                      <span className="truncate font-medium">
-                                        {q.completed ? '✓ ' : ''}
-                                        {q.title}
-                                      </span>
-                                      <span className="shrink-0 font-semibold tabular-nums">
-                                        {q.completed ? `+${q.xpReward} XP` : `${q.progress}/${q.target}`}
-                                      </span>
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-
-                              <DailyGoalRing
-                                completed={engagement.dailyPromptsToday}
-                                target={engagement.dailyGoalTarget}
-                                onChangeTarget={handleChangeDailyGoal}
-                                variant="card"
-                              />
-                            </div>
-                          );
-                        })()}
-
-                        {/* Discover Something New */}
-                        {experiencePrefs.showDiscover ? (
-                          <div className="space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <Compass className="w-4 h-4 text-[#2E7BFF]" />
-                                <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-600 dark:text-[#9AA9C6]">
-                                  Discover Something New
-                                </h2>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setDiscoverCustomizeOpen((v) => !v)}
-                                  className="text-xs font-medium text-slate-500 dark:text-[#8E9FBE] hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
-                                >
-                                  {discoverCustomizeOpen ? 'Done' : 'Customize'}
-                                </button>
-                                <span aria-hidden="true" className="text-slate-300 dark:text-[#2A3A5E]">
-                                  ·
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleUpdateExperiencePrefs({
-                                      ...experiencePrefs,
-                                      showDiscover: false,
-                                    });
-                                    showToast('Discover hidden — re-enable anytime here or in Settings');
-                                  }}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-[#8E9FBE] hover:text-slate-900 dark:hover:text-white"
-                                >
-                                  <EyeOff className="w-3.5 h-3.5" />
-                                  <span>Hide</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            {discoverCustomizeOpen && (
-                              <div className="rounded-2xl border border-slate-200 dark:border-[#1B2745] bg-slate-50/70 dark:bg-[#0C1428] p-3 flex flex-wrap items-center gap-2">
-                                <span className="text-xs text-slate-500 dark:text-[#8E9FBE] mr-1">
-                                  Topics:
-                                </span>
-                                {ALL_DISCOVER_CATEGORIES.map((cat) => {
-                                  const active = enabledCats.has(cat);
-                                  return (
-                                    <button
-                                      key={cat}
-                                      type="button"
-                                      onClick={() => {
-                                        const next = active
-                                          ? experiencePrefs.discoverCategories.filter((c) => c !== cat)
-                                          : [...experiencePrefs.discoverCategories, cat];
-                                        if (next.length === 0) return;
-                                        handleUpdateExperiencePrefs({
-                                          ...experiencePrefs,
-                                          discoverCategories: next,
-                                        });
-                                      }}
-                                      className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                                        active
-                                          ? 'bg-[#2E7BFF] text-white'
-                                          : 'border border-slate-200 dark:border-[#223152] bg-white dark:bg-[#0A1122] text-slate-600 dark:text-[#9AA9C6]'
-                                      }`}
-                                    >
-                                      {active && <Check className="w-3 h-3" />}
-                                      <span>{cat}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                              {['All', ...experiencePrefs.discoverCategories].map((cat) => (
-                                <button
-                                  key={cat}
-                                  type="button"
-                                  onClick={() => setDiscoverFilter(cat)}
-                                  className={`px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                                    discoverFilter === cat
-                                      ? 'bg-[#2E7BFF]/14 text-[#1D64E8] dark:text-[#68A2FF]'
-                                      : 'text-slate-500 dark:text-[#8E9FBE] hover:bg-slate-200/60 dark:hover:bg-[#111B33]'
-                                  }`}
-                                >
-                                  {cat}
-                                </button>
-                              ))}
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                              {visibleDiscoverItems.map((item) => (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (item.action === 'learn' && item.learnTopic) {
-                                      setLearningInitialTopic(item.learnTopic);
-                                      setLearningOpen(true);
-                                    } else {
-                                      handleSuggestedPrompt(item.prompt, item.mode);
-                                    }
-                                  }}
-                                  className="group text-left rounded-2xl border border-slate-200 dark:border-[#1A2540] bg-white dark:bg-[#0B1120] hover:border-[#2E7BFF]/70 p-4 flex flex-col justify-between gap-2 transition-colors"
-                                >
-                                  <div>
-                                    <div className="text-[11px] font-semibold text-[#1D64E8] dark:text-[#68A2FF]">
-                                      {item.category} ·{' '}
-                                      {item.action === 'learn' ? 'Interactive Lesson' : 'Explore in Chat'}
-                                    </div>
-                                    <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white group-hover:text-[#1D64E8] dark:group-hover:text-[#68A2FF] leading-snug">
-                                      {item.title}
-                                    </div>
-                                    <p className="mt-1 text-xs text-slate-500 dark:text-[#8E9FBE] leading-relaxed">
-                                      {item.summary}
-                                    </p>
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="pt-1 text-center">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdateExperiencePrefs({ ...experiencePrefs, showDiscover: true })
-                              }
-                              className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#7E90B0] hover:text-[#1D64E8] dark:hover:text-[#68A2FF]"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Show “Discover Something New”</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Clean Copyright & Legal Footer */}
-                  <footer className="pt-4 pb-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-slate-400 dark:text-[#66789A] text-center">
-                    <span>© 2026 APEXNOVA · All rights reserved</span>
-                    <span aria-hidden="true">·</span>
                     <button
                       type="button"
-                      onClick={() => navigateTo('/')}
-                      className="hover:text-[#1D64E8] dark:hover:text-[#68A2FF] underline underline-offset-2 transition-colors"
+                      onClick={() => setActiveAssistant(null)}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white shrink-0"
                     >
-                      Official Website
+                      Switch to Default
                     </button>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('/terms')}
-                      className="hover:text-[#1D64E8] dark:hover:text-[#68A2FF] underline underline-offset-2 transition-colors"
-                    >
-                      Terms of Service
-                    </button>
-                    {!user && (
-                      <>
-                        <span aria-hidden="true">·</span>
+                  </div>
+                )}
+                {!isFounderSession && aiAccessMode === 'guest' && (
+                  <div className="rounded-xl border border-slate-200/80 dark:border-[#1C2A48] bg-white/85 dark:bg-[#0B1222]/90 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                        <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF] shrink-0" />
+                        <span>
+                          ApexNova AI · {guestQuota ? guestQuota.remaining : 100} of{' '}
+                          {guestQuota ? guestQuota.limit : 100} free chats remaining today
+                        </span>
+                      </span>
+                      {guestQuota && guestQuota.remaining <= 0 && (
+                        <span className="text-amber-600 dark:text-amber-300 font-medium">
+                          · Daily free limit reached.
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      {!user ? (
                         <button
                           type="button"
                           onClick={handleOpenSignInModal}
-                          className="hover:text-[#1D64E8] dark:hover:text-[#68A2FF] underline underline-offset-2 transition-colors"
+                          className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
                         >
                           Sign In
                         </button>
-                      </>
-                    )}
-                  </footer>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenShop('store')}
+                          className="text-xs font-semibold text-[#2E7BFF] hover:underline whitespace-nowrap"
+                        >
+                          Upgrade Plan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {aiAccessMode === 'guest' && !isFounderSession && guestReminderText && (
+                  <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/8 dark:bg-[#0D1833] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-[#C5D2E8]">
+                    <span className="tabular-nums">{guestReminderText}</span>
+                    <button
+                      type="button"
+                      onClick={() => setGuestReminderText(null)}
+                      className="text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0"
+                      aria-label="Dismiss guest quota reminder"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                <ChatComposer
+                  value={composerText}
+                  onChange={setComposerText}
+                  attachments={attachments}
+                  onAddAttachments={handleAddAttachmentsWithArchive}
+                  onRemoveAttachment={(id) =>
+                    setAttachments((prev) => prev.filter((a) => a.id !== id))
+                  }
+                  mode={mode}
+                  onModeChange={handleSelectMode}
+                  performanceMode={settings.performanceMode ?? 'balanced'}
+                  onPerformanceModeChange={handlePerformanceModeChange}
+                  responseStyle={experiencePrefs.responseStyle}
+                  onResponseStyleChange={(nextStyle) => {
+                    handleUpdateExperiencePrefs({
+                      ...experiencePrefs,
+                      responseStyle: nextStyle,
+                    });
+                    showToast(`Response style set to ${nextStyle}`);
+                  }}
+                  webSearchEnabled={webSearchEnabled}
+                  onToggleWebSearch={() => setWebSearchEnabled((v) => !v)}
+                  mapsEnabled={chatMapsEnabled}
+                  onToggleMaps={() => {
+                    setChatMapsEnabled((v) => {
+                      const next = !v;
+                      showToast(
+                        next
+                          ? 'Google Maps pinned live in AI Chat!'
+                          : 'Google Maps set to automatic location detection.'
+                      );
+                      return next;
+                    });
+                  }}
+                  onOpenVisualStudio={() => setVisualStudioOpen(true)}
+                  onOpenCreatorStudio={() => {
+                    setCreatorHubOpen(true);
+                    playUiSound('open');
+                  }}
+                  onOpenMapsExplorer={() => setMapsExplorerOpen(true)}
+                  onOpenWaitingArcade={() => setWaitingArcadeOpen(true)}
+                  onOpenConversationalVoice={() => {
+                    setConversationalVoiceOpen(true);
+                    awardEngagement({ type: 'studio_or_voice' });
+                  }}
+                  onOpenCouncil={() => {
+                    setCouncilInitialPrompt(composerText.trim());
+                    setCouncilOpen(true);
+                  }}
+                  onExportPdf={handleExportConversationPdf}
+                  onOpenShop={() => {
+                    setShopInitialTab('store');
+                    setShopOpen(true);
+                  }}
+                  activeModelLabel={activeModelObj.shortLabel}
+                  onOpenModelSelector={() => setModelDropdownOpen((v) => !v)}
+                  preferredLanguage={experiencePrefs.preferredLanguage}
+                  onSubmit={handleSubmitComposer}
+                  onStop={handleStopGeneration}
+                  isStreaming={isStreaming}
+                  autoFocus
+                  fileTriggerSignal={fileTriggerSignal}
+                  focusTriggerSignal={focusTriggerSignal}
+                  onNotify={showToast}
+                  piiShieldEnabled={Boolean(experiencePrefs.piiShieldEnabled)}
+                  onTogglePiiShield={() => {
+                    const nextVal = !experiencePrefs.piiShieldEnabled;
+                    handleUpdateExperiencePrefs({
+                      ...experiencePrefs,
+                      piiShieldEnabled: nextVal,
+                    });
+                    showToast(nextVal ? 'PII Privacy Shield enabled' : 'PII Privacy Shield paused');
+                  }}
+                  autoRouteEnabled={Boolean(experiencePrefs.autoRouteModels)}
+                  onToggleAutoRoute={() => {
+                    const nextVal = !experiencePrefs.autoRouteModels;
+                    handleUpdateExperiencePrefs({
+                      ...experiencePrefs,
+                      autoRouteModels: nextVal,
+                    });
+                    showToast(
+                      nextVal
+                        ? 'Smart Auto-Router enabled — picks the best model per task'
+                        : 'Smart Auto-Router turned off'
+                    );
+                  }}
+                  voiceCleanupMode={experiencePrefs.voiceCleanupMode ?? 'smart_cleanup'}
+                  voicePersonalDictionary={experiencePrefs.voicePersonalDictionary ?? []}
+                  voiceSensitiveLock={experiencePrefs.voiceSensitiveLock ?? true}
+                />
+
+                {(() => {
+                  const detected = detectTaskIntent(composerText);
+                  if (!detected) return null;
+                  return (
+                    <div className="rounded-xl border border-[#2E7BFF]/35 bg-[#2E7BFF]/8 dark:bg-[#0E1935] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-700 dark:text-[#C8D6F0] min-w-0">
+                        <strong className="text-slate-950 dark:text-white">{detected.label}:</strong>{' '}
+                        {detected.hint}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const promptVal = composerText.trim();
+                          if (detected.kind === 'image') {
+                            setMediaStudioTab('image');
+                            setMediaStudioInitialPrompt(promptVal);
+                            setMediaStudioOpen(true);
+                          } else if (detected.kind === 'video') {
+                            setMediaStudioTab('video');
+                            setMediaStudioInitialPrompt(promptVal);
+                            setMediaStudioOpen(true);
+                          } else if (detected.kind === 'goal_workflow') {
+                            setGoalWorkflowTab('goal');
+                            setGoalWorkflowInitialPrompt(promptVal);
+                            setGoalWorkflowOpen(true);
+                          } else if (detected.kind === 'multi_output') {
+                            setGoalWorkflowTab('multi');
+                            setGoalWorkflowInitialPrompt(promptVal);
+                            setGoalWorkflowOpen(true);
+                          } else if (detected.kind === 'research') {
+                            setWebSearchEnabled(true);
+                            handleSelectMode('research');
+                            showToast('Deep Research mode enabled with live web grounding.');
+                          } else if (detected.kind === 'coding') {
+                            setStudioInitialPrompt(promptVal);
+                            setStudioOpen(true);
+                          }
+                        }}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white font-semibold whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {detected.actionLabel}
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                <div className="hidden sm:flex flex-col items-center gap-1.5">
+                  <ModeSelector activeMode={mode} onSelect={handleSelectMode} compact />
                 </div>
-              </main>
-            );
-          })()
+              </div>
+            }
+          />
         ) : (
           <div className="relative flex-1 flex flex-col min-h-0">
             {/* Live Chat XP & Daily Goal Progress Strip (updates live as you chat) */}
@@ -8747,6 +7911,11 @@ export default function App() {
             onOpenApiKeySettings={() => {
               handleOpenAddOrChangeKeyModal('enter');
             }}
+            onOpenAdvancedCreateTool={(studioTab) => {
+              setMediaStudioOpen(false);
+              setVisualStudioInitialTab(studioTab);
+              setVisualStudioOpen(true);
+            }}
             onNotify={showToast}
           />
         )}
@@ -8801,6 +7970,11 @@ export default function App() {
             }}
             onOpenWaitingArcade={() => setWaitingArcadeOpen(true)}
             onCreationComplete={() => awardEngagement({ type: 'creation' })}
+            onOpenUnifiedMediaStudio={(mediaTab) => {
+              setVisualStudioOpen(false);
+              setMediaStudioTab(mediaTab);
+              setMediaStudioOpen(true);
+            }}
           />
         )}
 
@@ -8828,6 +8002,10 @@ export default function App() {
               executeTurn({ promptText, turnAttachments: [], overrideMode: suggestedMode });
             }}
             isSignedIn={Boolean(user)}
+            onOpenProductivityHub={() => {
+              setPlannerOpen(false);
+              setProductivityOpen(true);
+            }}
           />
         )}
 
@@ -9277,6 +8455,14 @@ export default function App() {
               }
             }}
             onOpenWaitingArcade={() => setWaitingArcadeOpen(true)}
+            idToken={activeIdToken}
+            displayName={
+              userProfile?.preferredName ||
+              user?.displayName ||
+              user?.email?.split('@')[0] ||
+              undefined
+            }
+            onRequireSignIn={handleOpenSignInModal}
           />
         )}
 
@@ -10046,131 +9232,22 @@ export default function App() {
           />
         )}
 
-        {novaTubeLauncherOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="NovaTube Destination Launcher"
-            onClick={() => setNovaTubeLauncherOpen(false)}
-          >
-            <div
-              className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0B1120] text-slate-900 dark:text-[#F4F7FC] p-5 sm:p-6 shadow-2xl space-y-4"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2E7BFF] via-[#6D4AFF] to-[#EC4899] flex items-center justify-center text-white shadow-lg shrink-0">
-                    <Tv className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold font-display">Choose How to Open NovaTube</h3>
-                    <p className="text-xs text-slate-500 dark:text-[#9BB0D4]">
-                      Watch on <span className="font-semibold text-pink-600 dark:text-pink-300">https://novatube.ai.studio</span>, launch the studio here, or download the standalone <span className="font-mono font-semibold">novatube</span> project.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNovaTubeLauncherOpen(false)}
-                  className="w-8 h-8 rounded-xl border border-slate-200 dark:border-[#1E2B4A] inline-flex items-center justify-center text-slate-500 dark:text-[#9BB0D4] hover:border-[#2E7BFF]"
-                  aria-label="Close NovaTube Launcher"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="p-3.5 rounded-2xl border border-pink-500/40 bg-gradient-to-r from-pink-500/10 to-violet-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <ExternalLink className="w-4 h-4 text-pink-500 shrink-0" />
-                      <span>Watch on novatube.ai.studio</span>
-                    </div>
-                    <div className="text-[11px] font-mono text-pink-600 dark:text-pink-300 truncate">
-                      https://novatube.ai.studio
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText('https://novatube.ai.studio').catch(() => undefined);
-                        setNovaTubeUrlCopied(true);
-                        playUiSound('copy');
-                        showToast('Copied https://novatube.ai.studio');
-                        window.setTimeout(() => setNovaTubeUrlCopied(false), 2000);
-                      }}
-                      className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-white dark:bg-[#0D1529] text-xs font-semibold inline-flex items-center gap-1 hover:border-[#2E7BFF]"
-                      title="Copy https://novatube.ai.studio"
-                    >
-                      {novaTubeUrlCopied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span>{novaTubeUrlCopied ? 'Copied' : 'Copy'}</span>
-                    </button>
-                    <a
-                      href="https://novatube.ai.studio"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setNovaTubeLauncherOpen(false)}
-                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-violet-600 hover:brightness-110 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Watch Now</span>
-                    </a>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNovaTubeLauncherOpen(false);
-                    setCreatorInitialTab('discover');
-                    setCreatorActiveUrlTab('discover');
-                    setCreatorHubOpen(true);
-                    playUiSound('open');
-                  }}
-                  className="w-full p-3.5 rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] hover:border-[#2E7BFF] text-left flex items-center justify-between gap-3 transition-colors"
-                >
-                  <div>
-                    <div className="text-sm font-bold flex items-center gap-1.5">
-                      <Play className="w-4 h-4 text-[#2E7BFF]" />
-                      <span>Open NovaTube Studio Here</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#9BB0D4]">
-                      Browse Discover, upload videos up to 150 MB, save drafts, or replace uploads inside ApexNova.
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </button>
-
-                <a
-                  href={apiUrl('/api/release/novatube-project.zip')}
-                  download="novatube-project.zip"
-                  onClick={() => {
-                    playUiSound('success');
-                    showToast('Downloading standalone "novatube" project ZIP…');
-                  }}
-                  className="w-full p-3.5 rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0F172A] hover:border-emerald-500/60 text-left flex items-center justify-between gap-3 transition-colors"
-                >
-                  <div>
-                    <div className="text-sm font-bold flex items-center gap-1.5">
-                      <Download className="w-4 h-4 text-emerald-500" />
-                      <span>Create Standalone &ldquo;novatube&rdquo; Project (.zip)</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#9BB0D4]">
-                      Self-contained Vite + React + TypeScript project named <span className="font-mono font-semibold">novatube</span> configured for <span className="font-mono">novatube.ai.studio</span>.
-                    </div>
-                  </div>
-                  <Download className="w-4 h-4 text-emerald-500 shrink-0" />
-                </a>
-              </div>
-            </div>
-          </div>
-        )}
+        <ApexNovaTubeLauncherModal
+          open={apexNovaTubeLauncherOpen}
+          onClose={() => setApexNovaTubeLauncherOpen(false)}
+          onOpenHere={() => {
+            setApexNovaTubeLauncherOpen(false);
+            // Primary route is /tube (legacy alias /apexnova-tube also supported)
+            if (typeof window !== 'undefined') window.history.pushState({}, '', '/tube');
+            setCustomPageSlug(null);
+            setTubeRoute(extractTubeRouteFromPathname('/tube'));
+            playUiSound('open');
+          }}
+          tubePath="/tube"
+          standaloneZipUrl="/api/release/apexnova-tube.zip"
+          onNotify={showToast}
+          onPlaySound={playUiSound}
+        />
 
         {creatorHubOpen && (
           <CreatorStudioHub

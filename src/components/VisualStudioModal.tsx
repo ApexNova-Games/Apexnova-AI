@@ -114,6 +114,7 @@ interface VisualStudioModalProps {
   ) => void;
   onOpenWaitingArcade?: () => void;
   onCreationComplete?: (kind: string) => void;
+  onOpenUnifiedMediaStudio?: (tab: 'image' | 'video') => void;
 }
 
 const STYLES = [
@@ -221,8 +222,12 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
   onBuildStateChange,
   onOpenWaitingArcade,
   onCreationComplete,
+  onOpenUnifiedMediaStudio,
 }) => {
   const [tab, setTab] = useState<CreateStudioTab>(initialTab);
+  const [showLegacyMediaTabs, setShowLegacyMediaTabs] = useState(
+    initialTab === 'visual' || initialTab === 'video'
+  );
   const [error, setError] = useState<string | null>(null);
   const [usageVersion, setUsageVersion] = useState(0);
 
@@ -393,6 +398,9 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
   useEffect(() => {
     if (open && initialTab) {
       setTab(initialTab);
+      if (initialTab === 'visual' || initialTab === 'video') {
+        setShowLegacyMediaTabs(true);
+      }
       setError(null);
     }
   }, [open, initialTab]);
@@ -1297,9 +1305,7 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
     }
   };
 
-  const TABS: Array<{ id: CreateStudioTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'visual', label: 'Images & Edit', icon: ImageIcon },
-    { id: 'video', label: 'Video & Animate', icon: Film },
+  const PRIMARY_TABS: Array<{ id: CreateStudioTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'spreadsheets', label: 'Spreadsheets', icon: FileSpreadsheet },
     { id: 'documents', label: 'Documents', icon: FileText },
     { id: 'presentations', label: 'Presentations', icon: Presentation },
@@ -1309,6 +1315,16 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
     { id: 'maps', label: 'Maps & Places', icon: MapPin },
     { id: 'brainstorm', label: 'Brainstorm', icon: Lightbulb },
   ];
+
+  const LEGACY_MEDIA_TABS: Array<{ id: CreateStudioTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'visual', label: 'Photo Filter & SVG', icon: ImageIcon },
+    { id: 'video', label: 'Reel Storyboard', icon: Film },
+  ];
+
+  const TABS =
+    showLegacyMediaTabs || tab === 'visual' || tab === 'video'
+      ? [...PRIMARY_TABS, ...LEGACY_MEDIA_TABS]
+      : PRIMARY_TABS;
 
   const activeSlide = deck?.slides[activeSlideIdx] ?? null;
   const activeSheet = workbook?.sheets[activeSheetIdx] ?? null;
@@ -1324,21 +1340,36 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold font-display truncate">
-                ApexNova Create Everything Studio
+                ApexNova Docs, Data, Music &amp; 3D Studio
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#8E9FBE] truncate">
-                Images · Videos · Spreadsheets (.xlsx) · Docs (.doc) · Slides · Music · Reports · 3D &amp; Games
+                Spreadsheets (.xlsx) · Docs (.doc) · Slides · Music (Lyria 3) · Reports · 3D &amp; Games · Maps
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141E36]"
-            aria-label="Close ApexNova Create Studio"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenUnifiedMediaStudio && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenUnifiedMediaStudio(tab === 'video' ? 'video' : 'image');
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                <span>AI Image &amp; Video Studio</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141E36]"
+              aria-label="Close ApexNova Create Studio"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
@@ -1365,6 +1396,16 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
               </button>
             );
           })}
+          {!showLegacyMediaTabs && tab !== 'visual' && tab !== 'video' && (
+            <button
+              type="button"
+              onClick={() => setShowLegacyMediaTabs(true)}
+              className="min-h-[38px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 border border-dashed border-slate-300 dark:border-[#243459] text-slate-500 dark:text-[#8E9FBE] hover:text-slate-900 dark:hover:text-white shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Photo Filter &amp; Storyboard</span>
+            </button>
+          )}
         </div>
 
         {/* Live Build Watcher Strip -> Jump to Waiting Lounge Arcade */}
@@ -1408,6 +1449,23 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
           {/* ===================== TAB 1: IMAGES & EDIT ===================== */}
           {tab === 'visual' && (
             <div className="space-y-4">
+              {onOpenUnifiedMediaStudio && (
+                <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-700 dark:text-[#D5E1F5]">
+                    Looking for photorealistic Gemini/OpenAI image generation?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenUnifiedMediaStudio('image');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white font-semibold whitespace-nowrap shrink-0"
+                  >
+                    Open Unified AI Media Studio
+                  </button>
+                </div>
+              )}
               {renderQuotaBar('visual')}
 
               <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0E162B] border border-slate-200 dark:border-[#1E2B4A]">
@@ -1716,6 +1774,23 @@ export const VisualStudioModal: React.FC<VisualStudioModalProps> = ({
           {/* ===================== TAB 2: CINEMA VIDEO STUDIO ===================== */}
           {tab === 'video' && (
             <div className="space-y-4">
+              {onOpenUnifiedMediaStudio && (
+                <div className="rounded-xl border border-[#2E7BFF]/30 bg-[#2E7BFF]/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-700 dark:text-[#D5E1F5]">
+                    Switch to the unified Flow &amp; Omni Flash MP4 Video Studio for instant cinema reels or native MP4 renders.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenUnifiedMediaStudio('video');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#2E7BFF] hover:bg-[#1E6BFF] text-white font-semibold whitespace-nowrap shrink-0"
+                  >
+                    Open Unified Video Studio
+                  </button>
+                </div>
+              )}
               {renderQuotaBar('video')}
 
               {/* Viral Cinema Quick Starters */}

@@ -463,8 +463,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       },
       {
         id: 'visual_studio',
-        label: 'Visual Design Studio',
-        description: 'Posters, SVG graphics & creative edits',
+        label: 'Docs, Slides, Sheets & 3D Studio',
+        description: 'Spreadsheets, docs, decks, 3D worlds & SVG editor',
         icon: Palette,
         iconColor: 'text-violet-500',
         onClick: () => runAndClose(onOpenVisualStudio),
@@ -507,7 +507,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ? [
             {
               id: 'creator_hub',
-              label: 'NovaTube',
+              label: 'ApexNova Tube',
               description: 'Watch, upload & promote videos & channels',
               icon: Tv,
               iconColor: 'text-pink-500',

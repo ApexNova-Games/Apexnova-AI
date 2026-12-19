@@ -1676,14 +1676,14 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="NovaTube — APEXNOVA Studio"
+          aria-label="ApexNova Tube — APEXNOVA Studio"
         >
           <motion.div
             {...MOTION_MODAL_PANEL}
             transition={{ duration: 0.2, ease: APEX_EASE }}
             className="w-full max-w-[1340px] h-[94dvh] rounded-2xl border border-slate-200 dark:border-[#1E2B4A] bg-[#F8FAFD] dark:bg-[#070B16] text-slate-900 dark:text-[#F4F7FC] shadow-2xl flex flex-col overflow-hidden"
           >
-            {/* Top NovaTube Studio Header Bar */}
+            {/* Top ApexNova Tube Studio Header Bar */}
             <div className="h-[60px] px-3 sm:px-5 border-b border-slate-200 dark:border-[#1A2542] bg-white dark:bg-[#0B1120] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2E7BFF] via-[#6D4AFF] to-[#EC4899] flex items-center justify-center text-white shadow-md shrink-0">
@@ -1692,7 +1692,7 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <h2 className="text-sm sm:text-base font-bold font-display tracking-tight truncate">
-                      NovaTube
+                      ApexNova Tube
                     </h2>
                     <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
                       <ShieldCheck className="w-3 h-3" />
@@ -1700,30 +1700,21 @@ export const CreatorStudioHub: React.FC<CreatorStudioHubProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-[#8E9FBE] truncate hidden sm:block">
-                    Upload videos up to 150 MB · Customize channel icon &amp; banner · Promote with Verified Web UPI
+                    Upload videos up to 150 MB · Save Drafts · Customize channel icon &amp; banner · Promote with Verified Web UPI
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href="https://novatube.ai.studio"
+                  href="/tube"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-pink-500/40 bg-pink-500/10 hover:bg-pink-500/20 text-pink-700 dark:text-pink-200 text-xs font-bold items-center gap-1.5 transition-colors"
-                  title="Watch on https://novatube.ai.studio"
+                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-[#2E7BFF]/40 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-bold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  title="Open ApexNova Tube in a dedicated tab"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Watch on novatube.ai.studio</span>
-                </a>
-                <a
-                  href={apiUrl('/api/release/novatube-project.zip')}
-                  download="novatube-project.zip"
-                  className="hidden lg:inline-flex min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] hover:border-[#2E7BFF] bg-white dark:bg-[#0D1529] text-slate-700 dark:text-[#C5D2E8] text-xs font-semibold items-center gap-1.5 transition-colors"
-                  title="Download standalone novatube project (.zip)"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#2E7BFF]" />
-                  <span>Get novatube Project</span>
+                  <span>Open ApexNova Tube</span>
                 </a>
                 <button
                   type="button"

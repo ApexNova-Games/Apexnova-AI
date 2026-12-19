@@ -65,6 +65,7 @@ interface MediaCreationStudioModalProps {
   onOpenApiKeySettings?: () => void;
   onInsertPromptIntoChat?: (text: string) => void;
   onNotify?: (msg: string) => void;
+  onOpenAdvancedCreateTool?: (tab: 'visual' | 'video') => void;
 }
 
 interface FreeVisualItem {
@@ -138,6 +139,7 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
   onClose,
   onOpenApiKeySettings,
   onNotify,
+  onOpenAdvancedCreateTool,
 }) => {
   const hasPersonalGeminiKey = Boolean(getActivePersonalKey());
   const hasPersonalOpenaiKey = Boolean(getActivePersonalOpenAIKey());
@@ -933,14 +935,29 @@ export const MediaCreationStudioModal: React.FC<MediaCreationStudioModalProps> =
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#8E9FBE] hover:bg-slate-100 dark:hover:bg-[#15203A]"
-            aria-label="Close AI Media Studio"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenAdvancedCreateTool && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAdvancedCreateTool(activeTab === 'video' ? 'video' : 'visual');
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-[#1E2C4D] hover:border-[#2E7BFF] text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] whitespace-nowrap"
+              >
+                <Wand2 className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                <span>{activeTab === 'video' ? 'Cinema Reel Storyboard' : 'Photo Filter & SVG Editor'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-[#8E9FBE] hover:bg-slate-100 dark:hover:bg-[#15203A]"
+              aria-label="Close AI Media Studio"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Main Modality Tabs */}

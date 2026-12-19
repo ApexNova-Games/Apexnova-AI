@@ -8,6 +8,8 @@ import {
   Bug,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Columns2,
   Copy,
@@ -17,14 +19,17 @@ import {
   Eye,
   FileCode2,
   Flag,
+  Folder,
   FolderArchive,
   FolderGit2,
   Gamepad2,
+  Globe,
   History,
   Laptop,
   Layers,
   Loader2,
   Maximize2,
+  MessageSquare,
   Minimize2,
   Play,
   Plus,
@@ -38,6 +43,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { PublishToUrlModal } from './PublishToUrlModal';
 import type {
   GitHubSyncConfig,
   StudioAIResponse,
@@ -83,6 +89,9 @@ interface ApexStudioModalProps {
     logs?: StudioBuildLogEntry[]
   ) => void;
   onOpenWaitingArcade?: () => void;
+  idToken?: string | null;
+  displayName?: string;
+  onRequireSignIn?: () => void;
 }
 
 interface ConsoleEntry {
@@ -387,6 +396,9 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
   externalFiles,
   onBuildStateChange,
   onOpenWaitingArcade,
+  idToken = null,
+  displayName,
+  onRequireSignIn,
 }) => {
   const [files, setFiles] = useState<StudioFile[]>(() => {
     const saved = loadStudioFiles(scopeKey);
@@ -424,6 +436,22 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [show3DTemplatesDrawer, setShow3DTemplatesDrawer] = useState(false);
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [editedFilesExpanded, setEditedFilesExpanded] = useState(false);
+  const [buildElapsedSec, setBuildElapsedSec] = useState(0);
+  const [mobilePane, setMobilePane] = useState<'chat' | 'workspace'>('chat');
+
+  useEffect(() => {
+    if (!copilotLoading) {
+      setBuildElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setBuildElapsedSec(Math.max(1, Math.floor((Date.now() - started) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [copilotLoading]);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
@@ -1118,6 +1146,16 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
 
           <button
             type="button"
+            onClick={() => setPublishModalOpen(true)}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-[#2E7BFF]/15 hover:bg-[#2E7BFF]/25 border border-[#2E7BFF]/45 text-[#1D64E8] dark:text-[#7EB0FF] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            title="Publish this app or website to a live custom ApexNova URL"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>Publish</span>
+          </button>
+
+          <button
+            type="button"
             disabled={downloadingZip}
             onClick={() => void handleDownloadZip()}
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-[#2E7BFF] hover:bg-[#1E6BFF] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap"
@@ -1144,7 +1182,7 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
       {/* AI Studio Split-Screen Workbench: Left = Build Assistant & Checkpoints, Right = Preview / Code / Split */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* LEFT PANE: Conversational AI Builder + Version Checkpoints + HITL Gate */}
-        <aside className="shrink-0 lg:w-[375px] xl:w-[410px] border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-[#18223C] bg-white dark:bg-[#090F1E] flex flex-col max-h-[44dvh] lg:max-h-none">
+        <aside className={`shrink-0 lg:w-[375px] xl:w-[410px] border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-[#18223C] bg-white dark:bg-[#090F1E] flex-col lg:max-h-none ${mobilePane === 'chat' ? 'flex flex-1 lg:flex-initial' : 'hidden lg:flex'}`}>
           <div className="shrink-0 px-4 py-2.5 border-b border-slate-200 dark:border-[#16213D] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-4 h-4 text-[#2E7BFF] shrink-0" />
@@ -1209,7 +1247,25 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#1D64E8] dark:text-[#7EB0FF]">
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    <span>Building Studio Project…</span>
+                    <span>
+                      Running for{' '}
+                      <span className="tabular-nums">
+                        {buildElapsedSec >= 60
+                          ? `${Math.floor(buildElapsedSec / 60)}m ${buildElapsedSec % 60}s`
+                          : `${buildElapsedSec}s`}
+                      </span>
+                    </span>
+                    {onOpenWaitingArcade && (
+                      <button
+                        type="button"
+                        onClick={onOpenWaitingArcade}
+                        className="p-1 rounded-md hover:bg-[#2E7BFF]/15 text-[#1D64E8] dark:text-[#7EB0FF]"
+                        title="Play mini-game while building"
+                        aria-label="Play mini-game while building"
+                      >
+                        <Gamepad2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <span className="text-xs font-mono font-bold text-[#1D64E8] dark:text-[#7EB0FF] tabular-nums">
                     {buildProgress}%
@@ -1308,6 +1364,46 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
             {/* Latest AI Summary + Automated QA Verification Report + 1-Click Next Upgrades */}
             {lastAIResult && (
               <div className="rounded-xl border border-slate-200 dark:border-[#1C2742] bg-slate-50 dark:bg-[#0D152B] p-3.5 space-y-2.5">
+                {lastAIResult.changedPaths && lastAIResult.changedPaths.length > 0 && (
+                  <div className="rounded-lg border border-slate-200/80 dark:border-[#1E2B4A] bg-white/70 dark:bg-[#081022] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setEditedFilesExpanded((v) => !v)}
+                      className="w-full px-2.5 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-[#C5D2E8] hover:bg-black/5 dark:hover:bg-white/5"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <FileCode2 className="w-3.5 h-3.5 text-[#2E7BFF]" />
+                        <span className="tabular-nums">
+                          Edited {lastAIResult.changedPaths.length} file
+                          {lastAIResult.changedPaths.length === 1 ? '' : 's'}
+                        </span>
+                      </span>
+                      {editedFilesExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                    </button>
+                    {editedFilesExpanded && (
+                      <div className="border-t border-slate-200/80 dark:border-[#1E2B4A] px-2.5 py-1.5 space-y-1">
+                        {lastAIResult.changedPaths.map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => {
+                              setActivePath(p);
+                              setRightMode('code');
+                              setMobilePane('workspace');
+                            }}
+                            className="block w-full text-left font-mono text-[11px] text-[#1D64E8] dark:text-[#7EB0FF] hover:underline truncate"
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>{lastAIResult.summary}</span>
@@ -1621,7 +1717,7 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
         </aside>
 
         {/* RIGHT PANE: AI Studio-Style Preview / Code / Split Workspace */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-100 dark:bg-[#050811]">
+        <div className={`flex-1 min-w-0 min-h-0 flex-col bg-slate-100 dark:bg-[#050811] ${mobilePane === 'workspace' ? 'flex' : 'hidden lg:flex'}`}>
           {/* Workspace Sub-Toolbar: Preview | Code | Split + Viewports + Console */}
           <div className="shrink-0 h-11 px-3 border-b border-slate-200 dark:border-[#16213D] bg-slate-50 dark:bg-[#0A1022] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
             <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-[#1C2742] bg-white dark:bg-[#0D152B] p-0.5 shrink-0">
@@ -2309,6 +2405,62 @@ export const ApexStudioModal: React.FC<ApexStudioModalProps> = ({
           </div>,
           document.body
         )}
+
+      {/* Mobile-friendly Bottom Tab Bar (Chat, Preview, Files, Database, Stats) */}
+      <nav
+        aria-label="Studio workspace views"
+        className="lg:hidden shrink-0 h-14 border-t border-slate-200 dark:border-[#18223C] bg-white dark:bg-[#090F1E] grid grid-cols-5"
+      >
+        {(
+          [
+            { id: 'chat', label: 'Chat', icon: MessageSquare, active: mobilePane === 'chat' },
+            { id: 'preview', label: 'Preview', icon: Eye, active: mobilePane === 'workspace' && rightMode === 'preview' },
+            { id: 'code', label: 'Files', icon: Folder, active: mobilePane === 'workspace' && rightMode === 'code' },
+            { id: 'database', label: 'Database', icon: Database, active: mobilePane === 'workspace' && rightMode === 'database' },
+            { id: 'analytics', label: 'Stats', icon: BarChart3, active: mobilePane === 'workspace' && rightMode === 'analytics' },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'chat') {
+                  setMobilePane('chat');
+                } else {
+                  setRightMode(item.id);
+                  setMobilePane('workspace');
+                }
+              }}
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                item.active
+                  ? 'text-[#2E7BFF] dark:text-[#68A2FF]'
+                  : 'text-slate-500 dark:text-[#7E90B0]'
+              }`}
+            >
+              {item.active && (
+                <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-[#2E7BFF]" />
+              )}
+              <Icon className="w-5 h-5" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Publish to Custom Live URL Modal */}
+      <PublishToUrlModal
+        open={publishModalOpen}
+        onClose={() => setPublishModalOpen(false)}
+        idToken={idToken}
+        displayName={displayName}
+        initialTitle={projectName.replace(/[-_]+/g, ' ')}
+        initialSlug={projectName}
+        kind="website"
+        htmlContent={bundleStudioPreviewHtml(files, false)}
+        onRequireSignIn={onRequireSignIn}
+      />
     </div>
   );
 };

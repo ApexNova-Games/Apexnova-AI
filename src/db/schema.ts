@@ -1,4 +1,5 @@
 import {
+  customType,
   pgTable,
   text,
   integer,
@@ -8,6 +9,12 @@ import {
   jsonb,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer; notNull: false; default: false }>({
+  dataType() {
+    return 'bytea';
+  },
+});
 
 export const users = pgTable(
   'users',
@@ -304,5 +311,66 @@ export const referralSessions = pgTable(
   (table) => [
     uniqueIndex('referral_sessions_referrer_invitee_idx').on(table.referrerUid, table.inviteeUid),
     uniqueIndex('referral_sessions_invitee_unique_idx').on(table.inviteeUid),
+  ]
+);
+
+export const uploadedMediaAssets = pgTable('uploaded_media_assets', {
+  filename: text('filename').primaryKey(),
+  ownerUid: text('owner_uid').notNull(),
+  originalName: text('original_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  mediaType: text('media_type').notNull().default('file'),
+  sizeBytes: integer('size_bytes').notNull().default(0),
+  chunkCount: integer('chunk_count').notNull().default(1),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const uploadedMediaChunks = pgTable(
+  'uploaded_media_chunks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    filename: text('filename')
+      .notNull()
+      .references(() => uploadedMediaAssets.filename, { onDelete: 'cascade' }),
+    chunkIndex: integer('chunk_index').notNull(),
+    data: bytea('data').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uploaded_media_chunks_file_idx').on(table.filename, table.chunkIndex),
+  ]
+);
+
+export const publishedPages = pgTable('published_pages', {
+  slug: text('slug').primaryKey(),
+  ownerUid: text('owner_uid').notNull(),
+  ownerEmail: text('owner_email').notNull().default(''),
+  ownerName: text('owner_name').notNull().default('APEXNOVA Creator'),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  kind: text('kind').notNull().default('website'),
+  htmlContent: text('html_content'),
+  mediaUrl: text('media_url'),
+  thumbnailUrl: text('thumbnail_url'),
+  linkedCreationId: text('linked_creation_id'),
+  isPublished: boolean('is_published').notNull().default(true),
+  viewsCount: integer('views_count').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const creatorRewardClaims = pgTable(
+  'creator_reward_claims',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userUid: text('user_uid').notNull(),
+    milestoneId: text('milestone_id').notNull(),
+    rewardKind: text('reward_kind').notNull().default('gift'), // 'model' | 'credits' | 'trophy' | 'gift'
+    bonusCreditsAwarded: integer('bonus_credits_awarded').notNull().default(0),
+    unlockedModelId: text('unlocked_model_id'),
+    badgeTitle: text('badge_title').notNull().default(''),
+    claimedAt: timestamp('claimed_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('creator_reward_claims_user_milestone_idx').on(table.userUid, table.milestoneId),
   ]
 );

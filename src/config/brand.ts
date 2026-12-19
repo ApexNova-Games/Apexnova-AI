@@ -274,19 +274,19 @@ export function extractVideoRouteFromPathname(pathname: string): VideoRouteMatch
   const clean = pathname.replace(/\/+$/, '') || '/';
   const lower = clean.toLowerCase();
 
-  if (lower === '/videos' || lower === '/studio-feed' || lower === '/novatube' || lower === '/nova-tube') {
+  if (lower === '/videos' || lower === '/studio-feed' || lower === '/apexnova-tube' || lower === '/apexnovatube') {
     return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'discover' };
   }
-  if (lower === '/videos/upload' || lower === '/studio/upload' || lower === '/novatube/upload') {
+  if (lower === '/videos/upload' || lower === '/studio/upload' || lower === '/apexnova-tube/upload') {
     return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'upload' };
   }
-  if (lower === '/videos/content' || lower === '/videos/manage' || lower === '/novatube/content') {
+  if (lower === '/videos/content' || lower === '/videos/manage' || lower === '/apexnova-tube/content') {
     return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'content' };
   }
-  if (lower === '/videos/dashboard' || lower === '/videos/trophies' || lower === '/novatube/dashboard') {
+  if (lower === '/videos/dashboard' || lower === '/videos/trophies' || lower === '/apexnova-tube/dashboard') {
     return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'dashboard' };
   }
-  if (lower === '/channels' || lower === '/novatube/channels') {
+  if (lower === '/channels' || lower === '/apexnova-tube/channels') {
     return { isVideoHub: true, videoId: null, channelHandle: null, tab: 'channels' };
   }
   const chMatch = clean.match(/^\/(?:channel|c)\/@?([a-zA-Z0-9_.-]{2,48})$/i);
@@ -297,11 +297,101 @@ export function extractVideoRouteFromPathname(pathname: string): VideoRouteMatch
   if (atHandleMatch) {
     return { isVideoHub: true, videoId: null, channelHandle: atHandleMatch[1], tab: 'discover' };
   }
-  const vidMatch = clean.match(/^\/(?:videos|watch|novatube)\/([a-zA-Z0-9_-]{3,80})$/i);
+  const vidMatch = clean.match(/^\/(?:videos|watch|apexnova-tube)\/([a-zA-Z0-9_-]{3,80})$/i);
   if (vidMatch) {
     return { isVideoHub: true, videoId: vidMatch[1], channelHandle: null, tab: 'discover' };
   }
   return { isVideoHub: false, videoId: null, channelHandle: null, tab: null };
+}
+
+export type TubeSection =
+  | 'home'
+  | 'shorts'
+  | 'subscriptions'
+  | 'trending'
+  | 'history'
+  | 'saved'
+  | 'liked'
+  | 'channels'
+  | 'studio_dashboard'
+  | 'studio_content'
+  | 'studio_upload'
+  | 'studio_trophies'
+  | 'studio_customize';
+
+export interface TubeRouteMatch {
+  isTube: boolean;
+  section: TubeSection;
+  videoId: string | null;
+  channelHandle: string | null;
+}
+
+export function isTubePathname(pathname: string): boolean {
+  const clean = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  return clean === '/tube' || clean.startsWith('/tube/');
+}
+
+export function extractTubeRouteFromPathname(pathname: string): TubeRouteMatch {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const lower = clean.toLowerCase();
+
+  if (lower !== '/tube' && !lower.startsWith('/tube/')) {
+    return { isTube: false, section: 'home', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube' || lower === '/tube/home') {
+    return { isTube: true, section: 'home', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/shorts') {
+    return { isTube: true, section: 'shorts', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/subscriptions') {
+    return { isTube: true, section: 'subscriptions', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/trending') {
+    return { isTube: true, section: 'trending', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/history') {
+    return { isTube: true, section: 'history', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/saved' || lower === '/tube/watch-later') {
+    return { isTube: true, section: 'saved', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/liked') {
+    return { isTube: true, section: 'liked', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/channels') {
+    return { isTube: true, section: 'channels', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/studio' || lower === '/tube/studio/dashboard' || lower === '/tube/dashboard') {
+    return { isTube: true, section: 'studio_dashboard', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/studio/upload' || lower === '/tube/upload') {
+    return { isTube: true, section: 'studio_upload', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/studio/content' || lower === '/tube/content') {
+    return { isTube: true, section: 'studio_content', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/studio/trophies' || lower === '/tube/trophies') {
+    return { isTube: true, section: 'studio_trophies', videoId: null, channelHandle: null };
+  }
+  if (lower === '/tube/studio/customize' || lower === '/tube/studio/customization') {
+    return { isTube: true, section: 'studio_customize', videoId: null, channelHandle: null };
+  }
+
+  const chMatch = clean.match(/^\/tube\/(?:channel\/)?@([a-zA-Z0-9_.-]{2,48})$/i);
+  if (chMatch) {
+    return { isTube: true, section: 'home', videoId: null, channelHandle: chMatch[1] };
+  }
+  const watchMatch = clean.match(/^\/tube\/watch\/([a-zA-Z0-9_-]{3,80})$/i);
+  if (watchMatch) {
+    return { isTube: true, section: 'home', videoId: watchMatch[1], channelHandle: null };
+  }
+  const directVidMatch = clean.match(/^\/tube\/([a-zA-Z0-9_-]{3,80})$/i);
+  if (directVidMatch) {
+    return { isTube: true, section: 'home', videoId: directVidMatch[1], channelHandle: null };
+  }
+
+  return { isTube: true, section: 'home', videoId: null, channelHandle: null };
 }
 
 export function normalizeWebsiteRoute(pathname: string): WebsiteRoute {

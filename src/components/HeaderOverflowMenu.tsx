@@ -389,7 +389,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
     list.push({
       id: 'create',
       title: 'Create & Studios',
-      subtitle: 'Images, video, code IDE, music & channels',
+      subtitle: 'Unified Media, Code IDE, Music, Docs & 3D',
       icon: Sparkles,
       iconClass: 'text-[#2E7BFF]',
       items: [
@@ -399,14 +399,16 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           keywords: 'image picture art photo generate gemini openai',
           icon: ImageIcon,
           iconClass: 'text-sky-500',
+          badge: 'Media',
           onClick: () => onOpenMediaStudio('image'),
         },
         {
           id: 'studio-video',
-          label: 'AI Video Studio',
-          keywords: 'video clip omni flash generate movie',
+          label: 'AI Video Studio (Flow & MP4)',
+          keywords: 'video clip omni flash generate movie flow',
           icon: Film,
           iconClass: 'text-rose-500',
+          badge: 'Flow',
           onClick: () => onOpenMediaStudio('video'),
         },
         {
@@ -420,18 +422,20 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         },
         {
           id: 'studio-cinema',
-          label: 'Cinema Reel Studio',
-          keywords: 'cinema reel storyboard video production',
+          label: 'Cinema Reel Storyboard',
+          keywords: 'cinema reel storyboard video production canvas',
           icon: Film,
           iconClass: 'text-fuchsia-500',
+          badge: 'Canvas',
           onClick: () => onOpenCreateStudio('video'),
         },
         {
           id: 'studio-visual',
-          label: 'Visual Art & Photo Editor',
-          keywords: 'visual art vector svg poster photo editor',
+          label: 'Photo Filter & SVG Editor',
+          keywords: 'visual art vector svg poster photo editor filter',
           icon: Palette,
           iconClass: 'text-cyan-500',
+          badge: 'Vector',
           onClick: () => onOpenCreateStudio('visual'),
         },
         {
@@ -461,11 +465,11 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         },
         {
           id: 'studio-channels',
-          label: 'NovaTube — Videos & Channels',
-          keywords: 'novatube nova tube youtube creator channels publish feed video promote showcase',
+          label: 'ApexNova Tube — Videos & Channels',
+          keywords: 'apexnova tube video creator channels publish feed promote showcase',
           icon: Tv,
           iconClass: 'text-pink-500',
-          badge: 'NovaTube',
+          badge: 'ApexNova Tube',
           onClick: onOpenCreatorChannels,
         },
       ],
@@ -557,6 +561,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           keywords: 'calm planner schedule tasks energy calendar',
           icon: Calendar,
           iconClass: 'text-emerald-500',
+          badge: 'Schedule',
           onClick: onOpenPlanner,
         },
         {
@@ -570,9 +575,10 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         {
           id: 'tool-productivity',
           label: 'Productivity & Brainstorm',
-          keywords: 'productivity checklist brainstorm summary work',
+          keywords: 'productivity checklist brainstorm summary work boards',
           icon: Sparkles,
           iconClass: 'text-cyan-500',
+          badge: 'Boards',
           onClick: onOpenProductivity,
         },
         {

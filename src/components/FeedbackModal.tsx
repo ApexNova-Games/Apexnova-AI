@@ -8,6 +8,7 @@ import {
   LogIn,
   Mail,
   MessageSquarePlus,
+  Search,
   Send,
   Star,
   Trash2,
@@ -49,6 +50,56 @@ const CATEGORIES: Array<{ id: FeedbackCategory; label: string }> = [
   { id: 'other', label: 'Other' },
 ];
 
+const FEEDBACK_AREAS = [
+  'AI Chat',
+  'ApexNova Tube',
+  'Studio IDE',
+  'Voice & Media',
+  'Games & 3D',
+  'Rewards & Gifts',
+  'Published URLs',
+  'Mobile UI',
+] as const;
+
+const QUICK_IDEAS: Array<{ label: string; category: FeedbackCategory; subject: string; message: string; area: string }> = [
+  {
+    label: 'Suggest an AI model',
+    category: 'feature',
+    area: 'AI Chat',
+    subject: 'Add a new AI model option',
+    message: 'I would love to see a new AI model added for faster or smarter answers.',
+  },
+  {
+    label: 'Improve ApexNova Tube',
+    category: 'improvement',
+    area: 'ApexNova Tube',
+    subject: 'ApexNova Tube idea',
+    message: 'Here is an idea to make ApexNova Tube and Studio even better for creators:',
+  },
+  {
+    label: 'New gift / reward idea',
+    category: 'feature',
+    area: 'Rewards & Gifts',
+    subject: 'Creator milestone gift suggestion',
+    message: 'It would be awesome to unlock this gift when hitting subscriber or view milestones:',
+  },
+  {
+    label: 'Report a bug',
+    category: 'bug',
+    area: 'Studio IDE',
+    subject: 'Something did not work as expected',
+    message: 'Here is what happened and the steps to reproduce it:',
+  },
+];
+
+const RATING_LABELS: Record<number, string> = {
+  1: 'Needs Work',
+  2: 'Fair',
+  3: 'Good',
+  4: 'Great',
+  5: 'Love It!',
+};
+
 const STATUS_LABELS: Record<FeedbackStatus, string> = {
   new: 'New',
   reviewed: 'Reviewed',
@@ -83,6 +134,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
 
   // Owner Inbox filters & inline reply drafts
   const [statusFilter, setStatusFilter] = useState<'all' | FeedbackStatus>('all');
+  const [inboxQuery, setInboxQuery] = useState('');
+  const [selectedArea, setSelectedArea] = useState<string>('AI Chat');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
 
@@ -102,9 +155,20 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   );
 
   const filteredInbox = useMemo(() => {
-    if (statusFilter === 'all') return feedbackItems;
-    return feedbackItems.filter((f) => f.status === statusFilter);
-  }, [feedbackItems, statusFilter]);
+    const base =
+      statusFilter === 'all'
+        ? feedbackItems
+        : feedbackItems.filter((f) => f.status === statusFilter);
+    const q = inboxQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (f) =>
+        f.subject.toLowerCase().includes(q) ||
+        f.message.toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        (f.pageContext || '').toLowerCase().includes(q)
+    );
+  }, [feedbackItems, statusFilter, inboxQuery]);
 
   if (!open) return null;
 
@@ -178,7 +242,11 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
     setSubmitting(true);
     const trimmedSubject = subject.trim();
     const trimmedMessage = message.trim();
-    const ctx = includeContext ? activeContext : '';
+    const ctx = includeContext
+      ? activeContext
+        ? `${selectedArea} · ${activeContext}`
+        : selectedArea
+      : selectedArea;
     const built = buildFeedbackMailto({
       cat: category,
       stars: rating,
@@ -205,6 +273,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
       setSubject('');
       setMessage('');
       setRating(5);
+      setSelectedArea('AI Chat');
       setSubmittedOk(true);
     } catch (err) {
       setSubmitError(
@@ -233,7 +302,11 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
     stars: rating,
     subj: subject.trim(),
     msg: message.trim(),
-    ctx: includeContext ? activeContext : '',
+    ctx: includeContext
+      ? activeContext
+        ? `${selectedArea} · ${activeContext}`
+        : selectedArea
+      : selectedArea,
   }).href;
 
   return (
@@ -312,6 +385,17 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={inboxQuery}
+                  onChange={(e) => setInboxQuery(e.target.value)}
+                  placeholder="Search feedback by topic, area, or message..."
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 dark:border-[#1E2B4A] bg-slate-50 dark:bg-[#0E162B] text-xs focus:outline-none focus:border-[#2E7BFF]"
+                />
               </div>
 
               {filteredInbox.length === 0 ? (
@@ -501,6 +585,53 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
+                {/* Quick Start Templates */}
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">
+                    Quick Start
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_IDEAS.map((idea) => (
+                      <button
+                        key={idea.label}
+                        type="button"
+                        onClick={() => {
+                          setCategory(idea.category);
+                          setSelectedArea(idea.area);
+                          setSubject(idea.subject);
+                          setMessage(idea.message);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#2E7BFF]/35 bg-[#2E7BFF]/10 hover:bg-[#2E7BFF]/20 text-[11px] font-semibold text-[#1D64E8] dark:text-[#7EB0FF] whitespace-nowrap transition-colors"
+                      >
+                        {idea.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Area Picker */}
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">
+                    Which Area?
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FEEDBACK_AREAS.map((area) => (
+                      <button
+                        key={area}
+                        type="button"
+                        onClick={() => setSelectedArea(area)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          selectedArea === area
+                            ? 'bg-[#2E7BFF] text-white'
+                            : 'border border-slate-200 dark:border-[#1E2B4A] text-slate-600 dark:text-[#9BB0D4] hover:bg-slate-100 dark:hover:bg-[#141E36]'
+                        }`}
+                      >
+                        {area}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Category */}
                 <div className="space-y-1.5">
                   <span className="block text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">Category</span>
@@ -525,7 +656,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                 {/* Rating */}
                 <div className="space-y-1.5">
                   <span className="block text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">
-                    Overall Experience ({rating}/5)
+                    Overall Experience ({rating}/5 · {RATING_LABELS[rating]})
                   </span>
                   <div className="flex items-center gap-1">
                     {[1, 2, 3, 4, 5].map((n) => (
@@ -565,9 +696,10 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
 
                 {/* Message */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-500 dark:text-[#8E9FBE]">
-                    Message
-                  </label>
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#8E9FBE]">
+                    <label className="font-medium">Message</label>
+                    <span className="tabular-nums text-[11px]">{message.length}/3000</span>
+                  </div>
                   <textarea
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
@@ -586,7 +718,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                       onChange={(e) => setIncludeContext(e.target.checked)}
                       className="w-4 h-4 rounded accent-[#2E7BFF]"
                     />
-                    <span>Include active mode &amp; model context ({activeContext})</span>
+                    <span>Include area &amp; active context ({selectedArea} · {activeContext})</span>
                   </label>
                   <label className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-[#B5C4E0] cursor-pointer select-none">
                     <input

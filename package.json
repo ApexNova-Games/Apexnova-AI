@@ -9,7 +9,7 @@
     "build": "vite build",
     "build:teams": "node scripts/build-teams-package.mjs",
     "build:itch": "node scripts/build-itch-bundle.mjs",
-    "build:novatube": "node scripts/build-novatube-project.mjs",
+    "build:apexnova-tube": "node scripts/build-apexnova-tube-project.mjs",
     "build:all-targets": "node scripts/build-all-targets.mjs",
     "build:windows": "bash scripts/build-windows-release.sh",
     "export:clean": "bash scripts/export-clean-zip.sh",

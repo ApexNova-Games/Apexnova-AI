@@ -204,10 +204,10 @@ export const ProductivityHubModal: React.FC<ProductivityHubModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-base sm:text-lg font-bold truncate">
-                ApexNova Productivity
+                ApexNova Productivity &amp; Planning
               </h2>
               <p className="text-xs text-slate-500 dark:text-[#8E9FBE] truncate">
-                Brainstorming boards · Action checklists · Instant summaries · Calm schedule planner
+                Brainstorming boards · Action checklists · Notes summarizer · Integrated Calm Planner
               </p>
             </div>
           </div>
